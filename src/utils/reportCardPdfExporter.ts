@@ -8,6 +8,7 @@ import {
   getDocumentImageBase64Async,
   preloadDocumentAssets,
   resolveStudentPhotoBase64,
+  shrinkImageForPdf,
 } from './documentImageHelper';
 
 export interface ReportCardPdfOptions {
@@ -57,7 +58,7 @@ async function buildSingleReportCardPage(
   const logoBase64 =
     options.logoBase64
       ? options.logoBase64
-      : await getDocumentImageBase64Async(settings.schoolLogo, true);
+      : await shrinkImageForPdf(await getDocumentImageBase64Async(settings.schoolLogo, true));
 
   const rawPhoto =
     options.photoBase64
@@ -67,7 +68,7 @@ async function buildSingleReportCardPage(
   const sigBase64 =
     options.sigBase64
       ? options.sigBase64
-      : await getDocumentImageBase64Async(settings.principalSignature);
+      : await shrinkImageForPdf(await getDocumentImageBase64Async(settings.principalSignature), 480);
 
   // Marks, totals and result come from the same model as the on-screen marksheet
   const sheet = buildMarksheet(subjects, marksList.filter((m) => m.examId === exam.id && m.studentId === student.id));
@@ -389,13 +390,13 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions, actio
     const [logoBase64, photoBase64, sigBase64] = await Promise.all([
       options.logoBase64
         ? options.logoBase64
-        : getDocumentImageBase64Async(options.settings.schoolLogo, true),
+        : getDocumentImageBase64Async(options.settings.schoolLogo, true).then((v) => shrinkImageForPdf(v)),
       options.photoBase64
         ? options.photoBase64
         : resolveStudentPhotoBase64(options.student),
       options.sigBase64
         ? options.sigBase64
-        : getDocumentImageBase64Async(options.settings.principalSignature),
+        : getDocumentImageBase64Async(options.settings.principalSignature).then((v) => shrinkImageForPdf(v, 480)),
     ]);
 
     await buildSingleReportCardPage(
@@ -419,7 +420,7 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions, actio
     const filename = `ReportCard_${options.student.admissionNumber}_${cleanStudentName}_${examClean}.pdf`;
 
     if (typeof window !== 'undefined') {
-      if (action === 'print') await printPdfBlob(doc.output('blob'));
+      if (action === 'print') await printPdfBlob(doc.output('blob'), filename);
       else doc.save(filename);
     } else {
       doc.output('arraybuffer');
@@ -491,7 +492,7 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
     const filename = `${schoolClean}_Class_ReportCards_${examClean}_${uniqueStudents.length}Students.pdf`;
 
     if (typeof window !== 'undefined') {
-      if (action === 'print') await printPdfBlob(doc.output('blob'));
+      if (action === 'print') await printPdfBlob(doc.output('blob'), filename);
       else doc.save(filename);
     } else {
       doc.output('arraybuffer');

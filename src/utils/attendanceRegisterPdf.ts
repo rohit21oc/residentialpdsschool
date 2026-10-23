@@ -332,9 +332,25 @@ export function attendanceRegisterFileName(meta: { className: string; section: s
 }
 
 /** Print a PDF blob through a hidden iframe so the printed pages are exactly the downloaded file. */
-export function printPdfBlob(blob: Blob): Promise<void> {
+export function printPdfBlob(blob: Blob, filename = 'document.pdf'): Promise<void> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
+    // Phones and tablets cannot print a PDF inside a hidden frame (the frame never loads, so nothing
+    // happened and the button seemed stuck). Hand the PDF over instead: it opens in the phone's viewer
+    // where its own Print / Share works.
+    const nav: any = typeof navigator !== 'undefined' ? navigator : {};
+    const noInlinePdf = nav.pdfViewerEnabled === false || /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '');
+    if (noInlinePdf) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      resolve();
+      return;
+    }
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
     frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
@@ -360,5 +376,6 @@ export function printPdfBlob(blob: Blob): Promise<void> {
     };
     frame.src = url;
     document.body.appendChild(frame);
+    setTimeout(cleanup, 8000); // if the frame never reports back, free the button anyway
   });
 }

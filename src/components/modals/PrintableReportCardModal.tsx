@@ -21,10 +21,14 @@ interface PrintableReportCardModalProps {
   isBulk?: boolean;
 }
 
+// Stable empty defaults: a fresh `[]` default on every render made the effects below re-run forever.
+const NO_STUDENTS: Student[] = [];
+const NO_SUBJECTS: Subject[] = [];
+
 export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> = ({
   student: initialStudent,
-  students = [],
-  subjects = [],
+  students = NO_STUDENTS,
+  subjects = NO_SUBJECTS,
   isOpen,
   onClose,
   settings: initialSettings,
@@ -112,7 +116,9 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     return () => {
       isMounted = false;
     };
-  }, [isOpen, initialStudent?.id, students]);
+    // Keyed on the ids, not the array, so a parent re-render never restarts the fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialStudent?.id, (students || []).map((x) => x.id).join(',')]);
 
   // Preload base64 images for student photos, crest, and principal signature
   useEffect(() => {
@@ -132,7 +138,14 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     return () => {
       isMounted = false;
     };
-  }, [isOpen, studentList, activeSettings]);
+    // Only the things that decide which images to load; not object identities.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isOpen,
+    studentList.map((x) => `${x.id}|${x.photo || x.photoFileKey || ''}`).join(','),
+    activeSettings.schoolLogo,
+    activeSettings.principalSignature,
+  ]);
 
   // Sync index when student changes
   useEffect(() => {
@@ -268,6 +281,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
 
   // PDF Export Action
   const handleDownloadPdf = async (action: 'download' | 'print' = 'download') => {
+    if (isExportingPdf) return;
     setIsExportingPdf(true);
     try {
       if (viewMode === 'ALL' && studentList.length > 1) {
@@ -638,11 +652,12 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
               <button
                 type="button"
                 onClick={handlePrint}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                disabled={isExportingPdf}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                 title="Print Clean A4 Report Card"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>{viewMode === 'ALL' ? `Print All (${studentList.length})` : 'Print'}</span>
+                {isExportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+                <span>{isExportingPdf ? 'Preparing...' : viewMode === 'ALL' ? `Print All (${studentList.length})` : 'Print'}</span>
               </button>
 
               {/* Close Button */}

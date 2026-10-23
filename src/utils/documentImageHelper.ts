@@ -25,7 +25,36 @@ const imageBase64Cache = new Map<string, string>();
  * 1. Node.js environments (CLI verification scripts / test suites) via filesystem
  * 2. Browser runtime via CORS fetch with HTMLImageElement + Canvas fallback
  */
+const inFlightImages = new Map<string, Promise<string | null>>();
+const failedImages = new Map<string, number>();
+const FAILED_IMAGE_RETRY_MS = 60_000;
+
+/**
+ * Same image asked for twice at once shares one request, and an image that just failed is not retried
+ * for a minute. Without this every export and every re-render repeated the slow fetch -> proxy -> timeout chain.
+ */
 export async function getDocumentImageBase64Async(
+  candidate?: string | null,
+  fallbackToDefaultLogo: boolean = false
+): Promise<string | null> {
+  const key = `${(candidate || '').trim()}|${fallbackToDefaultLogo ? 1 : 0}`;
+  if (!candidate && !fallbackToDefaultLogo) return null;
+  const failedAt = failedImages.get(key);
+  if (failedAt && Date.now() - failedAt < FAILED_IMAGE_RETRY_MS) return null;
+  const running = inFlightImages.get(key);
+  if (running) return running;
+  const job = loadDocumentImageBase64(candidate, fallbackToDefaultLogo)
+    .then((result) => {
+      if (result) failedImages.delete(key);
+      else failedImages.set(key, Date.now());
+      return result;
+    })
+    .finally(() => inFlightImages.delete(key));
+  inFlightImages.set(key, job);
+  return job;
+}
+
+async function loadDocumentImageBase64(
   candidate?: string | null,
   fallbackToDefaultLogo: boolean = false
 ): Promise<string | null> {
@@ -422,7 +451,32 @@ export async function captureDomImageAsBase64Async(imgElement: HTMLImageElement 
  * student.photoFileKey, student.avatar, and student.photoUrl.
  * Guaranteed to return a jsPDF-safe JPEG or PNG Base64 Data URL.
  */
+const inFlightPhotos = new Map<string, Promise<string | null>>();
+const failedPhotos = new Map<string, number>();
+
+/** One lookup per student photo at a time; a photo that could not be loaded is not retried for a minute. */
 export async function resolveStudentPhotoBase64(
+  student: Student,
+  domElementId?: string
+): Promise<string | null> {
+  const candidate = student.photo || student.photoFileKey || (student as any).photoUrl || (student as any).avatar || '';
+  const key = `${student.id}|${candidate}`;
+  const failedAt = failedPhotos.get(key);
+  if (failedAt && Date.now() - failedAt < FAILED_IMAGE_RETRY_MS) return null;
+  const running = inFlightPhotos.get(key);
+  if (running) return running;
+  const job = loadStudentPhotoBase64(student, domElementId)
+    .then((result) => {
+      if (result) failedPhotos.delete(key);
+      else failedPhotos.set(key, Date.now());
+      return result;
+    })
+    .finally(() => inFlightPhotos.delete(key));
+  inFlightPhotos.set(key, job);
+  return job;
+}
+
+async function loadStudentPhotoBase64(
   student: Student,
   domElementId?: string
 ): Promise<string | null> {
@@ -513,9 +567,51 @@ export async function preloadDocumentAssets(
 
   await Promise.all(photoPromises);
 
+  const [smallLogo, smallSig] = await Promise.all([
+    shrinkImageForPdf(logoBase64 || rawLogo),
+    shrinkImageForPdf(sigBase64 || rawSig, 480),
+  ]);
+
   return {
-    logoBase64: logoBase64 || rawLogo,
-    sigBase64: sigBase64 || rawSig,
+    logoBase64: smallLogo,
+    sigBase64: smallSig,
     photosMap,
   };
+}
+
+
+/**
+ * Shrinks a big logo / signature before it goes into a PDF. jsPDF re-compresses every pixel of a PNG,
+ * so a 1200x1200 logo cost seconds on a desktop and far longer on a phone, for a picture that prints about
+ * 2 cm wide. Keeps transparency for PNGs. Returns the input unchanged when it is already small or outside a browser.
+ */
+export async function shrinkImageForPdf(dataUrl: string | null | undefined, maxSide = 360): Promise<string | null> {
+  if (!dataUrl) return null;
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return dataUrl;
+  if (!/^data:image\/(png|jpe?g);base64,/i.test(dataUrl)) return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h || Math.max(w, h) <= maxSide) return resolve(dataUrl);
+        const k = maxSide / Math.max(w, h);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * k));
+        canvas.height = Math.max(1, Math.round(h * k));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(dataUrl);
+        const isPng = /^data:image\/png/i.test(dataUrl);
+        if (!isPng) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.92));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }

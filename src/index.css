@@ -379,3 +379,50 @@
     visibility: hidden !important;
   }
 }
+
+
+/* Click feedback: anything clickable shows a hand, and presses in when clicked (all screens). */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  input[type="submit"]:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  input:disabled {
+    cursor: not-allowed;
+  }
+  button,
+  [role="button"],
+  a[href] {
+    touch-action: manipulation; /* no 300ms tap delay on phones */
+    -webkit-tap-highlight-color: transparent;
+    transition: scale 120ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  }
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    scale: 0.96;
+  }
+  button:not(:disabled):hover,
+  [role="button"]:not([aria-disabled="true"]):hover {
+    filter: brightness(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button, [role="button"], a[href] { transition: none !important; }
+  button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active { scale: 1; }
+}
+
+@keyframes notifToastIn {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.notif-toast { animation: notifToastIn 180ms ease-out; }
