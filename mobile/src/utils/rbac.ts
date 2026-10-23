@@ -266,7 +266,7 @@ export const MOBILE_MODULES: MobileModule[] = [
   {
     id: 'report-card',
     title: 'Report Card',
-    description: 'Official CBSE scholastic marksheet, subject scores & exam results',
+    description: 'Marksheets, subject scores & exam results',
     iconName: '📊',
     roles: [
       'SUPER_ADMIN',

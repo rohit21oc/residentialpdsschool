@@ -26,6 +26,14 @@ interface ReportCardScreenProps {
 import { buildMarksheet } from '../utils/reportCardRules';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
+/** "Class 5-A" from the class name; a class id like "c-5" is never shown to people. */
+function studentClassLabel(className?: string, classId?: string, section?: string): string {
+  const raw = String(className || '').trim() || (/^c-\d+$/i.test(String(classId || '')) ? String(classId).slice(2) : '');
+  if (!raw) return '';
+  const name = /^(\d+|[ivx]+)$/i.test(raw) ? `Class ${raw}` : raw;
+  return `${name}${section ? `-${section}` : ''}`;
+}
+
 export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
   user,
   onBack,
@@ -333,7 +341,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
       return {
         name: user.name,
         admissionNo: user.username,
-        classLabel: user.classId ? `Class ${user.classId}${user.section ? `-${user.section}` : ''}` : 'Enrolled Student',
+        classLabel: studentClassLabel((user as any).className, user.classId, user.section) || 'Enrolled Student',
       };
     }
     if (isParent) {
@@ -341,7 +349,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
       return {
         name: child?.name || 'Child Profile',
         admissionNo: child?.admissionNumber || activeStudentTargetId,
-        classLabel: child?.classId ? `Class ${child.classId}${child.section ? `-${child.section}` : ''}` : 'Class Record',
+        classLabel: studentClassLabel((child as any)?.className, child?.classId, child?.section) || 'Class Record',
       };
     }
     if (isTeacher || isAdmin) {
@@ -349,7 +357,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
       return {
         name: st?.name || 'Select Student',
         admissionNo: st?.admissionNumber || activeStudentTargetId,
-        classLabel: st?.classId ? `Class ${st.classId}${st.section ? `-${st.section}` : ''}` : 'Class Record',
+        classLabel: studentClassLabel((st as any)?.className, st?.classId, st?.section) || 'Class Record',
       };
     }
     return { name: user.name, admissionNo: user.username, classLabel: '' };
@@ -649,7 +657,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
               <Text style={styles.noticeHeading}>{sid.name}</Text>
               {!!affiliationLine(sid) && <Text style={styles.noticeSub}>{affiliationLine(sid)}</Text>}
               <Text style={styles.noticeBody}>
-                This official digital marksheet is issued for academic session {selectedSession}. Grades are calculated on the standard CBSE scholastic 9-point assessment scale.
+                This official digital marksheet is issued for academic session {selectedSession}. Grades are calculated on the school's 8-point grading scale.
               </Text>
             </View>
           </View>

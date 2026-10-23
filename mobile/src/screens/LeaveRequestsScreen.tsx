@@ -9,6 +9,7 @@ import { FONT, TH } from '../theme/teacherHome';
 import { apiService } from '../services/apiService';
 import { LeaveForm, LeaveFormValue } from '../components/LeaveForm';
 import { LEAVE_STATUS_UI, formatRange, leaveTypeLabel } from '../utils/leaveRules';
+import { classLabel } from '../components/comm/PersonPhoto';
 
 /**
  * Leave approvals for the principal / administration / HR.
@@ -122,7 +123,7 @@ export const LeaveRequestsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
   const renderLeave = (l: any) => {
     const st = LEAVE_STATUS_UI[l.status] || LEAVE_STATUS_UI.PENDING;
     const name = who === 'STAFF' ? l.staffName : l.studentName;
-    const meta = who === 'STAFF' ? l.employeeId : [l.className && `Class ${l.className}${l.section ? `-${l.section}` : ''}`, l.appliedByRole === 'PARENT' ? 'by parent' : null].filter(Boolean).join(' · ');
+    const meta = who === 'STAFF' ? l.employeeId : [classLabel(l), l.appliedByRole === 'PARENT' ? 'by parent' : null].filter(Boolean).join(' · ');
     return (
       <View key={l.id} style={s.card}>
         <View style={s.cardTop}>
@@ -271,7 +272,7 @@ export const LeaveRequestsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
                   style={s.person}
                 >
                   <T style={s.name}>{p.name}</T>
-                  <T style={s.meta}>{who === 'STAFF' ? [p.employeeId, p.designation].filter(Boolean).join(' · ') : [p.admissionNumber, p.className && `Class ${p.className}${p.section ? `-${p.section}` : ''}`].filter(Boolean).join(' · ')}</T>
+                  <T style={s.meta}>{who === 'STAFF' ? [p.employeeId, p.designation].filter(Boolean).join(' · ') : [p.admissionNumber, classLabel(p)].filter(Boolean).join(' · ')}</T>
                 </Pressable>
               ))
             )}

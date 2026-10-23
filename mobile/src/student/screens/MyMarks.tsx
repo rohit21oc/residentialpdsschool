@@ -133,7 +133,7 @@ export const MyMarks: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <T style={styles.overallValue}>{result.percentage === null ? '—' : `${result.percentage}%`}</T>
           </View>
         </View>
-        <CardMessage text="Grades follow the CBSE 8-point scale used on the school report card." />
+        <CardMessage text="Grades follow the 8-point grading scale used on the school marksheet." />
       </>
     );
   };

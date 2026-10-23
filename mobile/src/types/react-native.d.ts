@@ -144,6 +144,7 @@ declare module 'react-native' {
     onFocus?: () => void;
     onBlur?: () => void;
     accessibilityLabel?: string;
+    autoFocus?: boolean;
   }
   export const TextInput: React.FC<TextInputProps>;
 
