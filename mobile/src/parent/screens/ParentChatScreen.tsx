@@ -84,8 +84,12 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
     );
   }
 
-  const teachers = contacts.filter((c) => c.group === 'TEACHER');
-  const leaders = contacts.filter((c) => c.group !== 'TEACHER');
+  // Anyone who has written (or been written to) comes first, newest on top; the rest stay grouped below.
+  const byRecent = (a: any, b: any) => String(b.lastAt || '').localeCompare(String(a.lastAt || ''));
+  const recent = contacts.filter((c) => c.lastAt).sort(byRecent);
+  const quiet = contacts.filter((c) => !c.lastAt);
+  const teachers = quiet.filter((c) => c.group === 'TEACHER');
+  const leaders = quiet.filter((c) => c.group !== 'TEACHER');
 
   const renderRow = (c: any, i: number) => (
     <Pressable key={c.threadId} onPress={() => { setMeta({}); setOpen(c); }} style={[styles.row, i > 0 && styles.rowBorder]} accessibilityRole="button" accessibilityLabel={`Message ${c.name}, ${c.title}`}>
@@ -121,14 +125,28 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
             <T style={styles.error}>{error}</T>
           ) : (
             <>
-              <T style={styles.heading}>{`${activeChild.name.split(' ')[0]}'s teachers`}</T>
-              <View style={styles.card}>
-                {teachers.length === 0 ? <T style={styles.empty}>No teacher is assigned to this class yet.</T> : teachers.map(renderRow)}
-              </View>
-              <T style={styles.heading}>School management</T>
-              <View style={styles.card}>
-                {leaders.length === 0 ? <T style={styles.empty}>No one available right now.</T> : leaders.map(renderRow)}
-              </View>
+              {recent.length > 0 && (
+                <>
+                  <T style={styles.heading}>Recent messages</T>
+                  <View style={styles.card}>{recent.map(renderRow)}</View>
+                </>
+              )}
+              {(teachers.length > 0 || recent.length === 0) && (
+                <>
+                  <T style={styles.heading}>{`${activeChild.name.split(' ')[0]}'s teachers`}</T>
+                  <View style={styles.card}>
+                    {teachers.length === 0 ? <T style={styles.empty}>No teacher is assigned to this class yet.</T> : teachers.map(renderRow)}
+                  </View>
+                </>
+              )}
+              {(leaders.length > 0 || recent.length === 0) && (
+                <>
+                  <T style={styles.heading}>School management</T>
+                  <View style={styles.card}>
+                    {leaders.length === 0 ? <T style={styles.empty}>No one available right now.</T> : leaders.map(renderRow)}
+                  </View>
+                </>
+              )}
               <T style={styles.note}>Messages are private between you and the person you write to.</T>
             </>
           )}
