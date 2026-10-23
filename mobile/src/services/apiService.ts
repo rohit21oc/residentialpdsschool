@@ -15,6 +15,7 @@ import {
 } from '../types';
 import { SingleFlightCache } from '../utils/requestCache';
 import { authStorage } from './authStorage';
+import { setFileBaseUrl } from '../utils/branding';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 
 export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.onrender.com';
@@ -46,6 +47,9 @@ class ApiService {
     data: TeacherAuthorizedAssignments | null;
     error?: string;
   }>(60_000, (r) => r.ok);
+  constructor() {
+    setFileBaseUrl(this.baseUrl);
+  }
   private coldStartListeners: Set<(isWaking: boolean) => void> = new Set();
   private cache: Map<string, CacheItem<any>> = new Map();
   private inFlight: Map<string, Promise<any>> = new Map();
@@ -56,6 +60,7 @@ class ApiService {
 
   public setBaseUrl(url: string): void {
     this.baseUrl = url.replace(/\/+$/, '');
+    setFileBaseUrl(this.baseUrl);
   }
 
   public clearCache(prefix?: string): void {
