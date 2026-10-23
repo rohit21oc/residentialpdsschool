@@ -378,7 +378,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
-                  PARENT PORTAL
+                  {user?.role === 'STUDENT' ? 'STUDENT PORTAL' : 'PARENT PORTAL'}
                 </span>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
                   <ShieldCheck className="w-3 h-3" />
@@ -415,12 +415,14 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-emerald-700" />
               <span className="text-xs font-bold text-slate-900">
-                Select Sibling to View Fees ({parentChildren.length} Linked)
+                {user?.role === 'STUDENT' ? 'My Fees' : `Select Sibling to View Fees (${parentChildren.length} Linked)`}
               </span>
             </div>
-            <span className="text-[11px] text-slate-500">
-              Click to view student-specific invoices & receipts
-            </span>
+            {user?.role !== 'STUDENT' && (
+              <span className="text-[11px] text-slate-500">
+                Click to view student-specific invoices & receipts
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
@@ -1320,7 +1322,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                 </div>
 
                 <div className="pt-2 text-[10px] text-amber-200 bg-amber-500/10 p-2.5 rounded-lg border border-amber-400/20 font-sans">
-                  <strong>Important Notice for Parents:</strong> When transferring fees via NEFT or UPI, please specify your child's <strong>Admission Number ({selectedChild.admissionNumber})</strong> in the transaction remarks. Counter payment receipts are verified and logged by the accounts department.
+                  <strong>Important Notice for {user?.role === 'STUDENT' ? 'Students' : 'Parents'}:</strong> When transferring fees via NEFT or UPI, please specify {user?.role === 'STUDENT' ? 'your' : "your child's"} <strong>Admission Number ({selectedChild.admissionNumber})</strong> in the transaction remarks. Counter payment receipts are verified and logged by the accounts department.
                 </div>
               </div>
             </div>

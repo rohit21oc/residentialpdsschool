@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Animated, Easing } from 'react-native';
 import { BRAND_COLORS } from '../utils/branding';
+import { Icon, IconName } from './teacher-home/Icon';
 
 interface FieldProps {
   label: string;
@@ -14,16 +15,23 @@ interface FieldProps {
   editable?: boolean;
   returnKeyType?: 'next' | 'go' | 'done';
   onSubmitEditing?: () => void;
+  /** Small icon at the start of the field. */
+  icon?: IconName;
 }
 
 /** Labelled input with a focus highlight and an optional Show/Hide switch for passwords. */
-export const LoginField: React.FC<FieldProps> = ({ label, value, onChangeText, placeholder, secure, keyboardType, autoCapitalize = 'none', maxLength, editable = true, returnKeyType, onSubmitEditing }) => {
+export const LoginField: React.FC<FieldProps> = ({ label, value, onChangeText, placeholder, secure, keyboardType, autoCapitalize = 'none', maxLength, editable = true, returnKeyType, onSubmitEditing, icon }) => {
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
   return (
     <View style={styles.fieldWrap}>
       <Text style={[styles.label, focused && styles.labelFocused]}>{label}</Text>
       <View style={[styles.inputRow, focused && styles.inputRowFocused]}>
+        {icon ? (
+          <View style={styles.leadIcon}>
+            <Icon name={icon} size={18} color={focused ? BRAND_COLORS.primaryRoyal : '#98A2B3'} />
+          </View>
+        ) : null}
         <TextInput
           style={styles.input}
           value={value}
@@ -74,7 +82,7 @@ export const LoginError: React.FC<{ message: string | null }> = ({ message }) =>
 };
 
 /** Primary button: presses in slightly and shows progress while signing in. */
-export const SignInButton: React.FC<{ label?: string; loading: boolean; onPress: () => void }> = ({ label = 'Sign in', loading, onPress }) => {
+export const SignInButton: React.FC<{ label?: string; loading: boolean; onPress: () => void }> = ({ label = 'Login', loading, onPress }) => {
   const s = useRef(new Animated.Value(1)).current;
   const to = (v: number) => Animated.timing(s, { toValue: v, duration: 110, useNativeDriver: true, easing: Easing.out(Easing.cubic) }).start();
   return (
@@ -109,6 +117,7 @@ const styles = StyleSheet.create({
   labelFocused: { color: BRAND_COLORS.primaryRoyal },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F8FAFC', borderWidth: 1.5, borderColor: '#E4E7EC', borderRadius: 12, minHeight: 50 },
   inputRowFocused: { borderColor: BRAND_COLORS.primaryBright, backgroundColor: '#FFFFFF' },
+  leadIcon: { paddingLeft: 14 },
   input: { flex: 1, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: '#101828' },
   toggle: { paddingHorizontal: 14, minHeight: 48, justifyContent: 'center' },
   toggleText: { fontSize: 13, fontWeight: '700', color: BRAND_COLORS.primaryRoyal },

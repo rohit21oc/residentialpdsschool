@@ -10,7 +10,7 @@
     "web": "expo start --web",
     "lint": "tsc --noEmit",
     "test": "tsx test/verify-mobile-auth.ts",
-    "test:offline": "npx tsx test/verify-source-parses.ts && npx tsx test/verify-teacher-portal-audit.ts && npx tsx test/verify-payroll-attendance.ts && npx tsx test/verify-request-cache.ts && npx tsx test/verify-id-card.ts && npx tsx test/verify-report-card-and-payroll.ts && npx tsx test/verify-requested-fixes.ts && npx tsx test/verify-teacher-assignments.ts && npx tsx test/verify-teacher-profile.ts && npx tsx test/verify-teacher-home-model.ts && npx tsx test/verify-home-redesign.ts && npx tsx test/verify-parent-portal.ts && npx tsx test/verify-homework-and-attendance.ts && npx tsx test/verify-marksheet-and-picker.ts && npx tsx test/verify-notice-rules.ts && npx tsx test/verify-dob-input.ts"
+    "test:offline": "npx tsx test/verify-source-parses.ts && npx tsx test/verify-teacher-portal-audit.ts && npx tsx test/verify-payroll-attendance.ts && npx tsx test/verify-request-cache.ts && npx tsx test/verify-id-card.ts && npx tsx test/verify-report-card-and-payroll.ts && npx tsx test/verify-requested-fixes.ts && npx tsx test/verify-teacher-assignments.ts && npx tsx test/verify-teacher-profile.ts && npx tsx test/verify-teacher-home-model.ts && npx tsx test/verify-home-redesign.ts && npx tsx test/verify-parent-portal.ts && npx tsx test/verify-homework-and-attendance.ts && npx tsx test/verify-marksheet-and-picker.ts && npx tsx test/verify-notice-rules.ts && npx tsx test/verify-dob-input.ts && npx tsx test/verify-student-portal.ts"
   },
   "dependencies": {
     "expo": "~54.0.38",

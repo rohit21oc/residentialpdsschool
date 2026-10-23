@@ -37,7 +37,8 @@ export const FeesView: React.FC<FeesViewProps> = ({
   initialTab = 'STUDENT_LEDGER',
   onTabChange,
 }) => {
-  if (userRole === 'PARENT') {
+  // Parents pay for their child, students for themselves; the server allows only their own bills.
+  if (userRole === 'PARENT' || userRole === 'STUDENT') {
     return (
       <ParentFeesView
         currentUser={currentUser}

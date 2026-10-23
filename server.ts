@@ -2480,6 +2480,27 @@ async function startServer() {
         } catch (_) {}
       }
 
+      // Roll number sign-in: roll numbers repeat across classes, so it only works together with the
+      // date of birth and only when exactly one student matches both. Otherwise the admission number is needed.
+      if (!student && cleanId) {
+        const dobCheck = parseAndValidateDob(enteredCred);
+        if (dobCheck.valid) {
+          const byRoll = students.filter(
+            (s: any) =>
+              String(s.rollNumber || '').trim().toLowerCase() === cleanId &&
+              (s.accountStatus || s.status || 'ACTIVE') === 'ACTIVE' &&
+              (normalizeDobToIso(s.dob) === dobCheck.isoDate || s.dob === dobCheck.isoDate)
+          );
+          if (byRoll.length === 1) student = byRoll[0] as any;
+          else if (byRoll.length > 1) {
+            return res.status(401).json({
+              success: false,
+              error: 'More than one student has this roll number and date of birth. Please sign in with your Admission Number.',
+            });
+          }
+        }
+      }
+
       if (!student) {
         return res.status(401).json({
           success: false,

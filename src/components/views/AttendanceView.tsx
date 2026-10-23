@@ -83,7 +83,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     role: 'SUPER_ADMIN',
   };
 
-  if (activeUser.role === 'PARENT') {
+  // Parents see their child's attendance, students see their own: never the teacher's marking screen.
+  if (activeUser.role === 'PARENT' || activeUser.role === 'STUDENT') {
     return (
       <ParentAttendanceView
         currentUser={activeUser}

@@ -20,14 +20,14 @@ export const StudentLoginForm: React.FC<Props> = ({ onLoginSuccess, isWakingUp =
     if (loading) return;
     const adm = admission.trim();
     const pw = dob.trim();
-    if (!adm) return setError('Enter your Admission Number.');
+    if (!adm) return setError('Enter your Roll Number or Admission Number.');
     if (!pw) return setError('Enter your date of birth as DD-MM-YYYY.');
     setError(null);
     setLoading(true);
     try {
       const r = await apiService.loginStudent(adm, pw, true);
       if (r.success && r.user) onLoginSuccess(r.user);
-      else setError(r.error || 'Sign in failed. Check your Admission Number and date of birth.');
+      else setError(r.error || 'Login failed. Check your Roll Number / Admission Number and date of birth.');
     } catch {
       setError('Could not reach the school server. Check your internet connection.');
     } finally {
@@ -37,8 +37,8 @@ export const StudentLoginForm: React.FC<Props> = ({ onLoginSuccess, isWakingUp =
 
   return (
     <View>
-      <LoginField label="Admission Number" value={admission} onChangeText={(t) => { setAdmission(t); setError(null); }} placeholder="Admission Number" autoCapitalize="characters" editable={!loading} returnKeyType="next" />
-      <LoginField label="Password (Date of Birth)" value={dob} onChangeText={(t) => { setDob(formatDobInput(t)); setError(null); }} placeholder="DD-MM-YYYY" keyboardType="number-pad" maxLength={20} editable={!loading} returnKeyType="go" onSubmitEditing={submit} />
+      <LoginField icon="user" label="Roll Number / Admission No." value={admission} onChangeText={(t) => { setAdmission(t); setError(null); }} placeholder="Enter your roll number or admission no." autoCapitalize="characters" editable={!loading} returnKeyType="next" />
+      <LoginField icon="calendar" label="Date of Birth" value={dob} onChangeText={(t) => { setDob(formatDobInput(t)); setError(null); }} placeholder="DD-MM-YYYY" keyboardType="number-pad" maxLength={20} editable={!loading} returnKeyType="go" onSubmitEditing={submit} />
       <WakingNotice show={isWakingUp} />
       <LoginError message={error} />
       <SignInButton loading={loading} onPress={submit} />
