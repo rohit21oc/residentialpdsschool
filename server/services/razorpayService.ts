@@ -19,7 +19,10 @@ import crypto from 'crypto';
 const KEY_ID = process.env.RAZORPAY_KEY_ID || '';
 const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
-const RAZORPAY_API = 'https://api.razorpay.com/v1';
+// Tests may point this at a fake Razorpay running on this machine. Anything that is not a loopback address is
+// ignored, so a real deployment can only ever talk to Razorpay itself.
+const TEST_API_URL = (process.env.RAZORPAY_TEST_API_URL || '').replace(/\/+$/, '');
+const RAZORPAY_API = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(TEST_API_URL) ? TEST_API_URL : 'https://api.razorpay.com/v1';
 
 function basicAuth(): string {
   return 'Basic ' + Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString('base64');

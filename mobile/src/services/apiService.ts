@@ -1303,6 +1303,23 @@ class ApiService {
     return { ok: true, ...res.data };
   }
 
+  /** One order for everything this child still owes. The server adds up the bills itself; no amount is sent. */
+  public async createFullPaymentOrder(studentId: string): Promise<{
+    ok: boolean; orderId?: string; amountPaise?: number; amount?: number; billCount?: number;
+    studentName?: string; studentEmail?: string; studentPhone?: string; error?: string;
+  }> {
+    const res = await this.request<any>('/api/payments/razorpay/create-order', 'POST', { studentId, payAll: true });
+    if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Could not start the payment.' };
+    return { ok: true, ...res.data };
+  }
+
+  /** Short-lived link to the server-made receipt PDF (the phone's browser downloads it). */
+  public async getReceiptDownloadUrl(receiptNumber: string): Promise<{ ok: boolean; url?: string; error?: string }> {
+    const res = await this.request<any>(`/api/fees/receipts/${encodeURIComponent(receiptNumber)}/link`, 'POST', {});
+    if (!res.ok || !res.data?.url) return { ok: false, error: res.data?.error || res.error || 'Could not prepare the receipt.' };
+    return { ok: true, url: `${this.getBaseUrl()}${res.data.url}` };
+  }
+
   public async verifyRazorpayPayment(params: {
     razorpay_order_id: string; razorpay_payment_id: string;
     razorpay_signature: string; ledgerId: string; studentId: string;

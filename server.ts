@@ -89,6 +89,8 @@ import { isSafePublicUrl, IMAGE_TYPES } from './server/services/urlSafety';
 import * as reportRules from './server/services/reportRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
+import { buildFeeReceiptPdf, feeReceiptFileName } from './server/services/feeReceiptPdf.ts';
+import { MIN_ONLINE_PAYMENT_PAISE, allocatePayment, billPendingPaise, openBillsOldestFirst, toPaise, toRupees, totalPendingPaise } from './server/services/feeSettlement.ts';
 import {
   UserModel,
   StaffModel,
@@ -18136,6 +18138,211 @@ async function startServer() {
     }
   }
 
+  // Who may pay for a child's fees: the child, a parent linked to the child, or staff (staff are limited by the route).
+  function studentFeeAccessError(user: User | null, session: ServerSession | null, studentId: string): string | null {
+    if (!user || !session) return 'Unauthorized';
+    if (session.role === 'PARENT') {
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user.phone || user.username || '');
+      const matchingStu = students.find((s) => s.id === studentId);
+      const isLinked =
+        linked.includes(studentId) ||
+        (matchingStu && (
+          linked.includes(matchingStu.id) ||
+          linked.includes(matchingStu.admissionNumber) ||
+          (parentPhone && (
+            normalizePhone(matchingStu.parentPhone) === parentPhone ||
+            normalizePhone(matchingStu.fatherMobile) === parentPhone ||
+            normalizePhone(matchingStu.motherMobile) === parentPhone ||
+            normalizePhone(matchingStu.guardianMobile) === parentPhone ||
+            normalizePhone(matchingStu.mobile) === parentPhone
+          ))
+        ));
+      if (!isLinked) return 'Forbidden: This student is not linked to your account.';
+    } else if (session.role === 'STUDENT') {
+      if (session.studentId !== studentId) return 'Forbidden: You can only pay your own fees.';
+    }
+    return null;
+  }
+
+  type FullPaymentOutcome = {
+    payment: FeePayment;
+    ledgers: any[];
+    paidRupees: number;
+    unallocatedRupees: number;
+    replay: boolean;
+  };
+
+  /**
+   * Books one captured online payment against all of a child's open bills, oldest due date first, the same way
+   * the accounts office settles a full balance at the counter: ONE receipt number and ONE payment record
+   * (with a per-bill breakdown) for the whole payment, and every bill it touches points at that receipt.
+   * Safe to call twice for the same Razorpay payment (the verify call and the webhook can both arrive): the
+   * second call returns what the first one booked. Everything in memory is changed before the first `await`,
+   * so two calls cannot interleave.
+   */
+  async function settleFullPayment(input: {
+    studentId: string;
+    orderId: string;
+    paymentId: string;
+    paidPaise: number;
+    source: 'verify' | 'webhook';
+    actor: string;
+    role: string;
+  }): Promise<FullPaymentOutcome | { error: string; status: number }> {
+    const { studentId, orderId, paymentId, paidPaise, source, actor, role } = input;
+
+    const already = feePayments.find((p) => (p as any).razorpayPaymentId === paymentId);
+    if (already) {
+      return {
+        payment: already,
+        ledgers: feeLedgers.filter((l) => l.receiptNumber === already.receiptNumber),
+        paidRupees: Number(already.amount) || 0,
+        unallocatedRupees: 0,
+        replay: true,
+      };
+    }
+
+    const open = openBillsOldestFirst(feeLedgers, studentId);
+    const { allocations, unallocatedPaise } = allocatePayment(open, paidPaise);
+    if (allocations.length === 0) {
+      logAudit(
+        actor,
+        role,
+        'RAZORPAY_PAYALL_NO_DUES',
+        'FeePayment',
+        paymentId,
+        `Full payment ₹${toRupees(paidPaise)} captured (order ${orderId}) but student ${studentId} has no pending bills. Manual reconciliation required.`
+      );
+      return {
+        error: `Your payment of ₹${toRupees(paidPaise)} was received, but there was nothing left to pay. The school office will settle it. Payment ID: ${paymentId}`,
+        status: 409,
+      };
+    }
+
+    const pDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = new Date(new Date().toDateString());
+    const nowIso = new Date().toISOString();
+    const note = `${source === 'webhook' ? 'Webhook: ' : ''}Online full payment via Razorpay (Order: ${orderId})`;
+    const receiptNumber = allocateReceiptNumber();
+    const touched: any[] = [];
+    const breakdown: { head: string; amount: number }[] = [];
+
+    for (const a of allocations) {
+      const idx = feeLedgers.findIndex((l) => l.id === a.ledgerId);
+      const ledger = feeLedgers[idx];
+      const updatedPending = toRupees(a.pendingAfterPaise);
+      const updatedPaid = toRupees(toPaise(ledger.paidAmount) + a.paidPaise);
+      const pastDue = ledger.dueDate ? new Date(ledger.dueDate) < today : false;
+      const status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
+        updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : pastDue ? 'OVERDUE' : 'PENDING';
+      feeLedgers[idx] = {
+        ...ledger,
+        paidAmount: updatedPaid,
+        pendingAmount: updatedPending,
+        status,
+        paymentDate: pDate,
+        receiptNumber,
+        paymentMethod: 'ONLINE',
+        transactionReference: paymentId,
+        collectedBy: 'Razorpay Online',
+        remarks: note,
+        updatedAt: nowIso,
+      };
+      touched.push(feeLedgers[idx]);
+      breakdown.push({ head: ledger.feeMonth || ledger.feeType || 'School fee', amount: toRupees(a.paidPaise) });
+    }
+
+    const paidRupees = toRupees(allocations.reduce((sum, a) => sum + a.paidPaise, 0));
+    const dueBeforeRupees = toRupees(allocations.reduce((sum, a) => sum + a.pendingBeforePaise, 0));
+    const stillOwedRupees = toRupees(totalPendingPaise(openBillsOldestFirst(feeLedgers, studentId)));
+    const first = touched[0];
+    const payment = {
+      id: `fp-rzp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      receiptNumber,
+      studentId: first.studentId,
+      studentName: first.studentName,
+      admissionNumber: first.admissionNumber,
+      className: first.className,
+      section: first.section,
+      amount: paidRupees,
+      feeType: touched.length === 1 ? (first.feeType || 'School Fee') : `Full Settlement of All Outstanding Dues (${touched.length} Bills)`,
+      academicSession: first.academicSession,
+      paymentMethod: 'ONLINE',
+      paymentMode: 'ONLINE',
+      transactionReference: paymentId,
+      paymentDate: pDate,
+      collectedBy: 'Razorpay Online',
+      discount: 0,
+      fine: 0,
+      remarks: note,
+      invoiceNumber: touched.map((l) => l.invoiceNumber || l.id).filter(Boolean).join(', '),
+      ledgerId: first.id,
+      balanceDue: stillOwedRupees,
+      totalBill: dueBeforeRupees,
+      baseDue: dueBeforeRupees,
+      feeMonth: touched.map((l) => l.feeMonth || l.monthYear || l.feeType).filter(Boolean).join(', '),
+      billingPeriod: touched.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
+      breakdown,
+      razorpayOrderId: orderId,
+      razorpayPaymentId: paymentId,
+    } as unknown as FeePayment;
+    feePayments.unshift(payment);
+
+    for (const [, v] of razorpayOrdersMap.entries()) {
+      if (v.orderId === orderId) {
+        v.status = 'paid';
+        v.paymentId = paymentId;
+        v.receiptNumber = receiptNumber;
+        break;
+      }
+    }
+
+    try {
+      await persistentStorage.saveFeeLedgers(touched, false);
+      await persistentStorage.saveFeePayments([payment], false);
+      persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
+      persistentStorage.saveJsonData('feePayments.json', feePayments);
+    } catch (saveErr) {
+      console.error('[Razorpay] full-payment save error:', saveErr);
+      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+      persistentStorage.saveFeePaymentsToDisk(feePayments);
+    }
+
+    logAudit(
+      actor,
+      role,
+      'RAZORPAY_PAYALL_VERIFIED',
+      'FeePayment',
+      receiptNumber,
+      `Online full payment ₹${paidRupees} recorded across ${touched.length} bill(s) — ${first.studentName} (${receiptNumber}, ${paymentId})`
+    );
+    if (unallocatedPaise > 0) {
+      logAudit(
+        actor,
+        role,
+        'RAZORPAY_PAYALL_EXTRA',
+        'FeePayment',
+        paymentId,
+        `₹${toRupees(unallocatedPaise)} of payment ${paymentId} could not be applied (dues changed while paying). Manual reconciliation required.`
+      );
+    }
+    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', payment, {
+      studentId: payment.studentId,
+      description: `Online fee ₹${paidRupees} received from ${payment.studentName} (${receiptNumber})`,
+    });
+    for (const ledger of touched) {
+      broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, { studentId: ledger.studentId });
+    }
+
+    return { payment, ledgers: touched, paidRupees, unallocatedRupees: toRupees(unallocatedPaise), replay: false };
+  }
+
   // GET /api/payments/razorpay/config — safe public key for frontend Checkout init
   app.get('/api/payments/razorpay/config', requireAuth, (_req: Request, res: Response) => {
     if (!razorpayService.isRazorpayConfigured()) {
@@ -18160,42 +18367,75 @@ async function startServer() {
       if (!user || !session) return res.status(401).json({ error: 'Unauthorized' });
 
       const { ledgerId, studentId } = req.body;
-      if (!ledgerId || !studentId) {
-        return res.status(400).json({ error: 'ledgerId and studentId are required.' });
+      const payAll = req.body.payAll === true || req.body.payAll === 'true';
+      if ((!ledgerId && !payAll) || !studentId) {
+        return res.status(400).json({ error: payAll ? 'studentId is required.' : 'ledgerId and studentId are required.' });
       }
 
       // RBAC: Parents can only pay for their linked children; Students for themselves
-      if (session.role === 'PARENT') {
-        const linked = [
-          ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
-          ...(Array.isArray(user.linkedStudentIds) ? user.linkedStudentIds : []),
-          ...(session.studentId ? [session.studentId] : []),
-          ...(session.activeStudentId ? [session.activeStudentId] : []),
-        ];
-        const parentPhone = normalizePhone(user.phone || user.username || '');
-        const matchingStu = students.find((s) => s.id === studentId);
-        const isLinked =
-          linked.includes(studentId) ||
-          (matchingStu && (
-            linked.includes(matchingStu.id) ||
-            linked.includes(matchingStu.admissionNumber) ||
-            (parentPhone && (
-              normalizePhone(matchingStu.parentPhone) === parentPhone ||
-              normalizePhone(matchingStu.fatherMobile) === parentPhone ||
-              normalizePhone(matchingStu.motherMobile) === parentPhone ||
-              normalizePhone(matchingStu.guardianMobile) === parentPhone ||
-              normalizePhone(matchingStu.mobile) === parentPhone
-            ))
-          ));
-        if (!isLinked) {
-          return res.status(403).json({ error: 'Forbidden: This student is not linked to your account.' });
+      // (Staff/Admin can also create orders on behalf)
+      const accessError = studentFeeAccessError(user, session, studentId);
+      if (accessError) return res.status(403).json({ error: accessError });
+
+      // "Pay full": one order for everything this child still owes. The server adds the bills up itself.
+      if (payAll) {
+        const bills = openBillsOldestFirst(feeLedgers, studentId);
+        const totalPaise = totalPendingPaise(bills);
+        if (totalPaise <= 0) {
+          return res.status(400).json({ error: 'Nothing is due. All bills are already paid.' });
         }
-      } else if (session.role === 'STUDENT') {
-        if (session.studentId !== studentId) {
-          return res.status(403).json({ error: 'Forbidden: You can only pay your own fees.' });
+        if (totalPaise < MIN_ONLINE_PAYMENT_PAISE) {
+          return res.status(400).json({ error: 'The balance is below ₹1 and cannot be paid online. Please pay at the school office.' });
         }
+        const student = students.find((s) => s.id === studentId);
+        const studentName = String(bills[0]?.studentName || (student as any)?.name || '');
+        const summary = {
+          success: true,
+          payAll: true,
+          amount: toRupees(totalPaise),
+          amountPaise: totalPaise,
+          currency: 'INR',
+          keyId: razorpayService.getPublicKeyId(),
+          studentName,
+          studentEmail: (student as any)?.email || (student as any)?.parentEmail || '',
+          studentPhone: (student as any)?.fatherMobile || (student as any)?.parentPhone || (student as any)?.mobile || '',
+          billCount: bills.length,
+          feeMonth: bills.length === 1 ? (bills[0].feeMonth || bills[0].feeType || 'School fee') : `All pending fees (${bills.length} bills)`,
+          schoolName: schoolSettings.schoolName,
+        };
+
+        cleanupRazorpayOrders();
+        const allKey = `ALL-${studentId}-${totalPaise}`;
+        const open = razorpayOrdersMap.get(allKey);
+        if (open && open.status === 'created') {
+          return res.json({ ...summary, orderId: open.orderId, isReused: true });
+        }
+
+        const order = await razorpayService.createOrder({
+          amount: totalPaise,
+          currency: 'INR',
+          receipt: `ALL-${studentId}-${Date.now()}`.substring(0, 40),
+          notes: {
+            payAll: '1',
+            studentId,
+            studentName,
+            admissionNumber: String(bills[0]?.admissionNumber || ''),
+            className: String(bills[0]?.className || ''),
+            section: String(bills[0]?.section || ''),
+            billCount: String(bills.length),
+          },
+        });
+        razorpayOrdersMap.set(allKey, { orderId: order.id, ledgerId: 'ALL', studentId, amountPaise: totalPaise, status: 'created', createdAt: Date.now() });
+        logAudit(
+          user.name || user.username || 'Online',
+          session.role || 'PARENT',
+          'RAZORPAY_ORDER_CREATED',
+          'FeePayment',
+          order.id,
+          `Razorpay order ${order.id} created for full balance ₹${toRupees(totalPaise)} across ${bills.length} bill(s) — ${studentName}`
+        );
+        return res.json({ ...summary, orderId: order.id, currency: order.currency || 'INR' });
       }
-      // Staff/Admin can also create orders on behalf
 
       // Find the ledger — server-authoritative amount
       const ledger = feeLedgers.find((l) => l.id === ledgerId && l.studentId === studentId);
@@ -18338,6 +18578,43 @@ async function startServer() {
       }
       if (rpPayment.order_id !== razorpay_order_id) {
         return res.status(400).json({ error: 'Order ID mismatch. Payment not recorded.' });
+      }
+
+      // 2b. Full-balance payment: the order the server created says which child it is for, so the
+      // child is read from the order and never from the request.
+      if (req.body.payAll === true || req.body.payAll === 'true' || rpPayment.notes?.payAll === '1') {
+        let orderNotes: Record<string, string> = {};
+        try {
+          orderNotes = (await razorpayService.fetchOrder(razorpay_order_id)).notes || {};
+        } catch (orderErr: any) {
+          console.error('[Razorpay] could not read order for full payment:', orderErr?.message);
+          return res.status(503).json({ error: 'Your payment was received but could not be confirmed yet. Please open Fees again in a minute; do not pay twice.' });
+        }
+        if (orderNotes.payAll === '1' && orderNotes.studentId) {
+          const accessError = studentFeeAccessError(user, session, orderNotes.studentId);
+          if (accessError) return res.status(403).json({ error: accessError });
+          const outcome = await settleFullPayment({
+            studentId: orderNotes.studentId,
+            orderId: razorpay_order_id,
+            paymentId: razorpay_payment_id,
+            paidPaise: Math.round(Number(rpPayment.amount) || 0),
+            source: 'verify',
+            actor: user.name || 'Razorpay Online',
+            role: session.role || 'PARENT',
+          });
+          if ('error' in outcome) return res.status(outcome.status).json({ error: outcome.error });
+          return res.json({
+            success: true,
+            payAll: true,
+            receiptNumber: outcome.payment.receiptNumber,
+            payment: outcome.payment,
+            receipt: outcome.payment,
+            ledgers: outcome.ledgers,
+            paidAmount: outcome.paidRupees,
+            unallocatedAmount: outcome.unallocatedRupees,
+            ...(outcome.replay ? { isIdempotentReplay: true } : {}),
+          });
+        }
       }
 
       // 3. Find the ledger this payment is for
@@ -18557,6 +18834,31 @@ async function startServer() {
           return res.json({ status: 'ok', message: 'Already recorded' });
         }
 
+        // Full-balance payment ("Pay full"): the order made by the server names the child. Payment notes
+        // do not always carry the order's notes, so read the order itself when they are missing.
+        let orderNotes: Record<string, string> = notes;
+        if (notes.payAll !== '1' && !notes.ledgerId && orderId) {
+          try {
+            orderNotes = (await razorpayService.fetchOrder(orderId)).notes || {};
+          } catch (orderErr: any) {
+            console.warn('[Razorpay Webhook] could not read order', orderId, orderErr?.message);
+            orderNotes = {};
+          }
+        }
+        if (orderNotes.payAll === '1' && orderNotes.studentId) {
+          const outcome = await settleFullPayment({
+            studentId: orderNotes.studentId,
+            orderId,
+            paymentId,
+            paidPaise: Math.round(Number(payment.amount) || 0),
+            source: 'webhook',
+            actor: 'Razorpay Webhook',
+            role: 'SYSTEM',
+          });
+          if ('error' in outcome) return res.json({ status: 'ok', message: outcome.error });
+          return res.json({ status: 'ok', receiptNumber: outcome.payment.receiptNumber });
+        }
+
         // Find ledger
         const ledgerId = notes.ledgerId;
         if (!ledgerId) {
@@ -18732,7 +19034,7 @@ async function startServer() {
   // browser. Query params: orderId, key, amount, name, description, prefillName,
   // prefillEmail, prefillContact, ledgerId, studentId, token (auth).
   app.get('/api/payments/razorpay/checkout-page', async (req: Request, res: Response) => {
-    const { orderId, key, amount, name, description, prefillName, prefillEmail, prefillContact, ledgerId, studentId, token } = req.query as Record<string, string>;
+    const { orderId, key, amount, name, description, prefillName, prefillEmail, prefillContact, ledgerId, studentId, token, payAll } = req.query as Record<string, string>;
 
     if (!orderId || !key) {
       return res.status(400).send('Missing required parameters.');
@@ -18774,6 +19076,26 @@ async function startServer() {
   </div>
   <script>
     var paid = false;
+    var lastReceipt = '';
+    function downloadReceipt() {
+      if (!lastReceipt) return;
+      var btn = document.getElementById('rcptBtn');
+      var note = document.getElementById('rcptNote');
+      btn.disabled = true;
+      note.textContent = 'Preparing your receipt...';
+      fetch('/api/fees/receipts/' + encodeURIComponent(lastReceipt) + '/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ${escapeHtml(token || '')}' },
+        body: '{}',
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        btn.disabled = false;
+        if (d && d.url) { note.textContent = ''; window.location.href = d.url; }
+        else { note.textContent = (d && d.error) || 'Could not prepare the receipt. You can download it from the app.'; }
+      })
+      .catch(function() { btn.disabled = false; note.textContent = 'Could not prepare the receipt. You can download it from the app.'; });
+    }
     function startPay() {
       document.getElementById('payBtn').disabled = true;
       var options = {
@@ -18804,12 +19126,14 @@ async function startServer() {
               razorpay_signature: response.razorpay_signature,
               ledgerId: '${escapeHtml(ledgerId || '')}',
               studentId: '${escapeHtml(studentId || '')}',
+              payAll: ${payAll === '1' ? 'true' : 'false'},
             }),
           })
           .then(function(r) { return r.json(); })
           .then(function(data) {
             if (data.success) {
-              document.getElementById('result').innerHTML = '<div class="result success"><strong>Payment successful!</strong><br/>Receipt: ' + (data.receiptNumber || '') + '<br/><br/>You can close this page and return to the app.</div>';
+              lastReceipt = data.receiptNumber || '';
+              document.getElementById('result').innerHTML = '<div class="result success"><strong>Payment successful!</strong><br/>Receipt: ' + lastReceipt + '<br/><br/><button class="btn" id="rcptBtn" onclick="downloadReceipt()">Download receipt</button><div id="rcptNote" class="info"></div><br/>You can also close this page and return to the app.</div>';
               document.getElementById('infoText').textContent = 'Payment verified. Close this tab to return to the app.';
             } else {
               document.getElementById('result').innerHTML = '<div class="result error"><strong>Verification issue</strong><br/>' + (data.error || 'Please contact the school office.') + '</div>';
@@ -18844,6 +19168,62 @@ async function startServer() {
 
     res.setHeader('Content-Type', 'text/html');
     return res.send(html);
+  });
+
+  // ---- Fee receipt PDF ----
+  // The phone's browser cannot send an auth header, so the app first asks for a short-lived link (like payslips).
+  // A receipt of one online payment that settled several bills lists all of those bills together.
+  const canDownloadReceipt = (user: User | null, session: ServerSession | null, payment: FeePayment): boolean => {
+    if (!user || !session) return false;
+    if (session.role === 'PARENT' || session.role === 'STUDENT') return studentFeeAccessError(user, session, payment.studentId) === null;
+    return staffMayViewFees(user, session.role);
+  };
+
+  app.post('/api/fees/receipts/:receiptNumber/link', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const receiptNumber = String(req.params.receiptNumber || '');
+    const payment = feePayments.find((p) => p.receiptNumber === receiptNumber);
+    if (!payment) return res.status(404).json({ success: false, error: 'Receipt not found.' });
+    if (!canDownloadReceipt(user, session, payment)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: that receipt does not belong to your linked child.' });
+    }
+    const token = jwt.sign({ typ: 'fee-receipt', rn: receiptNumber, uid: user!.id }, JWT_SECRET, { expiresIn: '5m' });
+    res.json({
+      success: true,
+      url: `/api/fees/receipts/download?token=${encodeURIComponent(token)}`,
+      expiresInSeconds: 300,
+      fileName: feeReceiptFileName(payment),
+    });
+  });
+
+  app.get('/api/fees/receipts/download', (req: Request, res: Response) => {
+    let receiptNumber = '';
+    try {
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; rn?: string };
+      if (decoded.typ !== 'fee-receipt' || !decoded.rn) throw new Error('bad token');
+      receiptNumber = decoded.rn;
+    } catch {
+      return res.status(401).json({ success: false, error: 'This download link has expired. Open the receipt again from the app.' });
+    }
+    const payment = feePayments.find((p) => p.receiptNumber === receiptNumber);
+    if (!payment) return res.status(404).json({ success: false, error: 'Receipt not found.' });
+    try {
+      const pdf = buildFeeReceiptPdf(payment, {
+        schoolName: schoolSettings.schoolName,
+        schoolAddress: schoolSettings.schoolAddress,
+        affiliationNumber: schoolSettings.affiliationNumber,
+        affiliatedBoard: schoolSettings.affiliatedBoard,
+        phone: (schoolSettings as any).contactNumber,
+        email: schoolSettings.email,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${feeReceiptFileName(payment)}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(pdf);
+    } catch (err: any) {
+      console.error('[FeeReceipt] failed:', err?.message);
+      return res.status(500).json({ success: false, error: 'Could not prepare the receipt. Please try again.' });
+    }
   });
 
   // =========================================================================
