@@ -106,9 +106,11 @@ declare module 'react-native' {
     accessible?: boolean;
     importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
     pointerEvents?: 'auto' | 'none' | 'box-none' | 'box-only';
+    collapsable?: boolean;
     accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
   }
-  export const View: React.FC<ViewProps>;
+  export interface View { measureInWindow(cb: (x: number, y: number, width: number, height: number) => void): void }
+  export const View: React.ForwardRefExoticComponent<ViewProps & React.RefAttributes<View>>;
 
   export interface TextProps {
     adjustsFontSizeToFit?: boolean;
@@ -200,8 +202,10 @@ declare module 'react-native' {
     showsHorizontalScrollIndicator?: boolean;
     horizontal?: boolean;
     refreshControl?: React.ReactElement;
+    keyboardDismissMode?: 'none' | 'on-drag' | 'interactive';
   }
-  export const ScrollView: React.FC<ScrollViewProps>;
+  export interface ScrollView { scrollTo(o: { x?: number; y?: number; animated?: boolean }): void }
+  export const ScrollView: React.ForwardRefExoticComponent<ScrollViewProps & React.RefAttributes<ScrollView>>;
 
   export interface SafeAreaViewProps extends ViewProps {}
   export const SafeAreaView: React.FC<SafeAreaViewProps>;
@@ -260,6 +264,14 @@ declare module 'react-native' {
 
   export const Alert: {
     alert(title: string, message?: string, buttons?: Array<{ text?: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }>): void;
+  };
+
+  export const Keyboard: {
+    addListener(
+      event: 'keyboardDidShow' | 'keyboardDidHide' | 'keyboardWillShow' | 'keyboardWillHide',
+      cb: (e: { endCoordinates: { screenY: number; height: number } }) => void
+    ): { remove(): void };
+    dismiss(): void;
   };
 
   export const BackHandler: {

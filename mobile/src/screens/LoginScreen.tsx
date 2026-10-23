@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Animated, Easing, Image, Linking } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet, Animated, Easing, Image, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SchoolLogo } from '../components/SchoolLogo';
 import { LoginTabSelector } from '../components/LoginTabSelector';
@@ -11,6 +11,7 @@ import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { SystemBars } from '../components/SystemBars';
 import { ForgotPasswordModal } from '../components/auth/ForgotPasswordModal';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface LoginScreenProps {
@@ -19,6 +20,9 @@ interface LoginScreenProps {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const sid = useSchoolIdentity();
+  const { ref: kbRef, inset: kbInset, keyboardShown } = useKeyboardInset();
+  const scrollRef = useRef<ScrollView>(null);
+  const formY = useRef({ card: 0, form: 0 });
   const [activeTab, setActiveTab] = useState<LoginTabType>('staff');
   const [isWakingUp, setIsWakingUp] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -51,6 +55,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     return () => { alive = false; unsubscribe(); };
   }, []);
 
+  // When the keyboard opens, scroll so the Login ID and Password fields sit at the top of what is left.
+  useEffect(() => {
+    if (!keyboardShown) return;
+    const t = setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, formY.current.card + formY.current.form - 12), animated: true }), 150);
+    return () => clearTimeout(t);
+  }, [keyboardShown, kbInset]);
+
   const selectTab = (tab: LoginTabType) => {
     if (tab === activeTab) return;
     formIn.setValue(0);
@@ -68,8 +79,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <SystemBars bottomColor={BRAND_COLORS.primary} />
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <View ref={kbRef} style={[styles.flex, { paddingBottom: kbInset }]} collapsable={false}>
+        <ScrollView ref={scrollRef} keyboardDismissMode="on-drag" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.hero}>
             {heroUri && !heroFailed ? <Image source={{ uri: heroUri }} style={styles.heroImg} resizeMode="cover" onError={() => setHeroFailed(true)} /> : null}
             <View style={styles.heroShade} />
@@ -83,11 +94,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             </Animated.View>
           </View>
 
-          <Animated.View style={[styles.card, { opacity: cardIn, transform: [{ translateY: cardIn.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }] }]}>
+          <Animated.View onLayout={(e) => { formY.current.card = e.nativeEvent.layout.y; }} style={[styles.card, { opacity: cardIn, transform: [{ translateY: cardIn.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }] }]}>
             <LoginTabSelector activeTab={activeTab} onSelectTab={selectTab} />
             <Text style={styles.title}>{TITLES[activeTab]}</Text>
             <Text style={styles.subtitle}>Login to access your account</Text>
-            <Animated.View style={{ opacity: formIn, transform: [{ translateY: formIn.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
+            <Animated.View onLayout={(e) => { formY.current.form = e.nativeEvent.layout.y; }} style={{ opacity: formIn, transform: [{ translateY: formIn.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
               {activeTab === 'staff' && <StaffLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
               {activeTab === 'student' && <StudentLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
               {activeTab === 'parent' && <ParentLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
@@ -113,7 +124,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             </View>
           </Animated.View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
       <ForgotPasswordModal
         visible={forgotOpen}
         onClose={() => setForgotOpen(false)}
