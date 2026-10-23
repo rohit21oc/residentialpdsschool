@@ -4,7 +4,7 @@
  *
  * Requirements:
  * 1. Replace hardcoded login ID 'admin' with 'residentialpdsschool'.
- * 2. Set initial admin password to 'Pdsschool@321' and eliminate 'admin123'.
+ * 2. Set initial admin password from INITIAL_ADMIN_PASSWORD (.env) and eliminate 'admin123'.
  * 3. Store password only as strong salted bcrypt hash in MongoDB.
  * 4. Idempotent: Never overwrite an existing production password on subsequent runs.
  * 5. Never print actual passwords or hashes into public logs.
@@ -21,7 +21,11 @@ import { sanitizeMongoUri } from '../server/db/mongo.ts';
 import { UserModel } from '../server/models/User.ts';
 
 const INITIAL_ADMIN_USERNAME = process.env.INITIAL_ADMIN_USERNAME || 'residentialpdsschool';
-const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || 'Pdsschool@321';
+const INITIAL_ADMIN_PASSWORD = (process.env.INITIAL_ADMIN_PASSWORD || '').trim();
+if (!INITIAL_ADMIN_PASSWORD) {
+  console.error('[Migration] Set INITIAL_ADMIN_PASSWORD in .env before running this script.');
+  process.exit(1);
+}
 
 async function migrateAdminAuth() {
   console.log('====================================================');
