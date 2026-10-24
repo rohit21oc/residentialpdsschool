@@ -81,5 +81,28 @@ check('Only DeviceNotRegistered tickets are reported as gone (one per chunk here
 const noKeys = createRealTransport({ fetchImpl: fakeFetch });
 check('Web push without VAPID keys is a quiet no-op', (await noKeys.sendWeb([{ ...mkDev(1), kind: 'WEB' }], { type: 'NOTICE', title: 'a', body: 'b' })).length === 0);
 
+// --- Website enquiries / quick calls reach the school office only --------------------------------------
+{
+  const st = new MemStore();
+  const sv = new PushService(st, transport);
+  await sv.register({ kind: 'EXPO', userId: 'adm', role: 'PRINCIPAL', studentIds: [], expoToken: tk(21) });
+  await sv.register({ kind: 'EXPO', userId: 'par', role: 'PARENT', studentIds: ['s1'], expoToken: tk(22) });
+  await sv.register({ kind: 'EXPO', userId: 'tea', role: 'TEACHER', studentIds: [], expoToken: tk(23) });
+  const OFFICE = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
+  sent.length = 0;
+  const rr = await sv.notify((d) => OFFICE.includes(d.role), { type: 'CALLBACK', title: 'Call back requested: Sunita', body: '9876543210 - Evening', data: { enquiryId: 'enq-1', kind: 'CALLBACK' }, url: '/public-website-management?tab=enquiries' });
+  check('A quick call push goes to the principal only, not parents or teachers', rr.attempted === 1 && sent.at(-1)!.keys.join() === tk(21));
+  check('Enquiry push keeps its type and in-app link', tidyPayload({ type: 'ENQUIRY', title: 'a', body: 'b', url: '/public-website-management?tab=enquiries' }).type === 'ENQUIRY' && tidyPayload({ type: 'CALLBACK', title: 'a', body: 'b', url: '/public-website-management?tab=enquiries' }).url === '/public-website-management?tab=enquiries');
+}
+{
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  const put = src.slice(src.indexOf("app.put('/api/enquiries/:id'"), src.indexOf("app.delete('/api/enquiries/:id'"));
+  check('Updating an enquiry cannot overwrite what the family submitted (no body spread)', !/\.\.\.req\.body/.test(put) && put.includes('ENQUIRY_STATUSES') && put.includes('followUpDate'));
+  const status = src.slice(src.indexOf("app.get('/api/public/enquiry/status'"), src.indexOf("app.get('/api/enquiries'"));
+  check('The public status lookup strips internal notes', status.includes('notes: _n'));
+  check('Both public forms notify the office', (src.match(/notifyOfficeOfEnquiry\(/g) || []).length >= 3);
+}
+
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nAll push service checks passed.');
 process.exit(fail ? 1 : 0);

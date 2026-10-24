@@ -12,6 +12,7 @@ import {
   Headphones,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
+import { api } from '../../services/api';
 import { useConsent, openCookieSettings } from '../../utils/cookieConsent';
 import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
@@ -34,16 +35,34 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
   const affiliationCode = sid.affiliationNo;
   const headerContacts = sid.phones;
 
-  const handleQuickContact = (e: React.FormEvent) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reference, setReference] = useState('');
+  const [preferredTime, setPreferredTime] = useState('');
+  const digits = phone.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
+  const phoneBad = phone.length > 0 && digits.length !== 10;
+
+  const handleQuickContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim()) return;
-    setSubmitted(true);
-    setTimeout(() => {
+    if (busy) return;
+    if (!name.trim() || digits.length !== 10) {
+      setError('Please enter your name and a 10-digit mobile number.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    const r = await api.submitCallbackRequest({ name: name.trim(), mobile: digits, message: message.trim(), preferredTime });
+    setBusy(false);
+    if (r.success) {
+      setReference(r.referenceNumber || '');
+      setSubmitted(true);
       setName('');
       setPhone('');
       setMessage('');
-      setSubmitted(false);
-    }, 4000);
+      setPreferredTime('');
+    } else {
+      setError(r.error || 'Could not send your request.');
+    }
   };
 
   return (
@@ -227,43 +246,56 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
               </p>
 
               {submitted ? (
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <span>Thank you! Your callback request has been logged. We will reach out shortly.</span>
+                <div role="status" className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-2">
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    <p className="leading-relaxed">
+                      Thank you. Our admissions desk will call you back shortly
+                      {reference ? <> (request no. <span className="font-mono font-bold">{reference}</span>)</> : null}.
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setSubmitted(false)} className="text-emerald-800 font-semibold underline underline-offset-2 cursor-pointer">
+                    Send another request
+                  </button>
                 </div>
               ) : (
-                <form onSubmit={handleQuickContact} className="space-y-3">
+                <form onSubmit={handleQuickContact} className="space-y-3" noValidate>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      placeholder="Your Name *"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      required
-                      className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30"
-                    />
-                    <input
-                      type="tel"
-                      placeholder="Your Mobile Number *"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      required
-                      className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30"
-                    />
+                    <div>
+                      <label htmlFor="cb-name" className="block text-xs font-semibold text-slate-700 mb-1">Your name</label>
+                      <input id="cb-name" type="text" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} required
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30" />
+                    </div>
+                    <div>
+                      <label htmlFor="cb-phone" className="block text-xs font-semibold text-slate-700 mb-1">Mobile number</label>
+                      <input id="cb-phone" type="tel" inputMode="numeric" autoComplete="tel" maxLength={14} value={phone} onChange={(e) => setPhone(e.target.value)} required
+                        aria-invalid={phoneBad} aria-describedby={phoneBad ? 'cb-phone-err' : undefined}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 ${phoneBad ? 'border-red-400' : 'border-slate-300'}`} />
+                      {phoneBad && <p id="cb-phone-err" className="mt-1 text-xs text-red-600">Enter a 10-digit mobile number.</p>}
+                    </div>
                   </div>
-                  <textarea
-                    rows={2}
-                    placeholder="Brief question or student class of interest..."
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 resize-none"
-                  />
-                  <button
-                    type="submit"
-                    className="px-5 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Send Callback Request</span>
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-700 mb-1">Best time to call</span>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Best time to call">
+                      {['Morning', 'Afternoon', 'Evening'].map((t) => (
+                        <button key={t} type="button" aria-pressed={preferredTime === t} onClick={() => setPreferredTime(preferredTime === t ? '' : t)}
+                          className={`px-3.5 py-2 rounded-full border text-xs font-semibold cursor-pointer transition-colors ${preferredTime === t ? 'bg-blue-900 border-blue-900 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-blue-700'}`}>
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="cb-msg" className="block text-xs font-semibold text-slate-700 mb-1">Question or class of interest (optional)</label>
+                    <textarea id="cb-msg" rows={2} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 resize-none" />
+                  </div>
+                  {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+                  <p className="text-[11px] text-slate-500 leading-relaxed">We use your number only to call you about admissions.</p>
+                  <button type="submit" disabled={busy}
+                    className="px-5 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer min-h-[44px]">
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{busy ? 'Sending...' : 'Send Callback Request'}</span>
                   </button>
                 </form>
               )}

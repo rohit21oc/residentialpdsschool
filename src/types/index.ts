@@ -1534,6 +1534,8 @@ export interface PublicGalleryItem {
 
 export interface AdmissionEnquiry {
   id: string;
+  /** ENQUIRY = admission form; CALLBACK = "request a call" from the public site. Older records have no kind. */
+  kind?: 'ENQUIRY' | 'CALLBACK';
   referenceNumber: string;
   parentName: string;
   studentName: string;
@@ -1542,10 +1544,12 @@ export interface AdmissionEnquiry {
   classApplying: string;
   currentSchool?: string;
   message?: string;
-  status: 'SUBMITTED' | 'UNDER_REVIEW' | 'CONTACTED' | 'ADMITTED' | 'CLOSED' | 'REVIEWED' | 'ACCEPTED' | string;
+  status: 'SUBMITTED' | 'UNDER_REVIEW' | 'CONTACTED' | 'VISIT_SCHEDULED' | 'ADMITTED' | 'CLOSED' | 'REVIEWED' | 'ACCEPTED' | string;
   submittedAt: string;
   updatedAt?: string;
   notes?: string;
+  followUpDate?: string;
+  preferredTime?: string;
 }
 
 export interface PublicHeroSlide {

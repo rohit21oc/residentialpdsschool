@@ -8746,6 +8746,25 @@ class SchoolApiService {
     return [];
   }
 
+  async submitCallbackRequest(data: { name: string; mobile: string; message?: string; preferredTime?: string }): Promise<{
+    success: boolean;
+    referenceNumber?: string;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/public/callback'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: result.error || 'Could not send your request. Please call the school office.' };
+      return result;
+    } catch {
+      return { success: false, error: 'No connection. Please check your internet or call the school office.' };
+    }
+  }
+
   async submitAdmissionEnquiry(data: Partial<AdmissionEnquiry>): Promise<{
     success: boolean;
     referenceNumber?: string;
