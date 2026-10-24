@@ -306,6 +306,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         : Number(staff.salary) || '';
   const [monthlySalary, setMonthlySalary] = useState<number | ''>(initialMonthlySalary);
   const salaryChanged = monthlySalary !== initialMonthlySalary;
+  const [applySalaryToUnpaid, setApplySalaryToUnpaid] = useState(false);
   const initialSalaryStartDate = String(staff.salaryStartDate || '').substring(0, 10);
   const [salaryStartDate, setSalaryStartDate] = useState(initialSalaryStartDate);
   const salaryStartChanged = salaryStartDate !== initialSalaryStartDate;
@@ -584,15 +585,17 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
           ? {
               monthlySalary: Number(monthlySalary),
               salary: { basic: Number(monthlySalary), allowances: 0, deductions: 0, net: Number(monthlySalary) },
+              ...(applySalaryToUnpaid ? { applySalaryToUnpaid: true } : {}),
             }
           : {}),
         ...(salaryStartChanged && salaryStartDate ? { salaryStartDate } : {}),
-        bankAccountNo: bankAccountNo.trim() || undefined,
-        ifscCode: ifscCode.trim() || undefined,
-        bankName: bankName.trim() || undefined,
-        bankBranch: bankBranch.trim() || undefined,
-        panNumber: panNumber.trim().toUpperCase() || undefined,
-        uanNumber: uanNumber.trim() || undefined,
+        // Empty text is sent as '' (not left out) so a detail can be removed.
+        bankAccountNo: bankAccountNo.trim(),
+        ifscCode: ifscCode.trim(),
+        bankName: bankName.trim(),
+        bankBranch: bankBranch.trim(),
+        panNumber: panNumber.trim().toUpperCase(),
+        uanNumber: uanNumber.trim(),
 
         status: status as any,
         loginEnabled: enableLogin,
@@ -1271,13 +1274,21 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               </p>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Monthly Gross Salary (₹)</label>
+              <label htmlFor="edit-monthly-salary" className="block text-xs font-bold text-slate-700 mb-1">Monthly Gross Salary (₹)</label>
               <input
+                id="edit-monthly-salary"
                 type="number"
                 value={monthlySalary}
                 onChange={(e) => setMonthlySalary(e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0))}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold"
               />
+              {salaryChanged && Number(monthlySalary) > 0 && (
+                <p className={`mt-1 text-[11px] font-medium ${Number(monthlySalary) >= Number(initialMonthlySalary || 0) ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {initialMonthlySalary === ''
+                    ? `Salary set to ₹${Number(monthlySalary).toLocaleString('en-IN')}.`
+                    : `${Number(monthlySalary) >= Number(initialMonthlySalary) ? 'Increase' : 'Decrease'} of ₹${Math.abs(Number(monthlySalary) - Number(initialMonthlySalary)).toLocaleString('en-IN')} (₹${Number(initialMonthlySalary).toLocaleString('en-IN')} → ₹${Number(monthlySalary).toLocaleString('en-IN')}).`}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Bank Account No</label>
@@ -1337,6 +1348,22 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <span className="text-[10px] text-slate-400 mt-0.5 block">12-digit Universal Account Number</span>
             </div>
           </div>
+
+          {salaryChanged && Number(monthlySalary) > 0 && (
+            <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={applySalaryToUnpaid}
+                onChange={(e) => setApplySalaryToUnpaid(e.target.checked)}
+                className="mt-0.5 h-4 w-4"
+              />
+              <span>
+                <span className="font-semibold text-slate-900 block">Also change salary already calculated but not paid</span>
+                The new amount always applies to months calculated from now on. Tick this to recalculate the unpaid months that already exist.
+                Months already paid are never changed.
+              </span>
+            </label>
+          )}
         </div>
 
         {/* Section 4: Portal Login Access */}

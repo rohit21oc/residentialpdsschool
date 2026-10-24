@@ -68,6 +68,8 @@ import { StaffCertificationsSelector } from './form/StaffCertificationsSelector'
 import { buildInchargeOptions } from '../../utils/classIncharge';
 import { StaffDocumentManager } from './form/StaffDocumentManager';
 import { StaffPhotoUploader } from './form/StaffPhotoUploader';
+import { useStaffDraft } from './form/useStaffDraft';
+import { DraftRestoreBanner, DraftStatus, SectionNav } from './form/StaffFormChrome';
 
 interface AddStaffPageViewProps {
   onBack: () => void;
@@ -141,9 +143,9 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [isPhotoUploading, setIsPhotoUploading] = useState(false);
   const [fatherName, setFatherName] = useState('');
   const [motherName, setMotherName] = useState('');
-  const [dob, setDob] = useState('1990-01-01');
-  const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
-  const [bloodGroup, setBloodGroup] = useState('B+');
+  const [dob, setDob] = useState('');
+  const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER' | ''>('');
+  const [bloodGroup, setBloodGroup] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [emailAddress, setEmailAddress] = useState('');
   const [alternateMobile, setAlternateMobile] = useState('');
@@ -163,15 +165,17 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   // 2. Professional Information & Portal Role
   const [portalRole, setPortalRole] = useState<PortalStaffRole>('TEACHER');
   const [designation, setDesignation] = useState<string>('PGT Teacher');
-  const [highestQualification, setHighestQualification] = useState<string>('BEd');
+  const [highestQualification, setHighestQualification] = useState<string>('');
   const [customQualification, setCustomQualification] = useState<string>('');
-  const [dateOfJoining, setDateOfJoining] = useState(new Date().toISOString().substring(0, 10));
+  // Today in the school's timezone (IST), not the browser's UTC date.
+  const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const [dateOfJoining, setDateOfJoining] = useState(todayIst);
   // Default "Salary from": the joining date, or the 1st of the current month for someone who joined earlier
   // (their earlier salary was paid outside the ERP). The server applies the same rule.
-  const firstOfThisMonth = `${new Date().toISOString().substring(0, 7)}-01`;
+  const firstOfThisMonth = `${todayIst.substring(0, 7)}-01`;
   const defaultSalaryFrom = dateOfJoining && dateOfJoining > firstOfThisMonth ? dateOfJoining : firstOfThisMonth;
   const [employmentType, setEmploymentType] = useState('Full Time');
-  const [totalExperience, setTotalExperience] = useState('3 Years');
+  const [totalExperience, setTotalExperience] = useState('');
   const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>([]);
   const [classesQualified, setClassesQualified] = useState<string[]>([]);
   const [certificationsList, setCertificationsList] = useState<string[]>([]);
@@ -234,6 +238,81 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Half-filled form is kept in this browser (not the server) so closing the page loses nothing.
+  const draft = useStaffDraft(
+    {
+    fullName: [fullName, setFullName] as const,
+    photo: [photo, setPhoto] as const,
+    photoFileKey: [photoFileKey, setPhotoFileKey] as const,
+    fatherName: [fatherName, setFatherName] as const,
+    motherName: [motherName, setMotherName] as const,
+    dob: [dob, setDob] as const,
+    gender: [gender, setGender] as const,
+    bloodGroup: [bloodGroup, setBloodGroup] as const,
+    mobileNumber: [mobileNumber, setMobileNumber] as const,
+    emailAddress: [emailAddress, setEmailAddress] as const,
+    alternateMobile: [alternateMobile, setAlternateMobile] as const,
+    addressState: [addressState, setAddressState] as const,
+    emergencyContact: [emergencyContact, setEmergencyContact] as const,
+    portalRole: [portalRole, setPortalRole] as const,
+    designation: [designation, setDesignation] as const,
+    highestQualification: [highestQualification, setHighestQualification] as const,
+    customQualification: [customQualification, setCustomQualification] as const,
+    dateOfJoining: [dateOfJoining, setDateOfJoining] as const,
+    employmentType: [employmentType, setEmploymentType] as const,
+    totalExperience: [totalExperience, setTotalExperience] as const,
+    selectedSubjectExpertise: [selectedSubjectExpertise, setSelectedSubjectExpertise] as const,
+    classesQualified: [classesQualified, setClassesQualified] as const,
+    certificationsList: [certificationsList, setCertificationsList] as const,
+    customCertification: [customCertification, setCustomCertification] as const,
+    alsoPerformsTeaching: [alsoPerformsTeaching, setAlsoPerformsTeaching] as const,
+    departmentWing: [departmentWing, setDepartmentWing] as const,
+    customDepartment: [customDepartment, setCustomDepartment] as const,
+    assignedClassId: [assignedClassId, setAssignedClassId] as const,
+    assignedSection: [assignedSection, setAssignedSection] as const,
+    assignedPrimarySubject: [assignedPrimarySubject, setAssignedPrimarySubject] as const,
+    teachingWorkload: [teachingWorkload, setTeachingWorkload] as const,
+    isClassTeacher: [isClassTeacher, setIsClassTeacher] as const,
+    inchargeValue: [inchargeValue, setInchargeValue] as const,
+    houseClubResponsibilities: [houseClubResponsibilities, setHouseClubResponsibilities] as const,
+    customHouseClub: [customHouseClub, setCustomHouseClub] as const,
+    accountingResponsibilities: [accountingResponsibilities, setAccountingResponsibilities] as const,
+    hrResponsibilities: [hrResponsibilities, setHrResponsibilities] as const,
+    employeeManagementScope: [employeeManagementScope, setEmployeeManagementScope] as const,
+    payrollHrAccessScope: [payrollHrAccessScope, setPayrollHrAccessScope] as const,
+    hostelId: [hostelId, setHostelId] as const,
+    hostelBlock: [hostelBlock, setHostelBlock] as const,
+    wardenResponsibility: [wardenResponsibility, setWardenResponsibility] as const,
+    dutyTiming: [dutyTiming, setDutyTiming] as const,
+    residentialDuty: [residentialDuty, setResidentialDuty] as const,
+    emergencyResponsibility: [emergencyResponsibility, setEmergencyResponsibility] as const,
+    transportResponsibility: [transportResponsibility, setTransportResponsibility] as const,
+    assignedRoutes: [assignedRoutes, setAssignedRoutes] as const,
+    assignedVehicles: [assignedVehicles, setAssignedVehicles] as const,
+    operationsResponsibility: [operationsResponsibility, setOperationsResponsibility] as const,
+    academicResponsibilities: [academicResponsibilities, setAcademicResponsibilities] as const,
+    administrativeResponsibilities: [administrativeResponsibilities, setAdministrativeResponsibilities] as const,
+    monthlySalary: [monthlySalary, setMonthlySalary] as const,
+    salaryStartDate: [salaryStartDate, setSalaryStartDate] as const,
+    bankAccountNo: [bankAccountNo, setBankAccountNo] as const,
+    ifscCode: [ifscCode, setIfscCode] as const,
+    bankName: [bankName, setBankName] as const,
+    bankBranch: [bankBranch, setBankBranch] as const,
+    panNumber: [panNumber, setPanNumber] as const,
+    uanNumber: [uanNumber, setUanNumber] as const,
+    documents: [documents, setDocuments] as const,
+    enableLogin: [enableLogin, setEnableLogin] as const,
+    accountStatus: [accountStatus, setAccountStatus] as const,
+    },
+    api.getCurrentUser()?.id || ''
+  );
+  const pendingDraft = draft.pendingDraft;
+  const restoreDraft = draft.restore;
+  const discardDraft = draft.discard;
+  const clearDraft = draft.clear;
+  const draftSavedAt = draft.savedAt;
+  const draftStorageFailed = draft.storageFailed;
 
   // Load initial data
   useEffect(() => {
@@ -377,6 +456,22 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
       setErrorMessage('Mobile Number is required.');
       return;
     }
+    if (mobileNumber.replace(/\D/g, '').slice(-10).length < 10) {
+      setErrorMessage('Mobile number must have 10 digits.');
+      return;
+    }
+    if (!gender) {
+      setErrorMessage('Please select the gender.');
+      return;
+    }
+    if (!dob) {
+      setErrorMessage('Date of birth is required.');
+      return;
+    }
+    if (!highestQualification) {
+      setErrorMessage('Please select the highest academic qualification.');
+      return;
+    }
     if (!designation.trim()) {
       setErrorMessage('Designation is required.');
       return;
@@ -467,7 +562,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         fatherOrMotherName: fatherName.trim() || motherName.trim() || undefined,
         dob,
         gender,
-        bloodGroup,
+        bloodGroup: bloodGroup || undefined,
         phone: mobileNumber.trim(),
         email: emailAddress.trim() || undefined,
         alternatePhone: alternateMobile.trim() || undefined,
@@ -506,7 +601,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         customQualification: highestQualification === 'Other' ? customQualification.trim() : undefined,
         joiningDate: dateOfJoining,
         employmentType,
-        totalExperience,
+        totalExperience: totalExperience.trim() || undefined,
         experienceYears: parseInt(totalExperience) || 0,
         certifications: combinedCertificationsStr || undefined,
         certificationsList,
@@ -646,6 +741,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         }
       }
 
+      clearDraft();
       setRegistrationSummary(result);
       setIsSubmitting(false);
       onStaffAdded(newStaff);
@@ -871,11 +967,26 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         </div>
       )}
 
+      {pendingDraft && (
+        <DraftRestoreBanner draft={pendingDraft} onRestore={restoreDraft} onDiscard={discardDraft} />
+      )}
+
+      <SectionNav
+        sections={[
+          { id: 'staff-sec-personal', label: 'Personal' },
+          { id: 'staff-sec-professional', label: 'Professional' },
+          { id: 'staff-sec-assignment', label: isTeachingVisible ? 'Classes' : 'Work' },
+          ...(isPayrollAuthorized ? [{ id: 'staff-sec-payroll', label: 'Salary & bank' }] : []),
+          { id: 'staff-sec-documents', label: 'Documents' },
+          { id: 'staff-sec-access', label: 'Login' },
+        ]}
+      />
+
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* ======================================================== */}
         {/* SECTION 1: PERSONAL INFORMATION */}
         {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+        <div id="staff-sec-personal" className="scroll-mt-16 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">
               1
@@ -907,9 +1018,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               </label>
               <select
                 value={gender}
+                required
                 onChange={(e) => setGender(e.target.value as any)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
               >
+                <option value="" disabled>Select</option>
                 <option value="MALE">Male</option>
                 <option value="FEMALE">Female</option>
                 <option value="OTHER">Other</option>
@@ -938,6 +1051,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                 onChange={(e) => setBloodGroup(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
               >
+                <option value="">Not known</option>
                 {BLOOD_GROUPS.map((bg) => (
                   <option key={bg} value={bg}>
                     {bg}
@@ -1012,7 +1126,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-3">
               <StaffAddressSection
                 value={addressState}
                 onChange={setAddressState}
@@ -1038,7 +1152,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         {/* ======================================================== */}
         {/* SECTION 2: PROFESSIONAL INFORMATION (ROLE & DESIGNATION) */}
         {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+        <div id="staff-sec-professional" className="scroll-mt-16 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-xs">
@@ -1130,9 +1244,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               </label>
               <select
                 value={highestQualification}
+                required
                 onChange={(e) => setHighestQualification(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-medium focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
               >
+                <option value="" disabled>Select</option>
                 {HIGHEST_ACADEMIC_QUALIFICATIONS.map((q) => (
                   <option key={q} value={q}>
                     {q}
@@ -1299,7 +1415,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         {/* ======================================================== */}
         {/* SECTION 3: ROLE-SPECIFIC ASSIGNMENT */}
         {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+        <div id="staff-sec-assignment" className="scroll-mt-16 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs">
               3
@@ -1752,7 +1868,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         {/* ======================================================== */}
         {/* SECTION 4: PAYROLL & BANK DETAILS */}
         {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+        <div id="staff-sec-payroll" className="scroll-mt-16 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs">
@@ -1896,7 +2012,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         {/* ======================================================== */}
         {/* SECTION 5: DOCUMENTS & CERTIFICATES */}
         {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+        <div id="staff-sec-documents" className="scroll-mt-16 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs">
               5
@@ -1918,7 +2034,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         {/* ======================================================== */}
         {/* SECTION 6: ERP PORTAL ACCESS & LOGIN CREDENTIALS */}
         {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+        <div id="staff-sec-access" className="scroll-mt-16 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-xs">
               6
@@ -2004,14 +2120,17 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         </div>
 
         {/* Bottom Submission Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 bg-white rounded-2xl border border-slate-200 shadow-xs">
-          <button
-            type="button"
-            onClick={onBack}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
-          >
-            Cancel & Return to Directory
-          </button>
+        <div className="sticky bottom-0 z-20 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 p-3 sm:p-4 bg-white/95 backdrop-blur rounded-2xl border border-slate-200 shadow-md">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={onBack}
+              className="hidden sm:inline-flex w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+            >
+              Back to directory
+            </button>
+            <DraftStatus savedAt={draftSavedAt} failed={draftStorageFailed} />
+          </div>
 
           <button
             type="submit"
