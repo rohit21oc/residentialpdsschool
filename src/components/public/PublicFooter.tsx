@@ -13,6 +13,8 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
+import { navigate } from '../../services/routerService';
+import { openCookieSettings } from '../../utils/cookieConsent';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
@@ -302,7 +304,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
             &copy; {new Date().getFullYear()} {settings.schoolName}. All rights reserved.{affiliationText(schoolIdentity(settings), 'Affiliation Code') ? ` ${affiliationText(schoolIdentity(settings), 'Affiliation Code')}.` : ''}
           </p>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <button
               type="button"
               onClick={onOpenMandatoryDisclosure}
@@ -310,6 +312,10 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
             >
               Mandatory Disclosure
             </button>
+            <span className="text-slate-800">|</span>
+            <a href="/privacy-policy" onClick={(e) => { e.preventDefault(); navigate('/privacy-policy'); }} className="text-slate-400 hover:text-white transition-colors">Privacy Policy</a>
+            <a href="/cookie-policy" onClick={(e) => { e.preventDefault(); navigate('/cookie-policy'); }} className="text-slate-400 hover:text-white transition-colors">Cookie Policy</a>
+            <button type="button" onClick={openCookieSettings} className="text-slate-400 hover:text-white transition-colors cursor-pointer">Cookie settings</button>
             <span className="text-slate-800">|</span>
             <button
               type="button"

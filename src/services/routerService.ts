@@ -15,7 +15,7 @@ export interface ParsedRoute {
   fullPath: string;
   queryParams: URLSearchParams;
   type: 'public' | 'auth' | 'portal';
-  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal' | 'notices';
+  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal' | 'notices' | 'privacy' | 'cookies';
   module: string;
   subTab?: string;
   resetToken?: string | null;
@@ -338,6 +338,14 @@ export function parseCurrentRoute(): ParsedRoute {
       view: 'notices',
       module: 'notices',
     };
+  }
+
+  // 3.6. Legal pages (privacy policy, cookie policy)
+  if (normalizedPath === '/privacy-policy' || normalizedPath === '/privacy') {
+    return { pathname, search, fullPath, queryParams, type: 'public', view: 'privacy', module: 'privacy' };
+  }
+  if (normalizedPath === '/cookie-policy' || normalizedPath === '/cookies') {
+    return { pathname, search, fullPath, queryParams, type: 'public', view: 'cookies', module: 'cookies' };
   }
 
   // 4. Landing Website routes (Public pages)

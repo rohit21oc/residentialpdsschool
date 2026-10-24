@@ -25819,6 +25819,8 @@ async function startServer() {
     // Explicit registration of primary SPA paths to ensure instant zero-latency match
     const PRIMARY_SPA_ROUTES = [
       '/',
+      '/privacy-policy',
+      '/cookie-policy',
       '/login',
       '/dashboard',
       '/dashboard/*',

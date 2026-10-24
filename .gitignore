@@ -15,3 +15,8 @@ mobile/.expo/
 
 
 *.jks
+
+# Android release signing (never commit keys)
+mobile/android/keystore.properties
+*.keystore
+*.jks
