@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
-import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt } from './src/utils/seo';
+import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt, buildLlmsTxt } from './src/utils/seo';
 
 const ALL_SPA_ROUTES = [
   'dashboard',
@@ -83,6 +83,7 @@ function staticSpaRouteGeneratorPlugin(): Plugin {
       if (seoBase) {
         fs.writeFileSync(path.join(distDir, 'sitemap.xml'), buildSitemapXml(seoBase), 'utf-8');
         fs.writeFileSync(path.join(distDir, 'robots.txt'), buildRobotsTxt(seoBase), 'utf-8');
+        fs.writeFileSync(path.join(distDir, 'llms.txt'), buildLlmsTxt(seoSettings, seoBase), 'utf-8');
       }
       // The home page itself
       fs.writeFileSync(indexFile, htmlFor(''), 'utf-8');

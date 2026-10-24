@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { pageSeo, parseAddress, siteBaseUrl, renderSeoHead, injectSeo, renderNoscript, buildSitemapXml, buildRobotsTxt, normalizeSeoPath, buildJsonLd } from '../src/utils/seo';
+import { pageSeo, parseAddress, siteBaseUrl, renderSeoHead, injectSeo, renderNoscript, buildSitemapXml, buildRobotsTxt, normalizeSeoPath, buildJsonLd, buildLlmsTxt } from '../src/utils/seo';
 
 const s: any = {
   schoolName: 'TEST PUBLIC SCHOOL', schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329', contactNumber: '95075 95491',
@@ -66,5 +66,19 @@ t('sitemap lists only public pages; robots blocks API and portal and points to t
   assert.ok(sm.includes('<loc>https://school.example.in/</loc>') && sm.includes('/results') && !sm.includes('/login') && !sm.includes('/dashboard'));
   const rb = buildRobotsTxt('https://school.example.in');
   assert.ok(rb.includes('Disallow: /api/') && rb.includes('Disallow: /login') && rb.includes('Sitemap: https://school.example.in/sitemap.xml') && rb.includes('Allow: /api/school-logo/'));
+});
+t('llms.txt: Markdown with saved facts, public pages, and a privacy note', () => {
+  const l = buildLlmsTxt(s, 'https://school.example.in');
+  assert.ok(l.startsWith('# TEST PUBLIC SCHOOL\n\n> '));
+  assert.ok(l.includes('Address: BRC Near Shahpur Road, Sheohar, Bihar - 843329') && l.includes('[Admissions](https://school.example.in/admission)'));
+  assert.ok(l.includes('Do not try to look them up') && l.includes('Sitemap: https://school.example.in/sitemap.xml'));
+  const bare = buildLlmsTxt({ schoolName: 'X' }, 'https://x.in');
+  assert.ok(!bare.includes('Address:') && !bare.includes('Phone:') && !bare.includes('Email:'));
+});
+t('Open Graph uses a wide photo when given, else the logo; card type follows', () => {
+  const withPhoto = renderSeoHead(pageSeo('/', s), s, 'https://school.example.in', { ogImage: 'https://img.example.in/campus.jpg' });
+  assert.ok(withPhoto.includes('og:image" content="https://img.example.in/campus.jpg"') && withPhoto.includes('summary_large_image') && withPhoto.includes('og:image:alt'));
+  const noPhoto = renderSeoHead(pageSeo('/', s), s, 'https://school.example.in');
+  assert.ok(noPhoto.includes('/api/school-logo/favicon') && noPhoto.includes('content="summary"'));
 });
 console.log(`\n${n} passed`);
