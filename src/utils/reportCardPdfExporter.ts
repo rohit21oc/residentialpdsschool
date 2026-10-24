@@ -20,6 +20,8 @@ export interface ReportCardPdfOptions {
   photoBase64?: string | null;
   logoBase64?: string | null;
   sigBase64?: string | null;
+  /** 'public' = result page for visitors: no signatures, QR only. Default 'admin' (staff-issued, signed). */
+  variant?: 'admin' | 'public';
 }
 
 export interface BulkReportCardPdfOptions {
@@ -31,6 +33,16 @@ export interface BulkReportCardPdfOptions {
   photosMap?: Map<string, string>;
   logoBase64?: string | null;
   sigBase64?: string | null;
+}
+
+let ctrlSigCache: { key: string; value: string | null } | null = null;
+async function resolveControllerSignature(settings: SchoolSettings): Promise<string | null> {
+  const key = settings.examControllerSignature || '';
+  if (!key) return null;
+  if (ctrlSigCache?.key === key) return ctrlSigCache.value;
+  const value = await shrinkImageForPdf(await getDocumentImageBase64Async(key), 480);
+  ctrlSigCache = { key, value };
+  return value;
 }
 
 /**
@@ -65,10 +77,13 @@ async function buildSingleReportCardPage(
       ? options.photoBase64
       : await resolveStudentPhotoBase64(student);
 
-  const sigBase64 =
-    options.sigBase64
+  const isPublic = options.variant === 'public';
+  const sigBase64 = isPublic
+    ? null
+    : options.sigBase64
       ? options.sigBase64
       : await shrinkImageForPdf(await getDocumentImageBase64Async(settings.principalSignature), 480);
+  const ctrlSigBase64 = isPublic ? null : await resolveControllerSignature(settings);
 
   // Marks, totals and result come from the same model as the on-screen marksheet
   const sheet = buildMarksheet(subjects, marksList.filter((m) => m.examId === exam.id && m.studentId === student.id));
@@ -329,14 +344,28 @@ async function buildSingleReportCardPage(
     doc.text(value, cx, currentY + 8.6, { align: 'center', maxWidth: cellW - 4 });
   });
 
-  // Bottom: Class Teacher | QR (student details) | Principal
+  // Bottom: Controller of Examinations | QR (student details) | Principal. The public variant has the QR only.
   doc.setDrawColor(148, 163, 184);
   doc.setLineWidth(0.4);
-  doc.line(innerL + 4, sigY, innerL + 50, sigY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(51, 65, 85);
-  doc.text('Class Teacher', innerL + 27, sigY + 4.5, { align: 'center' });
+  if (!isPublic) {
+    doc.line(innerL + 4, sigY, innerL + 50, sigY);
+    if (ctrlSigBase64) {
+      try {
+        const f = ctrlSigBase64.includes('png') ? 'PNG' : 'JPEG';
+        doc.addImage(ctrlSigBase64, f, innerL + 11, sigY - 12, 32, 10);
+      } catch {}
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(settings.examControllerName || 'Controller of Examinations', innerL + 27, sigY + 4.5, { align: 'center', maxWidth: 46 });
+    if (settings.examControllerName) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Controller of Examinations', innerL + 27, sigY + 8.5, { align: 'center' });
+    }
+  }
 
   const qrX = pageWidth / 2 - QR_SIZE / 2;
   const qrY = sigY - QR_SIZE + 5;
@@ -353,25 +382,27 @@ async function buildSingleReportCardPage(
   doc.setTextColor(100, 116, 139);
   doc.text('Scan to view student details', pageWidth / 2, sigY + 9.5, { align: 'center' });
 
-  const prinLineX2 = pageWidth - innerL - 4;
-  const prinLineX1 = prinLineX2 - 46;
-  doc.setDrawColor(148, 163, 184);
-  doc.line(prinLineX1, sigY, prinLineX2, sigY);
-  if (sigBase64) {
-    try {
-      const sigFormat = sigBase64.includes('png') ? 'PNG' : 'JPEG';
-      doc.addImage(sigBase64, sigFormat, prinLineX1 + 7, sigY - 12, 32, 10);
-    } catch {}
+  if (!isPublic) {
+    const prinLineX2 = pageWidth - innerL - 4;
+    const prinLineX1 = prinLineX2 - 46;
+    doc.setDrawColor(148, 163, 184);
+    doc.line(prinLineX1, sigY, prinLineX2, sigY);
+    if (sigBase64) {
+      try {
+        const sigFormat = sigBase64.includes('png') ? 'PNG' : 'JPEG';
+        doc.addImage(sigBase64, sigFormat, prinLineX1 + 7, sigY - 12, 32, 10);
+      } catch {}
+    }
+    const prinCx = (prinLineX1 + prinLineX2) / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(settings.principalName || 'Principal', prinCx, sigY + 4.5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Principal / Head of School', prinCx, sigY + 8.5, { align: 'center' });
   }
-  const prinCx = (prinLineX1 + prinLineX2) / 2;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(settings.principalName || 'Principal', prinCx, sigY + 4.5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Principal / Head of School', prinCx, sigY + 8.5, { align: 'center' });
 }
 
 /**
@@ -394,9 +425,11 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions, actio
       options.photoBase64
         ? options.photoBase64
         : resolveStudentPhotoBase64(options.student),
-      options.sigBase64
-        ? options.sigBase64
-        : getDocumentImageBase64Async(options.settings.principalSignature).then((v) => shrinkImageForPdf(v, 480)),
+      options.variant === 'public'
+        ? Promise.resolve(null)
+        : options.sigBase64
+          ? options.sigBase64
+          : getDocumentImageBase64Async(options.settings.principalSignature).then((v) => shrinkImageForPdf(v, 480)),
     ]);
 
     await buildSingleReportCardPage(

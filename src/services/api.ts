@@ -1684,6 +1684,9 @@ class SchoolApiService {
     if (updated.principalSignatureFileKey && !updated.principalSignature) {
       updated.principalSignature = updated.principalSignatureFileKey;
     }
+    if (updated.examControllerSignatureFileKey && !updated.examControllerSignature) {
+      updated.examControllerSignature = updated.examControllerSignatureFileKey;
+    }
     if (updated.principalSignature && !updated.principalSignatureFileKey && !updated.principalSignature.startsWith('http') && !updated.principalSignature.startsWith('blob:')) {
       updated.principalSignatureFileKey = updated.principalSignature;
     }
@@ -1723,6 +1726,9 @@ class SchoolApiService {
     }
     if (updated.principalSignatureFileKey && !updated.principalSignature) {
       updated.principalSignature = updated.principalSignatureFileKey;
+    }
+    if (updated.examControllerSignatureFileKey && !updated.examControllerSignature) {
+      updated.examControllerSignature = updated.examControllerSignatureFileKey;
     }
     if (updated.principalSignature && !updated.principalSignatureFileKey && !updated.principalSignature.startsWith('http') && !updated.principalSignature.startsWith('blob:')) {
       updated.principalSignatureFileKey = updated.principalSignature;
@@ -2965,6 +2971,7 @@ class SchoolApiService {
     error?: string;
     student?: Partial<Student>;
     marks: ExamMark[];
+    subjects: Subject[];
     dobVerified: boolean;
   }> {
     const q = new URLSearchParams({ examId: params.examId, query: params.query });
@@ -2974,11 +2981,11 @@ class SchoolApiService {
       const res = await fetch(getApiUrl(`/api/public/results/lookup?${q.toString()}`));
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) {
-        return { ok: false, status: res.status, error: json?.error || 'Result lookup failed.', marks: [], dobVerified: false };
+        return { ok: false, status: res.status, error: json?.error || 'Result lookup failed.', marks: [], subjects: [], dobVerified: false };
       }
-      return { ok: true, status: res.status, student: json.student || {}, marks: Array.isArray(json.marks) ? json.marks : [], dobVerified: !!json.dobVerified };
+      return { ok: true, status: res.status, student: json.student || {}, marks: Array.isArray(json.marks) ? json.marks : [], subjects: Array.isArray(json.subjects) ? json.subjects : [], dobVerified: !!json.dobVerified };
     } catch {
-      return { ok: false, status: 0, error: 'Could not reach the school server. Please check your connection and try again.', marks: [], dobVerified: false };
+      return { ok: false, status: 0, error: 'Could not reach the school server. Please check your connection and try again.', marks: [], subjects: [], dobVerified: false };
     }
   }
 

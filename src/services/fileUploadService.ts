@@ -372,7 +372,7 @@ class FileUploadService {
    */
   public async confirmFileAssociation(
     fileKey: string,
-    entity: { type: 'STUDENT' | 'STUDENT_PHOTO' | 'STUDENT_DOCUMENT' | 'STAFF' | 'SCHOOL_LOGO' | 'PRINCIPAL_SIGNATURE' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK'; id: string }
+    entity: { type: 'STUDENT' | 'STUDENT_PHOTO' | 'STUDENT_DOCUMENT' | 'STAFF' | 'SCHOOL_LOGO' | 'PRINCIPAL_SIGNATURE' | 'EXAM_CONTROLLER_SIGNATURE' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK'; id: string }
   ): Promise<boolean> {
     try {
       const res = await fetch(getApiUrl('/api/files/confirm'), {

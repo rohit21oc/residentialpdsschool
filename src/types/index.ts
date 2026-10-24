@@ -135,6 +135,10 @@ export interface SchoolSettings {
   logoFileKey?: string;
   principalSignature?: string;
   principalSignatureFileKey?: string;
+  /** Controller of Examinations: printed on staff-issued marksheets (never on the public result page). */
+  examControllerName?: string;
+  examControllerSignature?: string;
+  examControllerSignatureFileKey?: string;
   schoolAddress: string;
   additionalAddress?: string;
   principalName: string;
@@ -1450,7 +1454,7 @@ export interface R2FileMetadata {
   /** User id that requested the upload slot (ownership for attach / delete). */
   uploadedBy?: string;
   associatedEntity?: {
-    type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'PRINCIPAL_SIGNATURE' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK';
+    type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'PRINCIPAL_SIGNATURE' | 'EXAM_CONTROLLER_SIGNATURE' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK';
     id: string;
   };
 }

@@ -131,6 +131,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const handleControllerSignatureUploaded = async (res: UploadResult) => {
+    const fileKey = res.fileKey || res.previewUrl;
+    const updatedData = { ...formData, examControllerSignature: fileKey, examControllerSignatureFileKey: res.fileKey };
+    setFormData(updatedData);
+    await fileUploadService.confirmFileAssociation(res.fileKey, { type: 'EXAM_CONTROLLER_SIGNATURE', id: 'school-main' });
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('Exam controller signature saved. Staff-issued marksheets will use it.');
+      setTimeout(() => setSuccessMsg(null), 3500);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Signature uploaded but failed to update settings.');
+    }
+  };
+
+  const handleControllerSignatureRemoved = async () => {
+    if (formData.examControllerSignatureFileKey) {
+      await fileUploadService.deleteFile(formData.examControllerSignatureFileKey);
+    }
+    const updatedData = { ...formData, examControllerSignature: '', examControllerSignatureFileKey: undefined };
+    setFormData(updatedData);
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('Exam controller signature removed.');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update settings after removing signature.');
+    }
+  };
+
   const handleSignatureRemoved = async () => {
     if (formData.principalSignatureFileKey) {
       await fileUploadService.deleteFile(formData.principalSignatureFileKey);
@@ -408,6 +439,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onRemove={handleSignatureRemoved}
               hint="PNG with transparent background (or JPG/WEBP) up to 5MB."
             />
+          </div>
+
+          {/* Controller of Examinations signature */}
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+            <div>
+              <label className="block font-bold text-slate-800 text-xs">Controller of Examinations Signature</label>
+              <p className="text-[11px] text-slate-500">Printed on marksheets issued by the school. It is not shown on the public result page.</p>
+            </div>
+            <FileUploadComponent
+              uploadType="exam-controller-signature"
+              currentValue={formData.examControllerSignature}
+              currentFileKey={formData.examControllerSignatureFileKey}
+              onUploadComplete={handleControllerSignatureUploaded}
+              onRemove={handleControllerSignatureRemoved}
+              hint="PNG with transparent background (or JPG/WEBP) up to 5MB."
+            />
+            <div className="max-w-xs">
+              <label className="block font-semibold text-slate-700 mb-1 text-xs">Controller of Examinations name</label>
+              <input
+                type="text"
+                value={formData.examControllerName || ''}
+                onChange={(e) => setFormData({ ...formData, examControllerName: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-xs font-bold"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">

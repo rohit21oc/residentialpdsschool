@@ -20,6 +20,7 @@ export type UploadVariant =
   | 'teacher-photo'
   | 'school-logo'
   | 'principal-signature'
+  | 'exam-controller-signature'
   | 'upi-qr-code'
   | 'student-document'
   | 'staff-document'
@@ -76,6 +77,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
     uploadType === 'teacher-photo' ||
     uploadType === 'school-logo' ||
     uploadType === 'principal-signature' ||
+    uploadType === 'exam-controller-signature' ||
     uploadType === 'upi-qr-code';
 
   const defaultAccept = isPhotoOrLogo
@@ -95,6 +97,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
       case 'school-logo':
         return 'school-logo';
       case 'principal-signature':
+      case 'exam-controller-signature':
         return 'school-logo';
       case 'upi-qr-code':
         return 'school-logo';
@@ -266,7 +269,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
             className={`relative group flex flex-col items-center justify-center cursor-pointer transition-all border-2 border-dashed rounded-xl overflow-hidden ${
               uploadType === 'school-logo'
                 ? 'w-28 h-28'
-                : uploadType === 'principal-signature'
+                : uploadType === 'principal-signature' || uploadType === 'exam-controller-signature'
                 ? 'w-36 h-20'
                 : 'w-24 h-28'
             } ${
@@ -286,7 +289,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
                   src={previewSrc}
                   alt="Upload Preview"
                   className={`w-full h-full ${
-                    uploadType === 'school-logo' || uploadType === 'principal-signature'
+                    uploadType === 'school-logo' || uploadType === 'principal-signature' || uploadType === 'exam-controller-signature'
                       ? 'object-contain p-1 bg-white'
                       : 'object-cover'
                   }`}
@@ -297,7 +300,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
                 <div className="p-2 text-center text-slate-400 group-hover:text-blue-600">
                   <ImageIcon className="w-6 h-6 mx-auto mb-1 text-slate-400" />
                   <span className="text-[10px] block font-medium">
-                    {uploadType === 'principal-signature' ? 'Upload Signature' : 'Choose Photo'}
+                    {uploadType === 'principal-signature' || uploadType === 'exam-controller-signature' ? 'Upload Signature' : 'Choose Photo'}
                   </span>
                 </div>
               );
