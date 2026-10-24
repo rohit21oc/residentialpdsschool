@@ -12,7 +12,7 @@
  * The same four values may instead come from the environment: PDS_KEYSTORE_FILE, PDS_KEYSTORE_PASSWORD,
  * PDS_KEY_ALIAS, PDS_KEY_PASSWORD.
  */
-const { withAppBuildGradle } = require('expo/config-plugins');
+const { withAppBuildGradle, withGradleProperties } = require('expo/config-plugins');
 
 const MARK = '// pds-release-signing';
 
@@ -37,7 +37,30 @@ const RELEASE_CONFIG = `        ${MARK}
         }
 `;
 
+// Stops a Play bundle from being built with the wrong key, and says what to do instead of failing deep inside Gradle.
+const BUNDLE_GUARD = `
+${MARK}-guard
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':app:bundleRelease')) {
+        def pdsStore = pdsSigning('storeFile', 'PDS_KEYSTORE_FILE')
+        if (!pdsStore) {
+            throw new GradleException('bundleRelease needs your upload key. Create mobile/android/keystore.properties (see mobile/ANDROID_STUDIO_RELEASE.md). Without it the bundle would be signed with the debug key, which Play Console rejects.')
+        }
+        if (!file(pdsStore).exists()) {
+            throw new GradleException("Keystore file not found: " + file(pdsStore).absolutePath + ". storeFile in keystore.properties is relative to mobile/android/app.")
+        }
+    }
+}
+`;
+
 module.exports = function withReleaseSigning(config) {
+  // Release builds (R8, Hermes, resources) run out of memory with the 2 GB default Gradle heap.
+  config = withGradleProperties(config, (cfg) => {
+    const items = cfg.modResults.filter((i) => !(i.type === 'property' && i.key === 'org.gradle.jvmargs'));
+    items.push({ type: 'property', key: 'org.gradle.jvmargs', value: '-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8' });
+    cfg.modResults = items;
+    return cfg;
+  });
   return withAppBuildGradle(config, (cfg) => {
     let src = cfg.modResults.contents;
     if (src.includes(MARK)) return cfg;
@@ -50,7 +73,7 @@ module.exports = function withReleaseSigning(config) {
       /(buildTypes \{[\s\S]*?release \{[\s\S]*?)signingConfig signingConfigs\.debug/,
       `$1signingConfig pdsSigning('storeFile', 'PDS_KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug`
     );
-    cfg.modResults.contents = src;
+    cfg.modResults.contents = `${src.trimEnd()}\n${BUNDLE_GUARD}`;
     return cfg;
   });
 };
