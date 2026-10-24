@@ -1,12 +1,12 @@
 import React from 'react';
 import { X, Calendar, Clock, BookOpen, Award, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
-import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+import { schoolIdentity } from '../../utils/schoolIdentity';
 
 /** School identity from saved School Settings (hidden when a value is not saved). */
 const pub = () => schoolIdentity(api.getSettings());
 const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
-const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
+const pubNameLine = () => pub().name;
 
 interface AcademicCalendarModalProps {
   isOpen: boolean;

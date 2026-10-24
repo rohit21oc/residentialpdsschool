@@ -13,13 +13,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { PublicLeadershipProfile } from '../../types';
-import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+import { schoolIdentity } from '../../utils/schoolIdentity';
 import { api } from '../../services/api';
 
 /** School identity from saved School Settings (hidden when a value is not saved). */
 const pub = () => schoolIdentity(api.getSettings());
 const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
-const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
+const pubNameLine = () => pub().name;
 
 interface PublicManagementProfileModalProps {
   member: PublicLeadershipProfile | null;

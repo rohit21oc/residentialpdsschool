@@ -78,10 +78,6 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
                   {address}
                 </p>
                 <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="font-mono text-blue-700 font-semibold">
-                    {sid.board ? `${sid.board} ` : ''}Affiliation Code: {affiliationCode}
-                  </span>
-                  <span className="text-slate-400">•</span>
                   <span className="font-mono text-emerald-700 font-medium">
                     Plus Code: G77Q+2J Sheohar, Bihar
                   </span>

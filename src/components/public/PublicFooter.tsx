@@ -116,10 +116,12 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
                   {settings.email || ''}
                 </a>
               </div>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span>{affiliationText(schoolIdentity(settings), 'Affiliation Code')}</span>
-              </div>
+              {affiliationText(schoolIdentity(settings), 'Affiliation Code') && (
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" aria-hidden="true" />
+                  <span>{affiliationText(schoolIdentity(settings), 'Affiliation Code')}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -301,7 +303,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
       <div className="border-t border-slate-900 bg-slate-950/80 py-4 px-4 sm:px-6 text-[11px]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-slate-500 text-center sm:text-left">
-            &copy; {new Date().getFullYear()} {settings.schoolName}. All rights reserved.{affiliationText(schoolIdentity(settings), 'Affiliation Code') ? ` ${affiliationText(schoolIdentity(settings), 'Affiliation Code')}.` : ''}
+            &copy; {new Date().getFullYear()} {settings.schoolName}. All rights reserved.
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
