@@ -56,7 +56,7 @@ const CookieConsentPanel: React.FC = () => {
       role="dialog"
       aria-modal="false"
       aria-labelledby="cookie-title"
-      className="fixed inset-x-0 bottom-0 z-[100] px-3 pb-3 sm:px-4 sm:pb-4 pointer-events-none"
+      className="fixed inset-x-0 bottom-0 z-[100] print:hidden px-3 pb-3 sm:px-4 sm:pb-4 pointer-events-none"
     >
       <div className="pointer-events-auto mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.14)] motion-safe:animate-[cookie-in_220ms_ease-out]">
         <div className="p-4 sm:p-5">
