@@ -49,7 +49,7 @@ cd mobile/android
 ```
 Output: `mobile/android/app/build/outputs/bundle/release/app-release.aab`
 
-If `keystore.properties` is missing, `bundleRelease` stops with a clear message instead of making a debug-signed file that Play would reject.
+If `keystore.properties` is missing, a local `bundleRelease` stops with a clear message (this check is skipped on EAS Build, which signs with the key stored in Expo) instead of making a debug-signed file that Play would reject.
 
 ## E. Build the APK (to install on a phone or share for testing)
 **Android Studio:** **Build > Generate Signed App Bundle / APK > APK**, same keystore, **release**.
