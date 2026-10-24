@@ -97,9 +97,6 @@ export const PublicAboutSection: React.FC = () => {
               </h3>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                 {schoolIdentity(api.getSettings()).name} is a co-educational residential school
-                {schoolIdentity(api.getSettings()).affiliationNo ? (
-                  <> ({schoolIdentity(api.getSettings()).board ? `${schoolIdentity(api.getSettings()).board} ` : ''}Affiliation Code <strong className="text-slate-900">{schoolIdentity(api.getSettings()).affiliationNo}</strong>)</>
-                ) : null}
                 {schoolIdentity(api.getSettings()).address ? `, located at ${schoolIdentity(api.getSettings()).address}` : ''}. Our campus provides a safe and caring place to learn for boys and girls.
               </p>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
@@ -107,18 +104,7 @@ export const PublicAboutSection: React.FC = () => {
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-800 flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">Affiliation</h4>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      {[schoolIdentity(api.getSettings()).board, schoolIdentity(api.getSettings()).affiliationNo && `Code ${schoolIdentity(api.getSettings()).affiliationNo}`].filter(Boolean).join(' · ') || 'Details available at the school office.'}
-                    </p>
-                  </div>
-                </div>
-
+                
                 <div className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs flex items-start gap-3">
                   <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                     <GraduationCap className="w-4 h-4" />

@@ -135,7 +135,6 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
             <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
               Official Examination Portal
             </span>
-            {RID().affiliationNo && <span>Affiliation Code: <strong className="text-white">{RID().affiliationNo}</strong></span>}
           </div>
           <div className="flex items-center gap-4 text-xs font-medium">
             <span>Helpline: <strong className="text-white">95075 95491</strong></span>
@@ -295,7 +294,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-slate-500">
-                {RID().affiliationNo ? <>School Affiliation Code: <strong className="text-slate-800">{RID().affiliationNo}</strong></> : null}
+
               </span>
               <button
                 type="submit"

@@ -145,8 +145,9 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
     <div ref={rootRef} className="lp-theme min-h-screen bg-slate-50 text-slate-800 flex flex-col justify-between">
       {/* 1. Top Bar */}
       <PublicTopBar
+        settings={settings}
         onGoToResults={onGoToResults}
-        onOpenMandatoryDisclosure={() => setMandatoryDisclosureOpen(true)}
+        onGoToAdmission={() => scrollToSection('admissions')}
       />
 
       {/* 2. Main Navigation Header */}
