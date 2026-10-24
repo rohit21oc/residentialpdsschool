@@ -3,6 +3,7 @@
  * `./gradlew bundleRelease` produces a Play-ready, upload-key-signed .aab. Without that file the
  * release build falls back to the debug key, so a build never fails just because the key is missing
  * (such a file is NOT accepted by Play Console).
+ * On EAS Build the check is skipped: EAS signs with the upload key stored in your Expo credentials.
  *
  * keystore.properties (inside mobile/android/):
  *   storeFile=../keys/upload-keystore.jks     # path relative to mobile/android/app
@@ -41,7 +42,9 @@ const RELEASE_CONFIG = `        ${MARK}
 const BUNDLE_GUARD = `
 ${MARK}-guard
 gradle.taskGraph.whenReady { graph ->
-    if (graph.hasTask(':app:bundleRelease')) {
+    // On EAS Build (EAS_BUILD=true) the upload key comes from EAS's own credentials, which EAS wires into this
+    // file after prebuild, so the local keystore.properties check must not run there.
+    if (graph.hasTask(':app:bundleRelease') && System.getenv('EAS_BUILD') != 'true') {
         def pdsStore = pdsSigning('storeFile', 'PDS_KEYSTORE_FILE')
         if (!pdsStore) {
             throw new GradleException('bundleRelease needs your upload key. Create mobile/android/keystore.properties (see mobile/ANDROID_STUDIO_RELEASE.md). Without it the bundle would be signed with the debug key, which Play Console rejects.')
