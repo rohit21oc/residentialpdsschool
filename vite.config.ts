@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
+import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt } from './src/utils/seo';
 
 const ALL_SPA_ROUTES = [
   'dashboard',
@@ -51,6 +52,8 @@ const ALL_SPA_ROUTES = [
   'enquiry',
   'mandatory-disclosure',
   'portal',
+  'privacy-policy',
+  'cookie-policy',
 ];
 
 function staticSpaRouteGeneratorPlugin(): Plugin {
@@ -63,9 +66,30 @@ function staticSpaRouteGeneratorPlugin(): Plugin {
 
       const indexContent = fs.readFileSync(indexFile, 'utf-8');
 
+      // Search-engine tags for static hosting (no Node server in front). The Node server replaces these with
+      // live values from School Settings on every request; this build-time copy uses the saved settings file.
+      let seoSettings: any = {};
+      try {
+        seoSettings = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'data', 'schoolSettings.json'), 'utf-8'));
+      } catch {
+        seoSettings = {};
+      }
+      const seoBase = siteBaseUrl(seoSettings, '', process.env.PUBLIC_SITE_URL || process.env.VITE_SITE_URL || '');
+      const seoVerification = process.env.GOOGLE_SITE_VERIFICATION || '';
+      const htmlFor = (route: string) => {
+        const page = pageSeo(`/${route}`, seoSettings);
+        return injectSeo(indexContent, renderSeoHead(page, seoSettings, seoBase, { verification: seoVerification }), renderNoscript(page, seoSettings));
+      };
+      if (seoBase) {
+        fs.writeFileSync(path.join(distDir, 'sitemap.xml'), buildSitemapXml(seoBase), 'utf-8');
+        fs.writeFileSync(path.join(distDir, 'robots.txt'), buildRobotsTxt(seoBase), 'utf-8');
+      }
+      // The home page itself
+      fs.writeFileSync(indexFile, htmlFor(''), 'utf-8');
+
       // 1. Generate 404.html fallback for static CDN edge
       const fallback404 = path.join(distDir, '404.html');
-      fs.writeFileSync(fallback404, indexContent, 'utf-8');
+      fs.writeFileSync(fallback404, indexContent, 'utf-8'); // generic fallback
 
       // 2. Generate physical static files and directories for every known route
       // This guarantees HTTP 200 on Render Static Sites without depending on dashboard rewrite rules
@@ -76,7 +100,8 @@ function staticSpaRouteGeneratorPlugin(): Plugin {
         if (!fs.existsSync(parentDir)) {
           fs.mkdirSync(parentDir, { recursive: true });
         }
-        fs.writeFileSync(directHtmlPath, indexContent, 'utf-8');
+        const routeHtml = htmlFor(route);
+        fs.writeFileSync(directHtmlPath, routeHtml, 'utf-8');
 
         // e.g., dist/dashboard/index.html
         const nestedDir = path.join(distDir, route);
@@ -84,7 +109,7 @@ function staticSpaRouteGeneratorPlugin(): Plugin {
           fs.mkdirSync(nestedDir, { recursive: true });
         }
         const nestedIndexPath = path.join(nestedDir, 'index.html');
-        fs.writeFileSync(nestedIndexPath, indexContent, 'utf-8');
+        fs.writeFileSync(nestedIndexPath, routeHtml, 'utf-8');
       }
 
       console.log(`[Build] Successfully pre-generated static entry points for ${ALL_SPA_ROUTES.length} routes + 404.html in dist/`);

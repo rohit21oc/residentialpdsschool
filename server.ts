@@ -31,6 +31,7 @@ mongoose.set('bufferCommands', false);
 mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
+import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt } from './src/utils/seo.ts';
 import { validateExamSchedule } from './src/utils/examSchedule.ts';
 import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
 import {
@@ -2067,6 +2068,39 @@ async function startServer() {
   app.use('/api/payments/razorpay/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
 
   app.use(express.json({ limit: '50mb' }));
+
+  // ---- Search engines (SEO) ----
+  // Public origin used for canonical links and the sitemap: PUBLIC_SITE_URL, else the saved school website, else this request's host.
+  const requestOrigin = (req: Request): string => {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+    return host ? `${proto}://${host}` : '';
+  };
+  const siteBase = (req: Request): string => siteBaseUrl(schoolSettings as any, requestOrigin(req), process.env.PUBLIC_SITE_URL || '');
+  const withSeo = (html: string, req: Request): string => {
+    try {
+      const base = siteBase(req);
+      const page = pageSeo(req.path, schoolSettings as any);
+      const verification = process.env.GOOGLE_SITE_VERIFICATION || (schoolSettings as any).googleSiteVerification || '';
+      return injectSeo(html, renderSeoHead(page, schoolSettings as any, base, { verification }), renderNoscript(page, schoolSettings as any));
+    } catch (e) {
+      console.warn('[SEO] Could not add page tags:', (e as Error)?.message);
+      return html;
+    }
+  };
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    res.type('text/plain').send(buildRobotsTxt(siteBase(req)));
+  });
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const base = siteBase(req);
+    if (!base) return res.status(404).send('Sitemap not available');
+    res.type('application/xml').send(buildSitemapXml(base));
+  });
+  // API responses are data, not pages: keep them out of search results (logo and public images stay fetchable).
+  app.use('/api', (req: Request, res: Response, next: any) => {
+    if (!req.path.startsWith('/school-logo') && !req.path.startsWith('/files/content')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
   // Health check
@@ -25811,7 +25845,7 @@ async function startServer() {
         middlewareMode: true,
         hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
       },
-      appType: 'spa',
+      appType: 'custom',
     });
 
     // 404 guard for missing static assets with non-html extensions in dev mode
@@ -25847,7 +25881,7 @@ async function startServer() {
         const rawIndex = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawIndex);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.status(200).send(transformedHtml);
+        return res.status(200).send(withSeo(transformedHtml, req));
       } catch (err) {
         next(err);
       }
@@ -25855,37 +25889,20 @@ async function startServer() {
   } else {
     const resolvedDistDir = getResolvedDistDir();
     // Serve static compiled assets
-    app.use(express.static(resolvedDistDir, { index: false }));
+    // redirect:false so /about and /about/ reach the SPA sender below (page-specific search tags from live settings) instead of the pre-built copy.
+    app.use(express.static(resolvedDistDir, { index: false, redirect: false }));
 
     // Infallible SPA HTML sender that guarantees 200 OK on every frontend route refresh / direct URL
     const sendSpaHtml = (req: Request, res: Response, next?: any) => {
-      const indexPath = getResolvedIndexPath();
-      if (fs.existsSync(indexPath)) {
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.sendFile(indexPath, (err) => {
-          if (err && !res.headersSent) {
-            try {
-              const html = fs.readFileSync(indexPath, 'utf-8');
-              return res.status(200).send(html);
-            } catch {
-              if (next) return next(err);
-            }
-          }
-        });
-      }
-      const rootIndex = path.resolve(process.cwd(), 'index.html');
-      if (fs.existsSync(rootIndex)) {
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.sendFile(rootIndex, (err) => {
-          if (err && !res.headersSent) {
-            try {
-              const html = fs.readFileSync(rootIndex, 'utf-8');
-              return res.status(200).send(html);
-            } catch {
-              if (next) return next(err);
-            }
-          }
-        });
+      const candidates = [getResolvedIndexPath(), path.resolve(process.cwd(), 'index.html')];
+      for (const file of candidates) {
+        try {
+          if (!fs.existsSync(file)) continue;
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          return res.status(200).send(withSeo(fs.readFileSync(file, 'utf-8'), req));
+        } catch {
+          // try the next candidate
+        }
       }
       // Safety fallback: guaranteed 200 OK SPA HTML shell
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
