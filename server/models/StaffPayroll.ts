@@ -34,6 +34,8 @@ const StaffPayrollSchema = new Schema(
     // Deductions breakdown
     lateDeduction: { type: Number, default: 0 }, // (monthlySalary / 30) * 0.25 * lateDays
     unpaidLeaveDeduction: { type: Number, default: 0 }, // (monthlySalary / 30) * unpaidLeaveDays
+    notEmployedDays: { type: Number, default: 0 }, // days of the month before the salary start date
+    notEmployedDeduction: { type: Number, default: 0 }, // monthlySalary * notEmployedDays / days in month
     otherDeductions: { type: Number, default: 0 },
     totalDeductions: { type: Number, default: 0 },
 

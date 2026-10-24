@@ -119,6 +119,38 @@ export function getConfiguredMonthlySalary(staff: TeacherStaff | any): number {
   return 0;
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayOf = (v: unknown): string => {
+  const d = String(v || '').trim().substring(0, 10);
+  return ISO_DAY.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) ? d : '';
+};
+const laterOf = (a: string, b: string): string => (a && b ? (a > b ? a : b) : a || b);
+const firstOfMonth = (isoDay: string): string => (isoDay ? `${isoDay.substring(0, 7)}-01` : '');
+
+/**
+ * "Salary from" for a new staff record when the form leaves it empty: the joining date, or the first day of
+ * the month they were added to the ERP if they joined earlier. Salary for months before they were added was
+ * paid outside the ERP, so it must not show up as unpaid.
+ */
+export function defaultSalaryStartDate(joiningDate: unknown, addedOn: string): string {
+  return laterOf(dayOf(joiningDate), firstOfMonth(dayOf(addedOn)));
+}
+
+/**
+ * The first day the ERP pays this person for. Records made before "Salary from" existed fall back to the
+ * day the record was created (its id is t-<milliseconds>), and only then to the joining date.
+ */
+export function getSalaryStartDate(staff: TeacherStaff | any): string {
+  const explicit = dayOf(staff?.salaryStartDate);
+  const joining = dayOf(staff?.joiningDate);
+  if (explicit) return laterOf(explicit, joining);
+  const createdMs = Number(String(staff?.id || '').match(/^t-(\d{13})$/)?.[1]) || Date.parse(String(staff?.createdAt || ''));
+  if (Number.isFinite(createdMs) && createdMs > 0) {
+    return defaultSalaryStartDate(joining, new Date(createdMs).toISOString().substring(0, 10));
+  }
+  return joining;
+}
+
 /** Statuses for which a staff member is no longer on the rolls. */
 export const INACTIVE_STAFF_STATUSES = ['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED'];
 
@@ -145,11 +177,14 @@ export function calculateStaffSalaryForMonth(params: {
   // 1. Eligibility Check: Joining Date & Employment Status
   const { monthName, payrollMonth, startDate, endDate, daysInMonth } = getMonthPeriodMeta(year, monthIndex);
 
-  const joiningDate = staff.joiningDate ? String(staff.joiningDate).trim().split('T')[0] : '';
+  // First paid day: the later of the joining date and "Salary from".
+  const joiningDate = getSalaryStartDate(staff);
   if (joiningDate && joiningDate > endDate) {
-    // Employee has not joined yet in this month
+    // Not employed by the ERP yet in this month
     return null;
   }
+  // Starting part-way through the month: pay only the calendar days from the start date.
+  const daysBeforeStart = joiningDate && joiningDate > startDate ? Number(joiningDate.substring(8, 10)) - 1 : 0;
 
   // 2. Base Salary & Daily Salary — never assumed; staff without a configured salary are skipped.
   const monthlySalary = getConfiguredMonthlySalary(staff);
@@ -341,16 +376,18 @@ export function calculateStaffSalaryForMonth(params: {
   // B. Unpaid leave deduction = (Monthly Salary / 30) * unpaidLeaveDays
   const unpaidLeaveDeduction = calculateUnpaidLeaveDeduction(monthlySalary, unpaidLeaveDays);
 
-  // C. Total deductions & Net Payable
-  const totalDeductions = Math.round((lateDeduction + unpaidLeaveDeduction + (otherDeductions || 0)) * 100) / 100;
+  // C. Days before the salary start date in this month (joined / started mid-month)
+  const notEmployedDeduction = daysBeforeStart > 0 ? Math.round(((monthlySalary * daysBeforeStart) / daysInMonth) * 100) / 100 : 0;
+
+  // D. Total deductions & Net Payable
+  const totalDeductions =
+    Math.round((lateDeduction + unpaidLeaveDeduction + notEmployedDeduction + (otherDeductions || 0)) * 100) / 100;
   const netSalary = Math.max(0, Math.round((monthlySalary - totalDeductions) * 100) / 100);
 
-  // 6. Basic and Allowances distribution
-  const basicSalary = Math.round(monthlySalary * 0.6);
-  const hra = Math.round(monthlySalary * 0.2);
-  const da = Math.round(monthlySalary * 0.1);
-  const ta = Math.round(monthlySalary * 0.1);
-  const totalAllowances = Math.round((hra + da + ta) * 100) / 100;
+  // 6. Earnings: the school records one monthly salary per person, so that is the only earning shown.
+  // (Splitting it into basic/HRA/DA/TA here would print allowances the school never set.)
+  const basicSalary = monthlySalary;
+  const totalAllowances = 0;
 
   const id = `pay-${staff.id}-${payrollMonth}`;
   const slipNumber = `SLIP-${year}-${String(monthIndex).padStart(2, '0')}-${staff.employeeId || 'STAFF'}`;
@@ -361,8 +398,8 @@ export function calculateStaffSalaryForMonth(params: {
     staffName: staff.name,
     employeeId: staff.employeeId || empId,
     uanNumber: staff.uanNumber || undefined,
-    department: staff.department || 'ACADEMICS',
-    designation: staff.designation || 'Faculty',
+    department: staff.department || '',
+    designation: staff.designation || '',
     month: monthName,
     payrollMonth,
     year,
@@ -382,12 +419,14 @@ export function calculateStaffSalaryForMonth(params: {
     weeklyOffDays,
     lateDeduction,
     unpaidLeaveDeduction,
+    notEmployedDays: daysBeforeStart,
+    notEmployedDeduction,
     otherDeductions: otherDeductions || 0,
     basicSalary,
-    allowances: { hra, da, ta },
+    allowances: {},
     deductions: {
       leaveDeduction: unpaidLeaveDeduction,
-      other: lateDeduction + (otherDeductions || 0),
+      other: lateDeduction + notEmployedDeduction + (otherDeductions || 0),
     },
     totalAllowances,
     totalDeductions,
@@ -401,7 +440,7 @@ export function calculateStaffSalaryForMonth(params: {
         action: 'PAYROLL_GENERATED',
         performedBy: generatedBy || 'SYSTEM_SCHEDULER',
         timestamp: new Date().toISOString(),
-        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction and ₹${unpaidLeaveDeduction} leave deduction (${leaveDaysTaken.length} leave day(s), ${waivedLeaveDates.length} forgiven, ${chargeableLeaveDays} deducted)`,
+        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction, ₹${unpaidLeaveDeduction} leave deduction${daysBeforeStart ? ` and ₹${notEmployedDeduction} for ${daysBeforeStart} day(s) before the salary start date` : ''} (${leaveDaysTaken.length} leave day(s), ${waivedLeaveDates.length} forgiven, ${chargeableLeaveDays} deducted)`,
       },
     ],
   };

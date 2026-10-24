@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, CheckCircle2, CreditCard, AlertCircle, Banknote } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle } from 'lucide-react';
 import { StaffPayrollRecord } from '../../types';
 import { api } from '../../services/api';
 
@@ -53,136 +53,78 @@ export const MarkSalaryPaidModal: React.FC<MarkSalaryPaidModalProps> = ({
         onSuccess(res.record);
         onClose();
       } else {
-        setErrorMessage(res.error || 'Failed to mark salary as paid');
+        setErrorMessage(res.error || 'Could not save the payment. Please try again.');
       }
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Network error occurred');
+      setErrorMessage(err?.message || 'Network error. Please check the connection and try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const net = `₹${(record.netSalary || 0).toLocaleString('en-IN')}`;
+  const field = 'w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-600';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        {/* Header */}
-        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-600/30 text-emerald-400 flex items-center justify-center">
-              <CreditCard className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold tracking-tight">Record Salary Payment</h3>
-              <p className="text-[11px] text-slate-400">
-                {record.staffName} • {record.month}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-6 bg-slate-900/50 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Record salary payment">
+      <div className="bg-white w-full max-w-md rounded-xl border border-slate-200 my-auto">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">Mark salary paid</h3>
+            <p className="text-sm text-slate-500">{record.staffName} · {record.month}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
+          <button type="button" onClick={onClose} aria-label="Close" className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+            <X className="w-5 h-5" aria-hidden />
           </button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {/* Payable Summary Banner */}
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] uppercase font-bold text-emerald-700 block">Net Payable Amount</span>
-              <span className="text-[11px] text-emerald-900 font-medium">Disbursal after attendance deductions</span>
-            </div>
-            <span className="text-xl font-black font-mono text-emerald-700">
-              ₹{(record.netSalary || 0).toLocaleString('en-IN')}
-            </span>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-sm">
+          <div className="rounded-lg bg-emerald-50 px-4 py-3 flex items-center justify-between">
+            <span className="text-emerald-900">Amount to pay</span>
+            <span className="text-xl font-semibold tabular-nums text-emerald-800">{net}</span>
           </div>
 
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2 text-xs">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
+            <p role="alert" className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-rose-700 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden />
+              {errorMessage}
+            </p>
           )}
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              Payment Method <span className="text-rose-600">*</span>
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as any)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-medium"
-            >
-              <option value="BANK_TRANSFER">Bank Transfer / NEFT / RTGS (CMS)</option>
-              <option value="UPI">UPI Direct Settlement</option>
-              <option value="CHEQUE">Bank Cheque</option>
-              <option value="CASH">Institutional Cash Counter</option>
+          <label className="block">
+            <span className="block font-medium text-slate-700 mb-1">Paid by</span>
+            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as any)} className={field}>
+              <option value="BANK_TRANSFER">Bank transfer (NEFT / RTGS / IMPS)</option>
+              <option value="UPI">UPI</option>
+              <option value="CHEQUE">Cheque</option>
+              <option value="CASH">Cash</option>
             </select>
-          </div>
+          </label>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              Payment Disbursal Date <span className="text-rose-600">*</span>
-            </label>
-            <input
-              type="date"
-              required
-              max={todayStr}
-              min={record.salaryPeriodStart || undefined}
-              value={paymentDate}
-              onChange={(e) => setPaymentDate(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium"
-            />
-          </div>
+          <label className="block">
+            <span className="block font-medium text-slate-700 mb-1">Payment date</span>
+            <input type="date" required max={todayStr} min={record.salaryPeriodStart || undefined} value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} className={field} />
+          </label>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              {referenceRequired ? 'Transaction Reference (UTR / Cheque No.)' : 'Cash Voucher No. (optional)'}{' '}
-              {referenceRequired && <span className="text-rose-600">*</span>}
-            </label>
-            <input
-              type="text"
-              required={referenceRequired}
-              maxLength={100}
-              placeholder={referenceRequired ? 'e.g. UTR / NEFT / cheque number' : 'Optional'}
-              value={transactionReference}
-              onChange={(e) => setTransactionReference(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono"
-            />
-          </div>
+          <label className="block">
+            <span className="block font-medium text-slate-700 mb-1">
+              {paymentMethod === 'CHEQUE' ? 'Cheque number' : referenceRequired ? 'UTR / transaction number' : 'Voucher number (optional)'}
+            </span>
+            <input type="text" required={referenceRequired} maxLength={100} value={transactionReference} onChange={(e) => setTransactionReference(e.target.value)} className={`${field} font-mono`} />
+          </label>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              Remarks & Accounting Notes (Optional)
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Direct salary settlement for academic staff"
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
-            />
-          </div>
+          <label className="block">
+            <span className="block font-medium text-slate-700 mb-1">Note (optional)</span>
+            <input type="text" maxLength={300} value={remarks} onChange={(e) => setRemarks(e.target.value)} className={field} />
+          </label>
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
-            >
+          <div className="pt-2 flex items-center justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={isSubmitting} className="h-10 px-4 rounded-lg border border-slate-300 text-slate-800 font-medium hover:bg-slate-50">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{isSubmitting ? 'Confirming...' : `Confirm Payment (₹${(record.netSalary || 0).toLocaleString('en-IN')})`}</span>
+            <button type="submit" disabled={isSubmitting} className="h-10 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold inline-flex items-center gap-2 disabled:opacity-60">
+              <CheckCircle2 className="w-4 h-4" aria-hidden />
+              {isSubmitting ? 'Saving…' : `Mark ${net} paid`}
             </button>
           </div>
         </form>

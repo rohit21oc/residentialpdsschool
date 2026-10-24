@@ -166,6 +166,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [highestQualification, setHighestQualification] = useState<string>('BEd');
   const [customQualification, setCustomQualification] = useState<string>('');
   const [dateOfJoining, setDateOfJoining] = useState(new Date().toISOString().substring(0, 10));
+  // Default "Salary from": the joining date, or the 1st of the current month for someone who joined earlier
+  // (their earlier salary was paid outside the ERP). The server applies the same rule.
+  const firstOfThisMonth = `${new Date().toISOString().substring(0, 7)}-01`;
+  const defaultSalaryFrom = dateOfJoining && dateOfJoining > firstOfThisMonth ? dateOfJoining : firstOfThisMonth;
   const [employmentType, setEmploymentType] = useState('Full Time');
   const [totalExperience, setTotalExperience] = useState('3 Years');
   const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>([]);
@@ -207,6 +211,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   // 4. Payroll & Bank Details
   // Empty until entered: a salary is never assumed.
   const [monthlySalary, setMonthlySalary] = useState<number | ''>('');
+  // "Salary from": empty means the default (joining date, or the 1st of this month if they joined earlier).
+  const [salaryStartDate, setSalaryStartDate] = useState<string>('');
   const [bankAccountNo, setBankAccountNo] = useState('');
   const [ifscCode, setIfscCode] = useState('');
   const [bankName, setBankName] = useState('');
@@ -392,6 +398,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         setErrorMessage('A valid 6-digit PIN Code is required for Current Address.');
         return;
       }
+    }
+    if (isPayrollAuthorized && dateOfJoining && (salaryStartDate || defaultSalaryFrom) < dateOfJoining) {
+      setErrorMessage('"Salary from" cannot be before the date of joining.');
+      return;
     }
     if (isPayrollAuthorized && !(Number(monthlySalary) > 0)) {
       setErrorMessage('Please enter the monthly salary. Payroll is not generated for staff without a salary.');
@@ -598,14 +608,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
         // Payroll
         monthlySalary: Number(monthlySalary) > 0 ? Number(monthlySalary) : undefined,
+        salaryStartDate: isPayrollAuthorized ? salaryStartDate || defaultSalaryFrom : undefined,
         salary:
           Number(monthlySalary) > 0
-            ? {
-                basic: Math.round(Number(monthlySalary) * 0.6),
-                allowances: Math.round(Number(monthlySalary) * 0.4),
-                deductions: 0,
-                net: Number(monthlySalary),
-              }
+            ? { basic: Number(monthlySalary), allowances: 0, deductions: 0, net: Number(monthlySalary) }
             : undefined,
         bankAccountNo: bankAccountNo.trim() || undefined,
         ifscCode: ifscCode.trim() || undefined,
@@ -1765,6 +1771,24 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label htmlFor="staff-salary-from" className="block text-xs font-bold text-slate-700 mb-1">
+                Salary from {isPayrollAuthorized && <span className="text-rose-600">*</span>}
+              </label>
+              <input
+                id="staff-salary-from"
+                type="date"
+                disabled={!isPayrollAuthorized}
+                min={dateOfJoining || undefined}
+                value={salaryStartDate || defaultSalaryFrom}
+                onChange={(e) => setSalaryStartDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-hidden disabled:bg-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Salary is created in the ERP from this date. Earlier months are treated as already paid.
+              </p>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Monthly Gross Salary (₹) {isPayrollAuthorized && <span className="text-rose-600">*</span>}

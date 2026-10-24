@@ -120,7 +120,6 @@ export function buildPayslipPdf(record: any, school: PayslipSchool = {}): Buffer
 
   // ---- Attendance summary (only values present on the record)
   const att: [string, unknown][] = [
-    ['Working days', record.workingDaysInMonth],
     ['Present', record.presentDays],
     ['Late', record.lateDays],
     ['Leave taken', record.leaveDaysTaken ?? record.approvedPaidLeaveDays],
@@ -128,6 +127,7 @@ export function buildPayslipPdf(record: any, school: PayslipSchool = {}): Buffer
     ['Unpaid leave', record.unpaidLeaveDays],
     ['Holidays', record.holidayDays],
     ['Weekly off', record.weeklyOffDays],
+    ...(Number(record.notEmployedDays) > 0 ? ([['Before salary start', record.notEmployedDays]] as [string, unknown][]) : []),
   ];
   const attShown = att.filter(([, v]) => v !== undefined && v !== null);
   let y = (doc as any).lastAutoTable.finalY + 3;
@@ -145,18 +145,29 @@ export function buildPayslipPdf(record: any, school: PayslipSchool = {}): Buffer
   }
 
   // ---- Earnings / deductions
-  const earnings: [string, number][] = [['Basic Salary', Number(record.basicSalary) || 0]];
-  for (const [k, v] of Object.entries(record.allowances || {})) if (Number(v)) earnings.push([LABELS[k] || k, Number(v)]);
-  const deductions: [string, number][] = [];
-  for (const [k, v] of Object.entries(record.deductions || {})) if (Number(v)) deductions.push([LABELS[k] || k, Number(v)]);
-  const extra: [string, number][] = [
-    ['Late Deduction', Number(record.lateDeduction) || 0],
-    ['Unpaid Leave Deduction', Number(record.unpaidLeaveDeduction) || 0],
-    ['Other Deductions', Number(record.otherDeductions) || 0],
-  ];
-  for (const [label, v] of extra) if (v && !deductions.some(([, d]) => d === v && /leave|late|other/i.test(label))) deductions.push([label, v]);
+  // One "Monthly Salary" line unless the record really carries an allowance split (older records may).
+  const allowanceRows = Object.entries(record.allowances || {}).filter(([, v]) => Number(v));
+  const earnings: [string, number][] = allowanceRows.length
+    ? [['Basic Salary', Number(record.basicSalary) || 0], ...allowanceRows.map(([k, v]) => [LABELS[k] || k, Number(v)] as [string, number])]
+    : [['Monthly Salary', Number(record.monthlySalary ?? record.basicSalary) || 0]];
 
-  const earnTotal = (Number(record.basicSalary) || 0) + (Number(record.totalAllowances) || 0);
+  // Deductions from the named fields the payroll engine stores; the generic object only for old records.
+  const deductions: [string, number][] = [];
+  const named: [string, number][] = [
+    [`Late arrival (${Number(record.lateDays) || 0} day${Number(record.lateDays) === 1 ? '' : 's'} x 25%)`, Number(record.lateDeduction) || 0],
+    [`Unpaid leave / absence (${Number(record.unpaidLeaveDays) || 0} day${Number(record.unpaidLeaveDays) === 1 ? '' : 's'})`, Number(record.unpaidLeaveDeduction) || 0],
+    [`Before salary start (${Number(record.notEmployedDays) || 0} day${Number(record.notEmployedDays) === 1 ? '' : 's'})`, Number(record.notEmployedDeduction) || 0],
+    ['Other deductions', Number(record.otherDeductions) || 0],
+  ];
+  if (record.lateDeduction !== undefined || record.unpaidLeaveDeduction !== undefined) {
+    for (const [label, v] of named) if (v) deductions.push([label, v]);
+  } else {
+    for (const [k, v] of Object.entries(record.deductions || {})) if (Number(v)) deductions.push([LABELS[k] || k, Number(v)]);
+  }
+
+  const earnTotal = allowanceRows.length
+    ? (Number(record.basicSalary) || 0) + (Number(record.totalAllowances) || 0)
+    : Number(record.monthlySalary ?? record.basicSalary) || 0;
   const earnListed = earnings.reduce((a, [, v]) => a + v, 0);
   if (Math.abs(earnTotal - earnListed) >= 0.01) earnings.push(['Other adjustments', Math.round((earnTotal - earnListed) * 100) / 100]);
   const dedTotal = Number(record.totalDeductions) || 0;
@@ -202,7 +213,7 @@ export function buildPayslipPdf(record: any, school: PayslipSchool = {}): Buffer
   const H = doc.internal.pageSize.getHeight();
   doc.setTextColor(100, 116, 139);
   doc.setFontSize(8);
-  if (record.paidByName) doc.text(`Paid by: ${record.paidByName}`, M, H - 22);
+  if (record.paidByName) doc.text(`Recorded by: ${record.paidByName}`, M, H - 22);
   doc.line(W - M - 50, H - 24, W - M, H - 24);
   doc.text('Authorised Signatory', W - M - 25, H - 20, { align: 'center' });
   doc.text('This is a computer-generated payslip for a salary that has been paid.', W / 2, H - 10, { align: 'center' });
