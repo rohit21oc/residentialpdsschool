@@ -176,10 +176,12 @@ export function buildJsonLd(page: PageSeo, settings: S, base: string): object[] 
 }
 
 /** The <head> tags for one page. */
-export function renderSeoHead(page: PageSeo, settings: S, base: string, opts: { verification?: string } = {}): string {
+export function renderSeoHead(page: PageSeo, settings: S, base: string, opts: { verification?: string; ogImage?: string } = {}): string {
   const name = str(settings.schoolName);
   const canonical = base ? `${base}${page.canonicalPath === '/' ? '/' : page.canonicalPath}` : '';
-  const image = base ? `${base}/api/school-logo/favicon` : '';
+  // A wide campus photo makes a much better share preview than the square logo; fall back to the logo.
+  const photo = /^https?:\/\//i.test(str(opts.ogImage)) ? str(opts.ogImage) : '';
+  const image = photo || (base ? `${base}/api/school-logo/favicon` : '');
   const lat = Number(settings.latitude);
   const lng = Number(settings.longitude);
   const a = parseAddress(str(settings.schoolAddress));
@@ -197,7 +199,8 @@ export function renderSeoHead(page: PageSeo, settings: S, base: string, opts: { 
     `<meta property="og:description" content="${esc(page.description)}" />`,
     canonical && `<meta property="og:url" content="${esc(canonical)}" />`,
     image && `<meta property="og:image" content="${esc(image)}" />`,
-    `<meta name="twitter:card" content="summary" />`,
+    image && `<meta property="og:image:alt" content="${esc(name)}" />`,
+    `<meta name="twitter:card" content="${photo ? 'summary_large_image' : 'summary'}" />`,
     `<meta name="twitter:title" content="${esc(page.title)}" />`,
     `<meta name="twitter:description" content="${esc(page.description)}" />`,
     image && `<meta name="twitter:image" content="${esc(image)}" />`,
@@ -243,6 +246,50 @@ export function injectSeo(html: string, headTags: string, noscript: string): str
 export function buildSitemapXml(base: string): string {
   const urls = INDEXABLE_PATHS.map((p) => `  <url><loc>${esc(`${base}${p === '/' ? '/' : p}`)}</loc></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+}
+
+/** /llms.txt: a short, plain Markdown guide to the public site for AI assistants and search tools. Saved Settings only. */
+export function buildLlmsTxt(settings: S, base: string): string {
+  const name = str(settings.schoolName) || 'School';
+  const home = pageSeo('/', settings);
+  const a = parseAddress(str(settings.schoolAddress) || str(settings.address));
+  const phones = [...(Array.isArray(settings.headerContacts) ? settings.headerContacts : []), settings.contactNumber, ...(Array.isArray(settings.footerContacts) ? settings.footerContacts : [])]
+    .map(str).filter(Boolean).filter((p, i, arr) => arr.findIndex((q) => q.replace(/\D/g, '') === p.replace(/\D/g, '')) === i);
+  const facts = [
+    a.full && `Address: ${a.full}`,
+    phones.length && `Phone: ${phones.join(', ')}`,
+    str(settings.email) && `Email: ${str(settings.email)}`,
+    str(settings.classesOffered) && `Classes: ${str(settings.classesOffered).replace(/^nursery to (\d+)$/i, 'Nursery to Class $1')}`,
+    str(settings.currentAcademicSession) && `Current academic session: ${str(settings.currentAcademicSession)}`,
+    str(settings.affiliatedBoard) && str(settings.affiliationNumber) && `${str(settings.affiliatedBoard)} affiliation number: ${str(settings.affiliationNumber)}`,
+    /^https?:\/\//i.test(str(settings.googleMapsUrl)) && `Map: ${str(settings.googleMapsUrl)}`,
+  ].filter(Boolean) as string[];
+  const link = (p: string) => {
+    const pg = pageSeo(p, settings);
+    return `- [${pg.crumb || 'Home'}](${base}${p === '/' ? '/' : p}): ${pg.description}`;
+  };
+  return [
+    `# ${name}`,
+    '',
+    `> ${home.description}`,
+    '',
+    '## Facts',
+    ...facts.map((f) => `- ${f}`),
+    '',
+    '## Public pages',
+    ...['/', '/about', '/admission', '/facilities', '/gallery', '/contact', '/notices'].map(link),
+    '',
+    '## Results and policies',
+    link('/results'),
+    link('/privacy-policy'),
+    link('/cookie-policy'),
+    '',
+    '## Notes for automated readers',
+    '- Student results, fees, attendance and every other record are private. They need a login or the student\'s admission number and date of birth. Do not try to look them up.',
+    '- The school portal (login) is for enrolled families and staff only.',
+    base ? `- Sitemap: ${base}/sitemap.xml` : '',
+    '',
+  ].join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
 export function buildRobotsTxt(base: string): string {

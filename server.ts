@@ -31,7 +31,7 @@ mongoose.set('bufferCommands', false);
 mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
-import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt } from './src/utils/seo.ts';
+import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt, buildLlmsTxt } from './src/utils/seo.ts';
 import { validateExamSchedule } from './src/utils/examSchedule.ts';
 import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
 import {
@@ -2077,12 +2077,28 @@ async function startServer() {
     return host ? `${proto}://${host}` : '';
   };
   const siteBase = (req: Request): string => siteBaseUrl(schoolSettings as any, requestOrigin(req), process.env.PUBLIC_SITE_URL || '');
+  // Share-preview photo: the first active home-page banner (wide campus photo). Stored files go through the public file route.
+  const shareImage = (base: string): string => {
+    try {
+      const slide = [...heroSlides]
+        .filter((x) => x && x.isActive !== false)
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))[0];
+      const raw = String(slide?.desktopImage || slide?.imageUrl || '').trim();
+      if (!raw) return '';
+      if (/^https?:\/\//i.test(raw)) return raw;
+      if (!base) return '';
+      if (raw.startsWith('/')) return `${base}${raw}`;
+      return `${base}/api/files/content?key=${encodeURIComponent(raw.replace(/^\/+/, ''))}`;
+    } catch {
+      return '';
+    }
+  };
   const withSeo = (html: string, req: Request): string => {
     try {
       const base = siteBase(req);
       const page = pageSeo(req.path, schoolSettings as any);
       const verification = process.env.GOOGLE_SITE_VERIFICATION || (schoolSettings as any).googleSiteVerification || '';
-      return injectSeo(html, renderSeoHead(page, schoolSettings as any, base, { verification }), renderNoscript(page, schoolSettings as any));
+      return injectSeo(html, renderSeoHead(page, schoolSettings as any, base, { verification, ogImage: shareImage(base) }), renderNoscript(page, schoolSettings as any));
     } catch (e) {
       console.warn('[SEO] Could not add page tags:', (e as Error)?.message);
       return html;
@@ -2090,6 +2106,11 @@ async function startServer() {
   };
   app.get('/robots.txt', (req: Request, res: Response) => {
     res.type('text/plain').send(buildRobotsTxt(siteBase(req)));
+  });
+  app.get('/llms.txt', (req: Request, res: Response) => {
+    const base = siteBase(req);
+    if (!base) return res.status(404).send('Not available');
+    res.type('text/plain; charset=utf-8').send(buildLlmsTxt(schoolSettings as any, base));
   });
   app.get('/sitemap.xml', (req: Request, res: Response) => {
     const base = siteBase(req);

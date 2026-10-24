@@ -5,6 +5,8 @@
 - **Structured data (JSON-LD)**: `School` + `WebSite` on every public page, `BreadcrumbList` on inner pages. Address, phone, email and map position are included only when saved in Settings.
 - **Crawler-safe HTML**: the Node server writes the tags into the first HTML response, so Google and WhatsApp/Facebook previews see them without running JavaScript. A `<noscript>` summary is included. The browser also updates the title and tags when the visitor navigates inside the site.
 - **robots.txt** and **sitemap.xml** are served dynamically at `/robots.txt` and `/sitemap.xml`. Login, portal, reset-password and `/api/` are blocked and marked `noindex`.
+- **llms.txt** at `/llms.txt`: a short Markdown guide for AI assistants (school facts from Settings, public pages, and a note that student records are private).
+- **Share preview (Open Graph)**: WhatsApp, Facebook and X show the first active home-page banner photo (wide, large preview). If there is no banner, the school logo is used. Change the first banner in Public Website Management to change the preview.
 - Static hosting (no Node server): `npm run build` also writes the same tags, `robots.txt` and `sitemap.xml` into `dist/`.
 - Images below the fold load lazily; all images have alt text.
 
@@ -39,6 +41,7 @@ Search Console controls the website; the map listing, reviews, photos and the "s
 ## Other search engines and sharing
 - Bing: https://www.bing.com/webmasters, "Import from Google Search Console" (one click), then submit the sitemap.
 - WhatsApp/Facebook preview: after deploy, test a link in https://developers.facebook.com/tools/debug/ and press "Scrape Again" if the old preview is cached.
+- Re-share cache: after changing the banner, press "Scrape Again" in the Facebook debugger; WhatsApp refreshes on its own after a while.
 - Rich result check: https://search.google.com/test/rich-results with the home page URL; `School` should be detected.
 
 ## Keeping SEO healthy
