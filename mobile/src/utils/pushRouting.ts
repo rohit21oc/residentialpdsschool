@@ -2,12 +2,12 @@
  * Where a tapped notification opens. Pure, so it can be tested without a phone.
  * The server sends only a type and ids; the screen is chosen here, per role.
  */
-export type PushType = 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST';
+export type PushType = 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST' | 'ENQUIRY' | 'CALLBACK';
 
 export type ParentPushRoute = 'chat' | 'notices' | 'homework' | 'fees';
 
 export function isPushType(value: unknown): value is PushType {
-  return value === 'MESSAGE' || value === 'NOTICE' || value === 'FEE_DUE' || value === 'HOMEWORK' || value === 'TEST';
+  return value === 'MESSAGE' || value === 'NOTICE' || value === 'FEE_DUE' || value === 'HOMEWORK' || value === 'TEST' || value === 'ENQUIRY' || value === 'CALLBACK';
 }
 
 /** Parent portal screen for a notification, or null to just stay where they are. */
@@ -38,6 +38,9 @@ export function moduleForPush(type: unknown): string | null {
       return 'communication';
     case 'HOMEWORK':
       return 'homework';
+    case 'ENQUIRY':
+    case 'CALLBACK':
+      return 'enquiries';
     default:
       return null;
   }

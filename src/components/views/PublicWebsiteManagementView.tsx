@@ -58,7 +58,10 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
   settings,
   onUpdateSettings,
 }) => {
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    // A push notification opens this page straight on the enquiries desk.
+    try { return new URLSearchParams(window.location.search).get('tab') === 'enquiries' ? 'enquiries' : 'dashboard'; } catch { return 'dashboard'; }
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -276,11 +279,12 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
   const handleUpdateEnquiryStatus = async (
     id: string,
     status: AdmissionEnquiry['status'],
-    notes?: string
+    notes?: string,
+    followUpDate?: string
   ) => {
-    const updated = await api.updateAdmissionEnquiry(id, { status, notes });
+    const updated = await api.updateAdmissionEnquiry(id, { status, notes, followUpDate });
     setEnquiries((prev) => prev.map((e) => (e.id === id ? updated : e)));
-    showToast('success', `Enquiry status updated to ${status}`);
+    showToast('success', 'Enquiry updated');
   };
 
   // --- Handlers for Website Content ---

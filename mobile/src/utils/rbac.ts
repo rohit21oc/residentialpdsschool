@@ -324,6 +324,15 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
+    id: 'enquiries',
+    title: 'Enquiries',
+    description: 'Admission enquiries and quick call requests from the website',
+    iconName: '📞',
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'],
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
     id: 'leave-requests',
     title: 'Leave Requests',
     description: 'Approve staff & student leave, or add leave for anyone',

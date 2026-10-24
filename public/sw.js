@@ -23,7 +23,7 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(title, {
         body,
         icon: '/api/school-logo/favicon',
-        tag: String(p.type || 'school') + ':' + String((p.data && (p.data.threadId || p.data.noticeId || p.data.homeworkId || p.data.studentId)) || ''),
+        tag: String(p.type || 'school') + ':' + String((p.data && (p.data.threadId || p.data.noticeId || p.data.homeworkId || p.data.enquiryId || p.data.studentId)) || ''),
         renotify: true,
         data: { url: typeof p.url === 'string' && p.url.charAt(0) === '/' ? p.url : '/' },
       });

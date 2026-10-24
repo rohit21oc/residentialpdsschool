@@ -24642,6 +24642,31 @@ async function startServer() {
   });
 
   // --- Admission Enquiries (Public & Portal) ---
+  const ENQUIRY_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
+  const ENQUIRY_STATUSES = ['SUBMITTED', 'UNDER_REVIEW', 'CONTACTED', 'VISIT_SCHEDULED', 'ADMITTED', 'CLOSED'];
+  /** Reference numbers people read out on the phone: short, and never reused. */
+  function uniqueEnquiryRef(prefix: string): string {
+    const used = new Set(admissionEnquiries.map((e: any) => String(e.referenceNumber || '')));
+    for (let i = 0; i < 20; i++) {
+      const ref = `${prefix}-${crypto.randomInt(10000, 100000)}`;
+      if (!used.has(ref)) return ref;
+    }
+    return `${prefix}-${Date.now().toString().slice(-8)}`;
+  }
+  /** Push to every office login (phone and browser) so a new lead is seen the moment it arrives. */
+  function notifyOfficeOfEnquiry(id: string, kind: 'ENQUIRY' | 'CALLBACK', title: string, body: string) {
+    try {
+      void push.service.notify((dev) => ENQUIRY_ADMIN_ROLES.includes(dev.role), {
+        type: kind,
+        title,
+        body,
+        data: { enquiryId: id, kind },
+        url: '/public-website-management?tab=enquiries',
+      });
+    } catch (e: any) {
+      console.warn('[Enquiries] push failed:', e?.message);
+    }
+  }
   const enquiryIpLimiter = new AttemptLimiter(10, 60 * 60 * 1000);
   app.post('/api/public/enquiry', async (req: Request, res: Response) => {
     // Public form: plain text with length limits, and a per-connection limit against spam.
@@ -24669,9 +24694,10 @@ async function startServer() {
       return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
     }
 
-    const referenceNumber = `ENQ-6405-${Math.floor(1000 + Math.random() * 9000)}`;
+    const referenceNumber = uniqueEnquiryRef('ENQ-6405');
     const enquiry = {
-      id: `enq-${Date.now()}`,
+      id: `enq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      kind: 'ENQUIRY' as const,
       referenceNumber,
       parentName: parentName.trim(),
       studentName: studentName.trim(),
@@ -24701,6 +24727,7 @@ async function startServer() {
 
     // Applicants' details never go on the public event stream; the office screen refetches.
     broadcastRealtimeEvent('WEBSITE', 'CREATE', { id: enquiry.id, subType: 'enquiry' }, { description: 'New admission enquiry' });
+    notifyOfficeOfEnquiry(enquiry.id, 'ENQUIRY', `New admission enquiry: ${studentName}`, `${parentName} - ${classApplying} - ${cleanPhone}`);
 
     res.status(201).json({
       success: true,
@@ -24708,6 +24735,49 @@ async function startServer() {
       enquiry,
       message: 'Thank you. Your admission enquiry has been submitted successfully. Our school team will contact you shortly.',
     });
+  });
+
+  const callbackIpLimiter = new AttemptLimiter(5, 60 * 60 * 1000);
+  const callbackPhoneLimiter = new AttemptLimiter(2, 60 * 60 * 1000);
+  app.post('/api/public/callback', async (req: Request, res: Response) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (callbackIpLimiter.blockedFor(ip) > 0) {
+      return res.status(429).json({ error: 'Too many requests from this connection. Please call the school office directly.' });
+    }
+    const text = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+    const name = text(req.body?.name, 120);
+    const message = text(req.body?.message, 500);
+    const preferredTime = text(req.body?.preferredTime, 60);
+    if (!name) return res.status(400).json({ error: 'Please enter your name.' });
+    const cleanPhone = normalizePhone(text(req.body?.mobile, 20));
+    if (cleanPhone.length < 10) return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    // The same number asking again and again is one lead, not a flood.
+    if (callbackPhoneLimiter.blockedFor(cleanPhone) > 0) {
+      return res.status(429).json({ error: 'We already have your request. Our team will call you shortly.' });
+    }
+    callbackIpLimiter.hit(ip);
+    callbackPhoneLimiter.hit(cleanPhone);
+    const referenceNumber = uniqueEnquiryRef('CB');
+    const request = {
+      id: `enq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      kind: 'CALLBACK' as const,
+      referenceNumber,
+      parentName: name,
+      studentName: '',
+      mobile: cleanPhone,
+      phone: cleanPhone,
+      classApplying: '',
+      message: message || undefined,
+      preferredTime: preferredTime || undefined,
+      status: 'SUBMITTED',
+      submittedAt: new Date().toISOString(),
+    };
+    admissionEnquiries.unshift(request as any);
+    await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
+    logAudit(name, 'PARENT', 'CALLBACK_REQUESTED', 'AdmissionEnquiry', referenceNumber, 'New quick call request');
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', { id: request.id, subType: 'enquiry' }, { description: 'New quick call request' });
+    notifyOfficeOfEnquiry(request.id, 'CALLBACK', `Call back requested: ${name}`, `${cleanPhone}${preferredTime ? ` - ${preferredTime}` : ''}`);
+    res.status(201).json({ success: true, referenceNumber, message: 'Thank you. Our team will call you back shortly.' });
   });
 
   app.get('/api/public/enquiry/status', async (req: Request, res: Response) => {
@@ -24734,10 +24804,12 @@ async function startServer() {
       return res.status(404).json({ error: 'No admission enquiry found with the provided details.' });
     }
 
-    res.json({ success: true, count: matches.length, enquiries: matches });
+    // Staff notes and follow-up details are internal.
+    const publicView = matches.map(({ notes: _n, followUpDate: _f, assignedTo: _a, ...rest }: any) => rest);
+    res.json({ success: true, count: matches.length, enquiries: publicView });
   });
 
-  app.get('/api/enquiries', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+  app.get('/api/enquiries', requireRole(ENQUIRY_ADMIN_ROLES), async (req: Request, res: Response) => {
     try {
       const dbEnq = await persistentStorage.loadAdmissionEnquiries();
       if (Array.isArray(dbEnq)) admissionEnquiries = dbEnq;
@@ -24747,23 +24819,31 @@ async function startServer() {
     res.json(admissionEnquiries);
   });
 
-  app.put('/api/enquiries/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+  app.put('/api/enquiries/:id', requireRole(ENQUIRY_ADMIN_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = admissionEnquiries.findIndex((e) => e.id === id);
-    if (idx !== -1) {
-      admissionEnquiries[idx] = {
-        ...admissionEnquiries[idx],
-        ...req.body,
-        updatedAt: new Date().toISOString(),
-      };
-      await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
-      broadcastRealtimeEvent('WEBSITE', 'UPDATE', { id: admissionEnquiries[idx].id, subType: 'enquiry' }, { description: 'Admission enquiry updated' });
-      return res.json(admissionEnquiries[idx]);
+    if (idx === -1) return res.status(404).json({ error: 'Enquiry not found' });
+    // Only the follow-up fields can be changed; what the family submitted stays as they wrote it.
+    const body = req.body || {};
+    const patch: Record<string, unknown> = {};
+    if (body.status !== undefined) {
+      const st = String(body.status).toUpperCase();
+      if (!ENQUIRY_STATUSES.includes(st)) return res.status(400).json({ error: 'Unknown status.' });
+      patch.status = st;
     }
-    res.status(404).json({ error: 'Enquiry not found' });
+    if (body.notes !== undefined) patch.notes = String(body.notes).slice(0, 2000);
+    if (body.followUpDate !== undefined) {
+      const d = String(body.followUpDate);
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return res.status(400).json({ error: 'Follow-up date must be YYYY-MM-DD.' });
+      patch.followUpDate = d || undefined;
+    }
+    admissionEnquiries[idx] = { ...admissionEnquiries[idx], ...patch, updatedAt: new Date().toISOString() } as any;
+    await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
+    broadcastRealtimeEvent('WEBSITE', 'UPDATE', { id: admissionEnquiries[idx].id, subType: 'enquiry' }, { description: 'Admission enquiry updated' });
+    return res.json(admissionEnquiries[idx]);
   });
 
-  app.delete('/api/enquiries/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+  app.delete('/api/enquiries/:id', requireRole(ENQUIRY_ADMIN_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const initialLen = admissionEnquiries.length;
     admissionEnquiries = admissionEnquiries.filter((e) => e.id !== id);

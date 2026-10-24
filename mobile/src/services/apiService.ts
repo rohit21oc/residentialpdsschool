@@ -1353,6 +1353,18 @@ class ApiService {
   // Leave (staff + students), parent chat, fee dues, events
   // ---------------------------------------------------------------------------
 
+  /** Admission enquiries and quick call requests from the public website (office roles only). */
+  public async getEnquiries(opts?: { fresh?: boolean }): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/enquiries', 'GET', undefined, { cacheTtlMs: opts?.fresh ? 0 : 15000 });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'enquiries']) : [], error: res.error };
+  }
+
+  public async updateEnquiry(id: string, patch: { status?: string; notes?: string; followUpDate?: string }): Promise<{ ok: boolean; status: number; enquiry?: any; error?: string }> {
+    const res = await this.request<any>(`/api/enquiries/${encodeURIComponent(id)}`, 'PUT', patch);
+    this.clearCache('enquir');
+    return { ok: res.ok, status: res.status, enquiry: res.ok ? res.data : undefined, error: res.error };
+  }
+
   /** Apply for (or, as an approver, record) staff leave. status 'APPROVED' only works for approvers. */
   public async applyStaffLeave(input: { staffId?: string; employeeId?: string; leaveType: string; startDate: string; endDate: string; reason: string; status?: 'APPROVED' }): Promise<{ ok: boolean; status: number; leave?: any; error?: string }> {
     const res = await this.request<any>('/api/staff-leaves', 'POST', input);

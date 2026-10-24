@@ -23,6 +23,7 @@ import { HomeworkScreen } from '../screens/HomeworkScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { CommunicationScreen } from '../screens/CommunicationScreen';
 import { LeaveRequestsScreen } from '../screens/LeaveRequestsScreen';
+import { EnquiriesScreen } from '../screens/EnquiriesScreen';
 import { ReportsScreen } from '../screens/ReportsScreen';
 import { MessagesScreen } from '../screens/MessagesScreen';
 import { LiveEventsScreen } from '../screens/LiveEventsScreen';
@@ -137,7 +138,7 @@ export const AppNavigator: React.FC = () => {
   // The bell opens Messages / Notices in the staff app (parents and students register their own).
   useEffect(() => {
     if (!authUser || authUser.role === 'PARENT' || authUser.role === 'STUDENT') return;
-    setActivityNavigator((t) => handleNavigate(t === 'notices' ? 'communication' : 'messages'));
+    setActivityNavigator((t) => handleNavigate(t === 'notices' ? 'communication' : t === 'enquiries' ? 'enquiries' : 'messages'));
     return () => setActivityNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser?.id]);
@@ -425,6 +426,9 @@ export const AppNavigator: React.FC = () => {
             onOpenProfile={() => openScreen('profile')}
           />
         );
+
+      case 'enquiries':
+        return <EnquiriesScreen user={authUser} onBack={goBack} onOpenMenu={() => setIsDrawerOpen(true)} onOpenProfile={() => openScreen('profile')} />;
 
       case 'leave-requests':
         return (

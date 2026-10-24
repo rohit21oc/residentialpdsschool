@@ -26,6 +26,8 @@ const ICON: Record<BellItem['kind'], { name: IconName; color: string; bg: string
   FEE: { name: 'wallet', color: RED, bg: '#FEF3F2' },
   EMERGENCY: { name: 'circle-alert', color: RED, bg: '#FEF3F2' },
   NOTICE: { name: 'megaphone', color: '#B54708', bg: '#FFFAEB' },
+  ENQUIRY: { name: 'graduation-cap', color: TH.royal, bg: '#EEF2FF' },
+  CALLBACK: { name: 'users', color: RED, bg: '#FEF3F2' },
 };
 
 /**

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { apiService } from './apiService';
 import { User } from '../types';
-import { ActivityNotice, ActivityThread, BellItem, buildBellItems, countNewNotices, toActivityNotices } from '../utils/activityModel';
+import { ActivityLead, ActivityNotice, ActivityThread, BellItem, buildBellItems, countNewNotices, toActivityLeads, toActivityNotices } from '../utils/activityModel';
 
 /**
  * Unread counts for the badges and the bell. Chats come from the server (it knows what is unread);
@@ -16,13 +16,15 @@ export interface ActivityState {
   noticesNew: number;
   threads: ActivityThread[];
   notices: ActivityNotice[];
+  /** Website enquiries / quick calls waiting for a first response (office roles only). */
+  leads: ActivityLead[];
   clearedAt: string;
   seenNoticesAt: string;
   dismissed: Record<string, string>;
   bell: BellItem[];
 }
 
-const EMPTY: ActivityState = { ready: false, messages: 0, noticesNew: 0, threads: [], notices: [], clearedAt: '', seenNoticesAt: '', dismissed: {}, bell: [] };
+const EMPTY: ActivityState = { ready: false, messages: 0, noticesNew: 0, threads: [], notices: [], leads: [], clearedAt: '', seenNoticesAt: '', dismissed: {}, bell: [] };
 
 let state: ActivityState = EMPTY;
 let user: User | null = null;
@@ -36,7 +38,7 @@ const set = (patch: Partial<ActivityState>) => {
   const next = { ...state, ...patch };
   next.messages = next.threads.reduce((n, t) => n + t.unread, 0);
   next.noticesNew = countNewNotices(next.notices, next.seenNoticesAt);
-  next.bell = buildBellItems(next.threads, next.notices, next.clearedAt, Date.now(), next.dismissed);
+  next.bell = buildBellItems(next.threads, next.notices, next.clearedAt, Date.now(), next.dismissed, next.leads);
   state = next;
   emit();
 };
@@ -86,12 +88,15 @@ export async function refreshActivity(): Promise<void> {
   const u = user;
   if (!u) return;
   const role = String(u.role);
-  const [chat, notes] = await Promise.all([
+  const OFFICE = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
+  const [chat, notes, leadRes] = await Promise.all([
     role === 'STUDENT' ? Promise.resolve(null) : apiService.getChatThreads().catch(() => null),
     (role === 'PARENT' ? apiService.getParentNotices({ fresh: true }) : role === 'STUDENT' ? apiService.getMyNotices({ fresh: true }) : apiService.getNotices()).catch(() => null),
+    OFFICE.includes(role) ? apiService.getEnquiries({ fresh: true }).catch(() => null) : Promise.resolve(null),
   ]);
   if (user !== u) return; // signed out / switched meanwhile
   const patch: Partial<ActivityState> = { ready: true };
+  if (leadRes && leadRes.ok) patch.leads = toActivityLeads(leadRes.data);
   if (chat && chat.ok) patch.threads = toThreads(chat.data, role);
   if (notes && notes.ok) {
     patch.notices = toActivityNotices(notes.data);
