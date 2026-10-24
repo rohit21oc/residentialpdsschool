@@ -119,7 +119,7 @@ export const FeeCategoryExamTab: React.FC<FeeCategoryExamTabProps> = ({
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-2xs">
         <div className="flex items-center justify-between">
           <div>
-            <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+            <h5 className="font-bold text-slate-900 text-xs">
               Configured Examination Fees ({exams.length})
             </h5>
             <p className="text-[11px] text-slate-500">

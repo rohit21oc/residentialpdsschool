@@ -119,7 +119,7 @@ export const CopyFeeConfigModal: React.FC<CopyFeeConfigModalProps> = ({
 
           {/* Target Selectors */}
           <div className="space-y-3">
-            <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wide">Select Target Destination</h4>
+            <h4 className="font-bold text-xs text-slate-900">Select Target Destination</h4>
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Target Academic Session</label>

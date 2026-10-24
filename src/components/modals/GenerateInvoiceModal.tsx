@@ -215,6 +215,8 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
         if (res.success && res.ledger) {
           onInvoiceGenerated(res.ledger);
           onClose();
+        } else {
+          setErrorMsg(res.error || 'Failed to generate invoice.');
         }
       } else {
         const res = await api.generateStudentMonthlyInvoice(student.id, {

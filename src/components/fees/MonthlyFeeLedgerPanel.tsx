@@ -1,711 +1,354 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import {
-  FileText,
-  PlusCircle,
-  Search,
-  Filter,
-  CreditCard,
-  Printer,
-  Calendar,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  RefreshCw,
-  X,
-  ChevronDown,
-  Building,
-  Bus,
-} from 'lucide-react';
-import { FeeLedgerEntry, FeePayment, Student, AcademicClass } from '../../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Plus, Printer, RefreshCw, Search, X } from 'lucide-react';
+import { AcademicClass, FeeLedgerEntry, FeePayment } from '../../types';
 import { api } from '../../services/api';
+import { StatusPill } from '../modals/CollectPaymentModal';
+import { classLabel, formatDate, inr, ledgerDue, ledgerPeriod, ledgerStatus } from './feeFormat';
 
 interface MonthlyFeeLedgerPanelProps {
   onOpenReceipt: (payment: FeePayment) => void;
   classes: AcademicClass[];
   onSelectStudent?: (studentId: string) => void;
+  /** Opens the full-page payment screen for this student. */
+  onCollect?: (studentId: string) => void;
 }
 
-export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
-  onOpenReceipt,
-  classes,
-  onSelectStudent,
-}) => {
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "April 2026" … "March 2027" for the active session (e.g. 2026-2027). */
+function sessionMonths(session: string): string[] {
+  const start = Number(String(session).split('-')[0]) || new Date().getFullYear();
+  return Array.from({ length: 12 }, (_, i) => {
+    const m = (3 + i) % 12;
+    return `${MONTHS[m]} ${m >= 3 ? start : start + 1}`;
+  });
+}
+
+export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ onOpenReceipt, classes, onSelectStudent, onCollect }) => {
   const [ledgers, setLedgers] = useState<FeeLedgerEntry[]>(() => api.getFeeLedgersSync());
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'PENDING'>('ALL');
-  const [classFilter, setClassFilter] = useState<string>('ALL');
-  const [monthFilter, setMonthFilter] = useState<string>('ALL');
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'ALL' | 'UNPAID' | 'OVERDUE' | 'PARTIAL' | 'PAID'>('ALL');
+  const [classFilter, setClassFilter] = useState('ALL');
+  const [monthFilter, setMonthFilter] = useState('ALL');
 
-  // Generate Monthly Bills Modal
-  const [isGenerateModalOpen, setIsGenerateModalOpen] = useState<boolean>(false);
-  const [generateMonth, setGenerateMonth] = useState<string>('October 2026');
-  const [generateClassId, setGenerateClassId] = useState<string>('ALL');
-  const [generateDueDate, setGenerateDueDate] = useState<string>(
-    new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10)
-  );
+  const session = api.getActiveAcademicSession()?.name || '2026-2027';
+  const months = sessionMonths(session);
+  const currentMonth = `${MONTHS[new Date().getMonth()]} ${new Date().getFullYear()}`;
+  const [genOpen, setGenOpen] = useState(false);
+  const [genMonth, setGenMonth] = useState(months.includes(currentMonth) ? currentMonth : months[0]);
+  const [genClass, setGenClass] = useState('ALL');
+  const [genBusy, setGenBusy] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
 
-  // Collect Payment Modal
-  const [collectModalLedger, setCollectModalLedger] = useState<FeeLedgerEntry | null>(null);
-  const [collectAmount, setCollectAmount] = useState<number>(0);
-  const [collectMode, setCollectMode] = useState<'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE'>('CASH');
-  const [collectRef, setCollectRef] = useState<string>('CASH-COUNTER');
-  const [collectDiscount, setCollectDiscount] = useState<number>(0);
-  const [collectFine, setCollectFine] = useState<number>(0);
-  const [collectRemarks, setCollectRemarks] = useState<string>('');
+  const load = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setLedgers(await api.getFeeLedgers());
+    } catch {
+      setLoadError('Could not load invoices. Showing the last saved copy.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    loadLedgers();
+    load();
   }, []);
 
-  const loadLedgers = async () => {
-    setIsLoading(true);
-    try {
-      const data = await api.getFeeLedgers();
-      setLedgers(data);
-    } catch (e) {
-      console.warn('Error loading ledgers:', e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleGenerateMonthlyBills = async (e: React.FormEvent) => {
+  const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-    try {
-      const activeSession = api.getActiveAcademicSession()?.name || '2026-2027';
-      const result = await api.generateMonthlyFees({
-        academicSession: activeSession,
-        monthYear: generateMonth,
-        dueDate: generateDueDate,
-        classId: generateClassId === 'ALL' ? undefined : generateClassId,
-      });
-
-      await loadLedgers();
-      setIsGenerateModalOpen(false);
-      setFeedbackMsg(result.message || `Generated bills successfully.`);
-      setTimeout(() => setFeedbackMsg(null), 5000);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleOpenCollectModal = (ledger: FeeLedgerEntry) => {
-    setCollectModalLedger(ledger);
-    setCollectAmount(ledger.pendingAmount);
-    setCollectDiscount(0);
-    setCollectFine(0);
-    setCollectMode('CASH');
-    setCollectRef(`RCPT-${Date.now().toString().slice(-6)}`);
-    setCollectRemarks(`Payment received for ${ledger.monthYear || ledger.billingPeriod}`);
-  };
-
-  const handleCollectPaymentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!collectModalLedger) return;
-
-    setIsLoading(true);
-    try {
-      const res = await api.collectFeeLedgerPayment(collectModalLedger.id, {
-        amountPaid: Number(collectAmount) || 0,
-        paymentMethod: collectMode,
-        transactionReference: collectRef,
-        discount: Number(collectDiscount) || 0,
-        fine: Number(collectFine) || 0,
-        remarks: collectRemarks,
-      });
-
-      setLedgers((prev) => prev.map((l) => (l.id === res.ledger.id ? res.ledger : l)));
-      setCollectModalLedger(null);
-      setFeedbackMsg(`Payment of ₹${res.payment.amount} recorded for ${res.ledger.studentName} (${res.payment.receiptNumber}).`);
-      setTimeout(() => setFeedbackMsg(null), 5000);
-
-      // Open printable receipt immediately
-      if (res.payment) {
-        onOpenReceipt(res.payment);
-      }
-    } catch (e) {
-      console.error('Failed to collect fee:', e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handlePrintLedgerReceipt = (ledger: FeeLedgerEntry) => {
-    // Find matching payment in api.getFeePayments() or construct from ledger
-    const existingPayment = api.getFeePayments().find(
-      (p) =>
-        (ledger.receiptNumber && p.receiptNumber === ledger.receiptNumber) ||
-        (p.studentId === ledger.studentId &&
-          (p.feeType === ledger.feeType ||
-            (ledger.feeMonth && p.feeType?.includes(ledger.feeMonth))))
-    );
-
-    const paymentToPrint: FeePayment = existingPayment || {
-      id: `fp-${Date.now()}`,
-      receiptNumber: ledger.receiptNumber || `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      studentId: ledger.studentId,
-      studentName: ledger.studentName,
-      admissionNumber: ledger.admissionNumber,
-      className: ledger.className,
-      section: ledger.section,
-      amount: ledger.paidAmount || ledger.total || ledger.amount,
-      feeType: ledger.feeType || `Monthly School Fee (${ledger.monthYear || ledger.feeMonth})`,
-      academicSession: ledger.academicSession,
-      paymentMethod: (ledger.paymentMethod as any) || 'CASH',
-      transactionReference: ledger.transactionReference || 'COUNTER-CASH',
-      feeMonth: ledger.feeMonth || ledger.monthYear,
-      billingPeriod: ledger.billingPeriod || ledger.feeMonth,
-      paymentDate: ledger.paymentDate || new Date().toISOString().substring(0, 10),
-      collectedBy: ledger.collectedBy || 'Accounts Department',
-      discount: ledger.discount || 0,
-      remarks: ledger.remarks || `Settlement for ${ledger.feeMonth || ledger.monthYear}`,
-    };
-
-    onOpenReceipt(paymentToPrint);
-  };
-
-  // Distinct months available
-  const availableMonths = useMemo(() => {
-    const months = new Set<string>();
-    ledgers.forEach((l) => {
-      const m = l.monthYear || l.feeMonth;
-      if (m) months.add(m);
+    setGenBusy(true);
+    setGenError(null);
+    const res = await api.generateMonthlyFees({
+      academicSession: session,
+      monthYear: genMonth,
+      classId: genClass === 'ALL' ? undefined : genClass,
     });
-    return Array.from(months);
-  }, [ledgers]);
+    setGenBusy(false);
+    if (!res.success) {
+      setGenError(res.message);
+      return;
+    }
+    setGenOpen(false);
+    await load();
+    setFeedback({ ok: true, text: res.message });
+  };
 
-  // Filtered ledgers
-  const filteredLedgers = useMemo(() => {
+  const printReceipt = (l: FeeLedgerEntry) => {
+    const payment = api
+      .getFeePayments(l.studentId)
+      .find((p) => (p as any).ledgerId === l.id || (l.receiptNumber && p.receiptNumber === l.receiptNumber) || String(p.invoiceNumber || '').split(', ').includes(String(l.invoiceNumber)));
+    if (payment) onOpenReceipt(payment);
+    else setFeedback({ ok: false, text: `No saved receipt was found for ${l.invoiceNumber || 'this invoice'}. Open the student's account to see their payments.` });
+  };
+
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>();
+    ledgers.forEach((l) => l.monthYear && set.add(l.monthYear));
+    return months.filter((m) => set.has(m)).concat(Array.from(set).filter((m) => !months.includes(m)));
+  }, [ledgers, months]);
+
+  const term = q.trim().toLowerCase();
+  const rows = useMemo(() => {
     const seen = new Set<string>();
-    return ledgers.filter((l) => {
-      if (!l || !l.id) return false;
-      if (seen.has(l.id)) return false;
-      seen.add(l.id);
+    return ledgers
+      .filter((l) => {
+        if (!l?.id || seen.has(l.id)) return false;
+        seen.add(l.id);
+        const st = ledgerStatus(l).label;
+        if (status === 'UNPAID' && ledgerDue(l) <= 0) return false;
+        if (status === 'OVERDUE' && st !== 'Overdue') return false;
+        if (status === 'PARTIAL' && !(Number(l.paidAmount) > 0 && ledgerDue(l) > 0)) return false;
+        if (status === 'PAID' && st !== 'Paid') return false;
+        if (classFilter !== 'ALL' && l.className !== classFilter) return false;
+        if (monthFilter !== 'ALL' && (l.monthYear || l.feeMonth) !== monthFilter) return false;
+        if (term && ![l.studentName, l.admissionNumber, l.invoiceNumber].some((v) => String(v || '').toLowerCase().includes(term))) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || '')) || String(a.studentName).localeCompare(String(b.studentName)));
+  }, [ledgers, status, classFilter, monthFilter, term]);
 
-      if (statusFilter !== 'ALL' && l.status !== statusFilter) return false;
-      if (classFilter !== 'ALL' && l.className !== classFilter) return false;
-      if (monthFilter !== 'ALL' && (l.monthYear || l.feeMonth) !== monthFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesName = (l.studentName || '').toLowerCase().includes(q);
-        const matchesAdm = (l.admissionNumber || '').toLowerCase().includes(q);
-        const matchesInv = (l.invoiceNumber || l.receiptNumber || l.id || '').toLowerCase().includes(q);
-        if (!matchesName && !matchesAdm && !matchesInv) return false;
-      }
-      return true;
-    });
-  }, [ledgers, statusFilter, classFilter, monthFilter, searchQuery]);
-
-  // Metric sums
-  const totalInvoiced = filteredLedgers.reduce((s, l) => s + (l.totalAmount ?? l.total ?? l.amount ?? 0), 0);
-  const totalPaid = filteredLedgers.reduce((s, l) => s + (l.paidAmount || 0), 0);
-  const totalPending = filteredLedgers.reduce(
-    (s, l) => s + (l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount || 0))),
-    0
-  );
+  const billed = rows.reduce((s, l) => s + Number(l.total ?? l.totalAmount ?? l.amount ?? 0), 0);
+  const received = rows.reduce((s, l) => s + (Number(l.paidAmount) || 0), 0);
+  const pending = rows.reduce((s, l) => s + ledgerDue(l), 0);
+  const selectCls = 'h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/30';
 
   return (
-    <div className="space-y-5">
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-            Total Invoiced
-          </span>
-          <div className="text-xl font-black text-slate-900 mt-1">
-            ₹{totalInvoiced.toLocaleString('en-IN')}
-          </div>
-          <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
-            Across {filteredLedgers.length} bills
-          </span>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-emerald-200 bg-emerald-50/20 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
-            Collected Amount
-          </span>
-          <div className="text-xl font-black text-emerald-700 mt-1">
-            ₹{totalPaid.toLocaleString('en-IN')}
-          </div>
-          <span className="text-[10px] text-emerald-600 font-medium block mt-0.5">
-            Deposited to school account
-          </span>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-amber-200 bg-amber-50/20 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 block">
-            Outstanding Pending
-          </span>
-          <div className="text-xl font-black text-amber-700 mt-1">
-            ₹{totalPending.toLocaleString('en-IN')}
-          </div>
-          <span className="text-[10px] text-amber-600 font-medium block mt-0.5">
-            Awaiting student payment
-          </span>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-blue-200 bg-blue-50/20 shadow-2xs flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700 block">
-              Monthly Automation
-            </span>
-            <span className="text-xs text-slate-600 block mt-1">
-              Generate dynamic bills for any academic month in 1 click.
-            </span>
-          </div>
-          <button
-            id="btn-open-generate-monthly-fees"
-            onClick={() => setIsGenerateModalOpen(true)}
-            className="mt-3 w-full py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span>Generate Monthly Bills</span>
-          </button>
-        </div>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Stat label="Billed" value={inr(billed)} note={`${rows.length} invoice${rows.length === 1 ? '' : 's'}`} />
+        <Stat label="Received" value={inr(received)} tone="success" />
+        <Stat label="Still due" value={inr(pending)} tone={pending > 0 ? 'danger' : undefined} />
       </div>
 
-      {feedbackMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedbackMsg}</span>
+      {feedback && (
+        <div
+          role="status"
+          className={`flex items-start justify-between gap-3 px-4 py-3 rounded-lg border text-sm ${
+            feedback.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <span className="flex gap-2">
+            {feedback.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" aria-hidden /> : <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden />}
+            {feedback.text}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} aria-label="Dismiss" className="shrink-0">
+            <X className="w-4 h-4" aria-hidden />
+          </button>
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
-          {/* Search */}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+      <div className="bg-white rounded-xl border border-slate-200">
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[14rem]">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
             <input
-              type="text"
-              placeholder="Search by student name, admission no., or invoice..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Student, admission no. or invoice no."
+              aria-label="Search invoices"
+              className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
             />
           </div>
-
-          {/* Month Filter */}
-          <select
-            value={monthFilter}
-            onChange={(e) => setMonthFilter(e.target.value)}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-semibold focus:outline-none"
-          >
-            <option value="ALL">All Billing Periods</option>
-            {availableMonths.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
+          <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} aria-label="Month" className={selectCls}>
+            <option value="ALL">All months</option>
+            {monthOptions.map((m) => (
+              <option key={m} value={m}>{m}</option>
             ))}
           </select>
-
-          {/* Class Filter */}
-          <select
-            value={classFilter}
-            onChange={(e) => setClassFilter(e.target.value)}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-semibold focus:outline-none"
-          >
-            <option value="ALL">All Classes</option>
+          <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Class" className={selectCls}>
+            <option value="ALL">All classes</option>
             {classes.map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name}
-              </option>
+              <option key={c.id} value={c.name}>{c.name}</option>
             ))}
           </select>
-
-          {/* Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-semibold focus:outline-none"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="PENDING">Pending (Unpaid)</option>
-            <option value="PARTIAL">Partially Paid</option>
-            <option value="PAID">Fully Paid</option>
+          <select value={status} onChange={(e) => setStatus(e.target.value as any)} aria-label="Status" className={selectCls}>
+            <option value="ALL">Any status</option>
+            <option value="UNPAID">Not fully paid</option>
+            <option value="OVERDUE">Overdue</option>
+            <option value="PARTIAL">Part paid</option>
+            <option value="PAID">Paid</option>
           </select>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            aria-label="Refresh"
+            title="Refresh"
+            className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
+          </button>
+          <button
+            id="btn-open-generate-monthly-fees"
+            type="button"
+            onClick={() => {
+              setGenError(null);
+              setGenOpen(true);
+            }}
+            className="h-10 px-4 inline-flex items-center gap-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <Plus className="w-4 h-4" aria-hidden />
+            Create monthly bills
+          </button>
         </div>
 
-        <button
-          onClick={loadLedgers}
-          disabled={isLoading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors self-start md:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
-      </div>
+        {loadError && <p className="px-4 py-2 text-sm text-amber-800 bg-amber-50 border-b border-amber-200">{loadError}</p>}
 
-      {/* Invoices Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-              <tr>
-                <th className="p-3">Invoice No</th>
-                <th className="p-3">Student Name</th>
-                <th className="p-3">Class</th>
-                <th className="p-3">Month / Type</th>
-                <th className="p-3">Fee Breakdown</th>
-                <th className="p-3 text-right">Total (₹)</th>
-                <th className="p-3 text-right">Paid (₹)</th>
-                <th className="p-3 text-right">Pending (₹)</th>
-                <th className="p-3 text-center">Status</th>
-                <th className="p-3 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredLedgers.length > 0 ? (
-                filteredLedgers.map((item, idx) => (
-                  <tr key={`${item.id}-${idx}`} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-3 font-mono font-bold text-blue-900">{item.invoiceNumber || item.receiptNumber || item.id}</td>
-                    <td className="p-3">
-                      {onSelectStudent ? (
-                        <button
-                          type="button"
-                          onClick={() => onSelectStudent(item.studentId)}
-                          className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left block"
-                        >
-                          {item.studentName}
-                        </button>
-                      ) : (
-                        <strong className="font-bold text-slate-900 block">{item.studentName}</strong>
-                      )}
-                      <span className="text-[10px] text-slate-500 font-mono">Adm: {item.admissionNumber}</span>
-                    </td>
-                    <td className="p-3 text-slate-700">
-                      {item.className} - {item.section}
-                    </td>
-                    <td className="p-3">
-                      <span className="font-semibold text-slate-800">
-                        {item.billingPeriod === 'ADMISSION' ? 'Admission Charges' : item.monthYear || item.feeMonth || item.feeType || 'Fee'}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <div className="flex flex-wrap gap-1 text-[10px]">
-                        {item.schoolFee !== undefined ? (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                            Tuition: ₹{item.schoolFee}
-                          </span>
-                        ) : item.breakdown && item.breakdown.length > 0 ? (
-                          item.breakdown.slice(0, 2).map((b, idx) => (
-                            <span key={idx} className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                              {b.head}: ₹{b.amount}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                            Fee: ₹{item.total ?? item.amount ?? 0}
-                          </span>
-                        )}
-                        {Number(item.transportFee) > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                            Bus: ₹{item.transportFee}
-                          </span>
-                        )}
-                        {(Number(item.hostelFee) > 0 || Number(item.messFee) > 0) && (
-                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                            Hostel: ₹{(Number(item.hostelFee) || 0) + (Number(item.messFee) || 0)}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3 text-right font-bold text-slate-900">
-                      ₹{(item.totalAmount ?? item.total ?? item.amount ?? 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="p-3 text-right font-bold text-emerald-700">
-                      ₹{(item.paidAmount ?? 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="p-3 text-right font-bold text-amber-700">
-                      ₹{(item.pendingAmount ?? Math.max(0, (item.total ?? item.amount ?? 0) - (item.paidAmount ?? 0))).toLocaleString('en-IN')}
-                    </td>
-                    <td className="p-3 text-center">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                          item.status === 'PAID'
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                            : item.status === 'PARTIAL'
-                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                            : 'bg-red-100 text-red-800 border border-red-300'
-                        }`}
-                      >
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="p-3 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        {item.status !== 'PAID' && (
-                          <button
-                            id={`btn-collect-ledger-${item.id}`}
-                            onClick={() => handleOpenCollectModal(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-xs transition-colors"
-                          >
-                            <CreditCard className="w-3 h-3" />
-                            <span>Collect</span>
-                          </button>
-                        )}
-                        {((item.paidAmount ?? 0) > 0 || item.status === 'PAID') && (
-                          <button
-                            id={`btn-print-ledger-${item.id}`}
-                            onClick={() => handlePrintLedgerReceipt(item)}
-                            title="Print Two-Copy A4 Receipt"
-                            className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold transition-colors shadow-2xs"
-                          >
-                            <Printer className="w-3 h-3 text-slate-600" />
-                            <span>Receipt</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              ) : (
+        {rows.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-slate-600">
+            {ledgers.length === 0 ? 'No invoices yet. Bills are created automatically each month once students are admitted.' : 'No invoice matches these filters.'}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-left text-slate-600">
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-slate-400">
-                    No fee invoices match the active filters.
-                  </td>
+                  <th className="px-4 py-3 font-medium">Student</th>
+                  <th className="px-4 py-3 font-medium">Bill</th>
+                  <th className="px-4 py-3 font-medium">Fee heads</th>
+                  <th className="px-4 py-3 font-medium text-right">Total</th>
+                  <th className="px-4 py-3 font-medium text-right">Due</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((l) => {
+                  const due = ledgerDue(l);
+                  const st = ledgerStatus(l);
+                  const heads = (l.breakdown || []).filter((b) => Number(b.amount) > 0);
+                  return (
+                    <tr key={l.id} className="align-top hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        {onSelectStudent ? (
+                          <button type="button" onClick={() => onSelectStudent(l.studentId)} className="font-medium text-slate-900 hover:text-emerald-700 hover:underline text-left">
+                            {l.studentName}
+                          </button>
+                        ) : (
+                          <span className="font-medium text-slate-900">{l.studentName}</span>
+                        )}
+                        <span className="block text-xs text-slate-500">
+                          {classLabel(l.className, l.section)} · {l.admissionNumber}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="text-slate-900">{ledgerPeriod(l)}</span>
+                        <span className="block text-xs text-slate-500 font-mono">{l.invoiceNumber || l.id}</span>
+                        {l.dueDate && <span className="block text-xs text-slate-500">Due {formatDate(l.dueDate)}</span>}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 min-w-[14rem]">
+                        {heads.length === 0 ? (
+                          <span>{l.feeType}</span>
+                        ) : (
+                          <ul className="space-y-0.5">
+                            {heads.map((b, i) => (
+                              <li key={i} className="flex justify-between gap-3 text-xs">
+                                <span>{b.head}</span>
+                                <span className="tabular-nums">{inr(b.amount)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-900 whitespace-nowrap">{inr(l.total ?? l.totalAmount ?? l.amount)}</td>
+                      <td className={`px-4 py-3 text-right tabular-nums font-semibold whitespace-nowrap ${due > 0 ? 'text-slate-900' : 'text-slate-400'}`}>{inr(due)}</td>
+                      <td className="px-4 py-3">
+                        <StatusPill {...st} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          {due > 0 && onCollect && (
+                            <button
+                              id={`btn-collect-ledger-${l.id}`}
+                              type="button"
+                              onClick={() => onCollect(l.studentId)}
+                              className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium"
+                            >
+                              Collect
+                            </button>
+                          )}
+                          {Number(l.paidAmount) > 0 && (
+                            <button
+                              id={`btn-print-ledger-${l.id}`}
+                              type="button"
+                              onClick={() => printReceipt(l)}
+                              aria-label={`Receipt for ${l.invoiceNumber || 'this invoice'}`}
+                              title="Receipt"
+                              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100"
+                            >
+                              <Printer className="w-4 h-4" aria-hidden />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* GENERATE MONTHLY BILLS MODAL */}
-      {isGenerateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md border border-slate-200 overflow-hidden animate-fadeIn">
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-blue-400" />
-                <h3 className="font-bold text-sm">Generate Monthly Fee Invoices</h3>
-              </div>
-              <button
-                onClick={() => setIsGenerateModalOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
+      {genOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="gen-title">
+          <form onSubmit={handleGenerate} className="bg-white rounded-xl w-full max-w-md border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 id="gen-title" className="text-base font-semibold text-slate-900">Create monthly bills</h3>
+              <button type="button" onClick={() => setGenOpen(false)} aria-label="Close" className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+                <X className="w-4 h-4" aria-hidden />
               </button>
             </div>
-
-            <form onSubmit={handleGenerateMonthlyBills} className="p-5 space-y-4 text-xs">
-              <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-blue-900">
-                Monthly bills automatically pull each student's class tuition fee, their transport distance slab, and hostel/mess charges dynamically. Students already billed for this month will be skipped.
-              </div>
-
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-slate-600">
+                Uses each class's fee setup plus the student's transport and hostel charges. Students who already have a bill for the month are skipped.
+              </p>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Billing Month & Year</label>
-                <select
-                  value={generateMonth}
-                  onChange={(e) => setGenerateMonth(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold bg-white"
-                >
-                  <option value="October 2026">October 2026</option>
-                  <option value="November 2026">November 2026</option>
-                  <option value="December 2026">December 2026</option>
-                  <option value="January 2027">January 2027</option>
-                  <option value="February 2027">February 2027</option>
-                  <option value="March 2027">March 2027</option>
-                  <option value="April 2026">April 2026</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Target Class</label>
-                <select
-                  value={generateClassId}
-                  onChange={(e) => setGenerateClassId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold bg-white"
-                >
-                  <option value="ALL">All Classes (Full Campus)</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
+                <label htmlFor="gen-month" className="block text-sm font-medium text-slate-700 mb-1.5">Month</label>
+                <select id="gen-month" value={genMonth} onChange={(e) => setGenMonth(e.target.value)} className={`${selectCls} w-full`}>
+                  {months.map((m) => (
+                    <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
               </div>
-
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Payment Due Date</label>
-                <input
-                  type="date"
-                  value={generateDueDate}
-                  onChange={(e) => setGenerateDueDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  required
-                />
+                <label htmlFor="gen-class" className="block text-sm font-medium text-slate-700 mb-1.5">Class</label>
+                <select id="gen-class" value={genClass} onChange={(e) => setGenClass(e.target.value)} className={`${selectCls} w-full`}>
+                  <option value="ALL">All classes</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
               </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsGenerateModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs flex items-center gap-1.5"
-                >
-                  <span>Generate Invoices</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* COLLECT PAYMENT MODAL */}
-      {collectModalLedger && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md border border-slate-200 overflow-hidden animate-fadeIn">
-            <div className="p-4 bg-emerald-800 text-white flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-sm">Collect Student Fee</h3>
-                <span className="text-[11px] text-emerald-200 font-mono block">
-                  {collectModalLedger.invoiceNumber}
-                </span>
-              </div>
-              <button
-                onClick={() => setCollectModalLedger(null)}
-                className="text-emerald-200 hover:text-white"
-              >
-                <X className="w-4 h-4" />
+              {genError && (
+                <p role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{genError}</p>
+              )}
+            </div>
+            <div className="px-5 py-4 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setGenOpen(false)} className="h-10 px-4 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={genBusy} className="h-10 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-sm font-semibold">
+                {genBusy ? 'Creating…' : 'Create bills'}
               </button>
             </div>
-
-            <form onSubmit={handleCollectPaymentSubmit} className="p-5 space-y-4 text-xs">
-              {/* Student Summary Info */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-900 text-sm">
-                    {collectModalLedger.studentName}
-                  </span>
-                  <span className="font-mono text-blue-900 font-bold">
-                    {collectModalLedger.admissionNumber}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-slate-600">
-                  <span>Class: {collectModalLedger.className} - {collectModalLedger.section}</span>
-                  <span>Period: {collectModalLedger.monthYear || collectModalLedger.feeMonth || collectModalLedger.feeType || 'Fee'}</span>
-                </div>
-                <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                  <span className="font-bold text-slate-700">Pending Due:</span>
-                  <strong className="text-amber-700 text-base font-black">
-                    ₹{(collectModalLedger.pendingAmount ?? Math.max(0, (collectModalLedger.total ?? collectModalLedger.amount ?? 0) - (collectModalLedger.paidAmount ?? 0))).toLocaleString('en-IN')}
-                  </strong>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Collection Amount (₹) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max={(collectModalLedger.pendingAmount ?? Math.max(0, (collectModalLedger.total ?? collectModalLedger.amount ?? 0) - (collectModalLedger.paidAmount ?? 0))) + collectFine - collectDiscount}
-                  value={collectAmount}
-                  onChange={(e) => setCollectAmount(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Payment Method</label>
-                  <select
-                    value={collectMode}
-                    onChange={(e) => setCollectMode(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold bg-white"
-                  >
-                    <option value="CASH">Cash Counter</option>
-                    <option value="ONLINE_UPI">Online UPI / QR</option>
-                    <option value="BANK_TRANSFER">Bank NEFT/RTGS</option>
-                    <option value="CHEQUE">Bank Cheque</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Receipt / Ref No.</label>
-                  <input
-                    type="text"
-                    value={collectRef}
-                    onChange={(e) => setCollectRef(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
-                    placeholder="e.g. UPI-123847"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Concession / Discount (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={collectDiscount}
-                    onChange={(e) => setCollectDiscount(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Late Fine / Penalty (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={collectFine}
-                    onChange={(e) => setCollectFine(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Remarks / Note</label>
-                <input
-                  type="text"
-                  value={collectRemarks}
-                  onChange={(e) => setCollectRemarks(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                  placeholder="Optional remarks"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCollectModalLedger(null)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isLoading || collectAmount <= 0}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-xs flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Receive ₹{collectAmount} & Print</span>
-                </button>
-              </div>
-            </form>
-          </div>
+          </form>
         </div>
       )}
     </div>
   );
 };
+
+const Stat: React.FC<{ label: string; value: string; note?: string; tone?: 'success' | 'danger' }> = ({ label, value, note, tone }) => (
+  <div className="bg-white rounded-xl border border-slate-200 px-4 py-3">
+    <p className="text-sm text-slate-600">{label}</p>
+    <p className={`text-xl font-semibold tabular-nums ${tone === 'success' ? 'text-emerald-700' : tone === 'danger' ? 'text-rose-700' : 'text-slate-900'}`}>{value}</p>
+    {note && <p className="text-xs text-slate-500">{note}</p>}
+  </div>
+);

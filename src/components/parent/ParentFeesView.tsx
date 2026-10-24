@@ -583,7 +583,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             {/* Total Billed */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span className="text-[11px] font-bold text-slate-500 block">
                 Total Billed
               </span>
               <p className="text-lg sm:text-xl font-black text-slate-900 mt-1 font-mono">
@@ -596,7 +596,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
 
             {/* Total Paid */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span className="text-[11px] font-bold text-slate-500 block">
                 Total Paid
               </span>
               <p className="text-lg sm:text-xl font-black text-emerald-700 mt-1 font-mono">
@@ -609,7 +609,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
 
             {/* Net Outstanding Balance */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span className="text-[11px] font-bold text-slate-500 block">
                 Net Outstanding
               </span>
               <p
@@ -626,7 +626,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
 
             {/* Overdue Amount */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span className="text-[11px] font-bold text-slate-500 block">
                 Overdue Charges
               </span>
               <p
@@ -643,7 +643,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
 
             {/* Current Month Due */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs col-span-2 sm:col-span-1">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span className="text-[11px] font-bold text-slate-500 block">
                 Current Month Due
               </span>
               <p className="text-lg sm:text-xl font-black text-amber-700 mt-1 font-mono">
@@ -742,7 +742,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-emerald-600" />
                   <span>Applicable Class-Wise Fee Structure & Fee Heads</span>
                 </h3>
@@ -1267,7 +1267,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               {/* Card 1: Bank Transfer / NEFT / IMPS */}
               <div className="bg-white/10 backdrop-blur-xs p-4 rounded-xl border border-white/10 space-y-2">
-                <span className="text-[10px] font-bold text-blue-300 uppercase tracking-wider block">
+                <span className="text-[10px] font-bold text-blue-300 block">
                   Direct Bank Account (NEFT / RTGS / IMPS)
                 </span>
                 <div className="space-y-1.5 font-mono text-slate-200">
@@ -1306,7 +1306,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
 
               {/* Card 2: UPI / QR Payment */}
               <div className="bg-white/10 backdrop-blur-xs p-4 rounded-xl border border-white/10 space-y-2">
-                <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider block">
+                <span className="text-[10px] font-bold text-emerald-300 block">
                   Official UPI (PhonePe / Google Pay / Paytm / BHIM)
                 </span>
                 <div className="space-y-1.5 font-mono text-slate-200">

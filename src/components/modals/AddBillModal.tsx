@@ -39,8 +39,8 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({
 }) => {
   const [feeType, setFeeType] = useState<string>(PRESET_FEE_TYPES[0]);
   const [customFeeType, setCustomFeeType] = useState<string>('');
-  const [description, setDescription] = useState<string>('Term 1 Examination & Assessment Fee');
-  const [amount, setAmount] = useState<number>(1500);
+  const [description, setDescription] = useState<string>('');
+  const [amount, setAmount] = useState<number>(0);
   const [dueDate, setDueDate] = useState<string>(
     new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10)
   );
@@ -57,31 +57,31 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({
   const handleFeeTypeChange = (selected: string) => {
     setFeeType(selected);
     if (selected === 'Examination Fee') {
-      setDescription('Term Examination & Assessment Fee');
+      setDescription('');
       setAmount(1500);
     } else if (selected === 'Uniform') {
-      setDescription('School Regular Uniform Set & Sports Kit');
+      setDescription('');
       setAmount(2800);
     } else if (selected === 'Books & Stationery') {
-      setDescription('Annual Book Pack, Notebooks & Art Material');
+      setDescription('');
       setAmount(3400);
     } else if (selected === 'ID Card') {
-      setDescription('Smart RFID Student Identity Card');
+      setDescription('');
       setAmount(250);
     } else if (selected === 'Medical/Health') {
-      setDescription('Annual Comprehensive Health Checkup & First Aid');
+      setDescription('');
       setAmount(500);
     } else if (selected === 'Transport') {
-      setDescription(`Bus Transport Fee - Route: ${student.transportStopName || 'Assigned Route'}`);
+      setDescription('');
       setAmount(student.transportMonthlyFee || 1800);
     } else if (selected === 'Hostel') {
-      setDescription('Hostel Accommodation Charges');
+      setDescription('');
       setAmount(student.hostelMonthlyFee || 6000);
     } else if (selected === 'Mess') {
-      setDescription('Mess & Dining Charges');
+      setDescription('');
       setAmount(student.messMonthlyFee || 3200);
     } else if (selected === 'Miscellaneous') {
-      setDescription('School Activity / Excursion Charges');
+      setDescription('');
       setAmount(800);
     } else {
       setDescription('');
@@ -120,7 +120,7 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({
         onBillAdded(res.ledger);
         onClose();
       } else {
-        setErrorMsg('Failed to save bill. Please try again.');
+        setErrorMsg(res.error || 'Failed to save bill. Please try again.');
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'An error occurred while creating the bill.');
@@ -213,7 +213,7 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({
                   type="number"
                   min="1"
                   step="1"
-                  value={amount}
+                  value={amount || ''}
                   onChange={(e) => setAmount(Math.max(0, Number(e.target.value)))}
                   className="w-full pl-7 pr-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                   required

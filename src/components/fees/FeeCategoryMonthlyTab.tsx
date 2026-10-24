@@ -71,31 +71,17 @@ export const FeeCategoryMonthlyTab: React.FC<FeeCategoryMonthlyTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* High-Impact Monthly Summary Card */}
-      <div className="bg-gradient-to-r from-blue-700 to-indigo-800 rounded-xl p-5 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-xl border border-slate-200 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/40 text-white uppercase tracking-wider">
-              Routine Monthly Billing
-            </span>
-            <span className="text-xs text-blue-200">
-              {className} {section !== 'ALL' ? `• Section ${section}` : '• Class Default'}
-            </span>
-          </div>
-          <h3 className="text-lg font-bold mt-1 text-white">Monthly Fee Structure</h3>
-          <p className="text-xs text-blue-100/90 mt-0.5">
-            Auto-billed every month for all enrolled students in this class/section. (Due on 10th).
+          <h3 className="text-base font-semibold text-slate-900">Monthly fee</h3>
+          <p className="text-sm text-slate-600">
+            {className}
+            {section !== 'ALL' ? ` · Section ${section}` : ' · all sections'} · billed every month, due on the 10th
           </p>
         </div>
-
-        <div className="bg-white/10 backdrop-blur-xs border border-white/20 px-5 py-3 rounded-xl text-right shrink-0">
-          <span className="text-[11px] font-semibold text-blue-200 block uppercase tracking-wider">
-            Total Monthly Fee
-          </span>
-          <span className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            ₹{totalMonthlyFee.toLocaleString('en-IN')}
-          </span>
-          <span className="text-[10px] text-blue-200 block">per student / month</span>
+        <div className="sm:text-right">
+          <p className="text-sm text-slate-600">Total per student</p>
+          <p className="text-2xl font-semibold tabular-nums text-slate-900">₹{totalMonthlyFee.toLocaleString('en-IN')}<span className="text-sm font-normal text-slate-500"> / month</span></p>
         </div>
       </div>
 
@@ -109,7 +95,7 @@ export const FeeCategoryMonthlyTab: React.FC<FeeCategoryMonthlyTabProps> = ({
                 <BookOpen className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Monthly School Fee</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Monthly School Fee</h5>
                 <span className="text-[10px] text-slate-400">Core academic education fee</span>
               </div>
             </div>
@@ -149,7 +135,7 @@ export const FeeCategoryMonthlyTab: React.FC<FeeCategoryMonthlyTabProps> = ({
                 <DollarSign className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Tuition / Remedial Fee</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Tuition / Remedial Fee</h5>
                 <span className="text-[10px] text-slate-400">Subject tutoring or specialized instruction</span>
               </div>
             </div>
@@ -189,7 +175,7 @@ export const FeeCategoryMonthlyTab: React.FC<FeeCategoryMonthlyTabProps> = ({
                 <Laptop className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Computer / Smart Class Fee</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Computer / Smart Class Fee</h5>
                 <span className="text-[10px] text-slate-400">IT lab, digital boards & coding curriculum</span>
               </div>
             </div>
@@ -229,7 +215,7 @@ export const FeeCategoryMonthlyTab: React.FC<FeeCategoryMonthlyTabProps> = ({
                 <Trophy className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Sports & Fitness Fee</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Sports & Fitness Fee</h5>
                 <span className="text-[10px] text-slate-400">Ground maintenance, equipment & coaching</span>
               </div>
             </div>
@@ -266,7 +252,7 @@ export const FeeCategoryMonthlyTab: React.FC<FeeCategoryMonthlyTabProps> = ({
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+            <h5 className="font-bold text-slate-900 text-xs">
               Additional Monthly Fee Heads ({customItems.length})
             </h5>
             <p className="text-[11px] text-slate-500">

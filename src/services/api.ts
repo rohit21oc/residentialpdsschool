@@ -6449,123 +6449,28 @@ class SchoolApiService {
     dueDate?: string;
     classId?: string;
   }): Promise<{ success: boolean; generatedCount: number; message: string; ledgers: FeeLedgerEntry[] }> {
+    // Bills are created only on the server; a bill that exists only in this browser would never be collectable.
     try {
       const res = await apiFetch('/api/fee-ledgers/generate-monthly', {
         method: 'POST',
-        body: JSON.stringify({
-          ...payload,
-          feeMonth: payload.monthYear,
-          monthYear: payload.monthYear,
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, feeMonth: payload.monthYear, monthYear: payload.monthYear }),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
         await this.getFeeLedgers();
-        return data;
+        const count = Number(data.generatedCount) || 0;
+        return {
+          ...data,
+          success: true,
+          generatedCount: count,
+          message: data.message || (count > 0 ? `Created ${count} bill(s) for ${payload.monthYear}.` : `No new bills: every student already has a bill for ${payload.monthYear}.`),
+        };
       }
-    } catch (e) {
-      console.warn('Failed to generate monthly fees on server:', e);
+      return { success: false, generatedCount: 0, message: data?.error || `Could not create bills (error ${res.status}).`, ledgers: this.cache.feeLedgers || [] };
+    } catch {
+      return { success: false, generatedCount: 0, message: 'Could not reach the server. Check the internet connection and try again.', ledgers: this.cache.feeLedgers || [] };
     }
-
-    // Local client-side fallback
-    const dueDate = payload.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
-    const existingLedgers = this.cache.feeLedgers || [];
-    const classConfigs = this.cache.feeConfigurations || [];
-    const transportSlabs = this.cache.transportSlabs || [];
-    const targetStudents = this.cache.students.filter((s) => {
-      if (s.status === 'TRANSFERRED' || s.status === 'WITHDRAWN') return false;
-      if (payload.classId && s.classId !== payload.classId) return false;
-      return true;
-    });
-
-    let generatedCount = 0;
-    const newLedgers: FeeLedgerEntry[] = [];
-
-    for (const student of targetStudents) {
-      // Core Rule: Monthly fee starts strictly from Enrollment Date onward
-      const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate;
-      if (!isMonthOnOrAfterEnrollmentDate(payload.monthYear, studentEnrollment)) {
-        continue;
-      }
-
-      const alreadyBilled = existingLedgers.some(
-        (l) =>
-          l.studentId === student.id &&
-          (l.monthYear === payload.monthYear ||
-            l.feeMonth === payload.monthYear ||
-            l.billingPeriod === payload.monthYear ||
-            (l.feeType && l.feeType.includes(payload.monthYear)))
-      );
-      if (alreadyBilled) continue;
-
-      const config = classConfigs.find((c) => c.classId === student.classId || c.className === student.className);
-      const monthlySchoolFee = config?.monthlyTuitionFee || 1500;
-
-      let transportFee = 0;
-      if (student.transportRequired) {
-        const matchedSlab = transportSlabs.find((s) => s.id === student.transportRouteId);
-        transportFee = matchedSlab ? (matchedSlab.monthlyAmount ?? matchedSlab.monthlyFee) : 1200;
-      }
-
-      let hostelFee = 0;
-      let messFee = 0;
-      if (student.hostelRequired) {
-        hostelFee = config?.hostelFee || 3500;
-        messFee = config?.messFee || 2500;
-      }
-
-      const totalAmount = monthlySchoolFee + transportFee + hostelFee + messFee;
-      const breakdown = [
-        { head: 'Monthly Tuition Fee', amount: monthlySchoolFee },
-        ...(transportFee > 0 ? [{ head: 'Transport Fee', amount: transportFee }] : []),
-        ...(hostelFee > 0 ? [{ head: 'Hostel Fee', amount: hostelFee }] : []),
-        ...(messFee > 0 ? [{ head: 'Mess Fee', amount: messFee }] : []),
-      ];
-
-      const ledgerEntry: FeeLedgerEntry = {
-        id: `fl-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        invoiceNumber: `INV-${payload.academicSession.split('-')[0] || '2026'}-${String(existingLedgers.length + newLedgers.length + 1).padStart(5, '0')}`,
-        studentId: student.id,
-        admissionNumber: student.admissionNumber,
-        studentName: student.name,
-        className: student.className,
-        section: student.section,
-        academicSession: payload.academicSession,
-        feeMonth: payload.monthYear,
-        monthYear: payload.monthYear,
-        billingPeriod: 'MONTHLY',
-        feeType: 'MONTHLY',
-        breakdown,
-        dueDate,
-        schoolFee: monthlySchoolFee,
-        transportFee,
-        hostelFee,
-        messFee,
-        amount: totalAmount,
-        total: totalAmount,
-        totalAmount,
-        discount: 0,
-        fine: 0,
-        paidAmount: 0,
-        pendingAmount: totalAmount,
-        status: 'PENDING',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      newLedgers.push(ledgerEntry);
-      generatedCount++;
-    }
-
-    this.cache.feeLedgers = [...newLedgers, ...existingLedgers];
-    this.persist();
-
-    return {
-      success: true,
-      generatedCount,
-      message: `Generated ${generatedCount} monthly fee invoices for ${payload.monthYear}`,
-      ledgers: this.cache.feeLedgers,
-    };
   }
 
   /** Super Admin only: edit the fee heads, discount, late fee and due date of one invoice. */
@@ -6613,134 +6518,35 @@ class SchoolApiService {
       collectedBy?: string;
       paymentDate?: string;
     }
-  ): Promise<{ success: boolean; ledger: FeeLedgerEntry; payment: FeePayment; receipt: FeePayment }> {
+  ): Promise<{ success: boolean; ledger?: FeeLedgerEntry; payment?: FeePayment; receipt?: FeePayment; error?: string }> {
+    // A payment counts only once the server has saved it. There is no offline copy: a receipt that exists only
+    // in this browser would show money as received that the school's books never record.
     try {
       const res = await apiFetch(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}/collect`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        const paymentObj = data.payment || data.receipt;
-        if (paymentObj) {
-          // Immediately synchronize local cache with server's updated ledger and payment
-          if (data.ledger) {
-            const lIdx = (this.cache.feeLedgers || []).findIndex((l) => l.id === data.ledger.id);
-            if (lIdx !== -1) {
-              this.cache.feeLedgers[lIdx] = data.ledger;
-            } else {
-              this.cache.feeLedgers = [data.ledger, ...(this.cache.feeLedgers || [])];
-            }
-          }
-          const pIdx = (this.cache.feePayments || []).findIndex((p) => p.id === paymentObj.id || p.receiptNumber === paymentObj.receiptNumber);
-          if (pIdx !== -1) {
-            this.cache.feePayments[pIdx] = paymentObj;
-          } else {
-            this.cache.feePayments = [paymentObj, ...(this.cache.feePayments || [])];
-          }
-          this.persist();
-
-          // Refresh background caches asynchronously without blocking
-          this.getFeeLedgers().catch(() => {});
-          if (data.ledger?.studentId) {
-            this.fetchFeePayments({ studentId: data.ledger.studentId }).catch(() => {});
-          }
-
-          return {
-            success: true,
-            ledger: data.ledger,
-            payment: paymentObj,
-            receipt: paymentObj,
-          };
-        }
-      } else {
-        const errData = await res.json().catch(() => null);
-        console.warn('[collectFeeLedgerPayment] Server response status:', res.status, errData?.error);
+      const data = await res.json().catch(() => null);
+      const paymentObj = data?.payment || data?.receipt;
+      if (!res.ok || !paymentObj) {
+        return { success: false, error: data?.error || `Payment was not saved (error ${res.status}). Nothing was recorded.` };
       }
-    } catch (e: any) {
-      console.warn('[collectFeeLedgerPayment] Server request note:', e?.message);
+      if (data.ledger) {
+        const lIdx = (this.cache.feeLedgers || []).findIndex((l) => l.id === data.ledger.id);
+        if (lIdx !== -1) this.cache.feeLedgers[lIdx] = data.ledger;
+        else this.cache.feeLedgers = [data.ledger, ...(this.cache.feeLedgers || [])];
+      }
+      const pIdx = (this.cache.feePayments || []).findIndex((p) => p.id === paymentObj.id || p.receiptNumber === paymentObj.receiptNumber);
+      if (pIdx !== -1) this.cache.feePayments[pIdx] = paymentObj;
+      else this.cache.feePayments = [paymentObj, ...(this.cache.feePayments || [])];
+      this.persist();
+      this.getFeeLedgers().catch(() => {});
+      if (data.ledger?.studentId) this.fetchFeePayments({ studentId: data.ledger.studentId }).catch(() => {});
+      return { success: true, ledger: data.ledger, payment: paymentObj, receipt: paymentObj };
+    } catch {
+      return { success: false, error: 'Could not reach the server, so the payment was not recorded. Check the internet connection and try again.' };
     }
-
-    // Client fallback: Ensure payment collection succeeds and updates state locally
-    const targetIdx = (this.cache.feeLedgers || []).findIndex((l) => l.id === ledgerId || (l as any)._id === ledgerId);
-    let targetLedger: FeeLedgerEntry;
-    if (targetIdx !== -1) {
-      targetLedger = { ...this.cache.feeLedgers[targetIdx] };
-    } else {
-      targetLedger = {
-        id: ledgerId,
-        studentId: '',
-        studentName: 'Student',
-        admissionNumber: '',
-        className: 'Class',
-        section: 'A',
-        feeMonth: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
-        feeType: 'Tuition Fee',
-        amount: Number(payload.amountPaid) || 0,
-        paidAmount: 0,
-        pendingAmount: Number(payload.amountPaid) || 0,
-        status: 'PENDING',
-        academicSession: '2026-2027',
-        monthYear: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
-        dueDate: new Date().toISOString().substring(0, 10),
-        breakdown: [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      } as FeeLedgerEntry;
-    }
-
-    const payAmount = Number(payload.amountPaid) || 0;
-    const currentPaid = Number(targetLedger.paidAmount || 0);
-    const totalAmount = Number(targetLedger.total ?? targetLedger.amount ?? payAmount);
-    const newPaid = currentPaid + payAmount;
-    const newPending = Math.max(0, totalAmount - newPaid);
-    const receiptNumber = `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    targetLedger.paidAmount = newPaid;
-    targetLedger.pendingAmount = newPending;
-    targetLedger.status = newPending === 0 ? 'PAID' : (newPaid > 0 ? 'PARTIAL' : 'PENDING');
-    targetLedger.paymentDate = payload.paymentDate || new Date().toISOString();
-    targetLedger.receiptNumber = receiptNumber;
-
-    const paymentObj: FeePayment = {
-      id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      receiptNumber,
-      studentId: targetLedger.studentId,
-      studentName: targetLedger.studentName,
-      admissionNumber: targetLedger.admissionNumber,
-      className: targetLedger.className,
-      section: targetLedger.section || 'A',
-      amount: payAmount,
-      discount: Number(payload.discount || 0),
-      fine: Number(payload.fine || 0),
-      totalPaid: payAmount,
-      feeType: targetLedger.feeType || 'Tuition Fee',
-      paymentMethod: (payload.paymentMethod as any) || 'CASH',
-      transactionReference: payload.transactionReference || (payload.paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-${Date.now()}`),
-      paymentDate: payload.paymentDate || new Date().toISOString().substring(0, 10),
-      billingPeriod: targetLedger.monthYear || targetLedger.billingPeriod || targetLedger.feeMonth || 'Tuition Fee',
-      status: 'COMPLETED',
-      collectedBy: payload.collectedBy || 'Accounts Department',
-      remarks: payload.remarks || `Payment towards ${targetLedger.monthYear || 'monthly fee'}`,
-      createdAt: new Date().toISOString(),
-    } as FeePayment;
-
-    if (targetIdx !== -1) {
-      this.cache.feeLedgers[targetIdx] = targetLedger;
-    } else {
-      this.cache.feeLedgers.unshift(targetLedger);
-    }
-    this.cache.feePayments.unshift(paymentObj);
-    this.addAudit('FEE_PAYMENT', 'FeeLedger', receiptNumber, `Collected ₹${payAmount} for ${targetLedger.studentName} (${receiptNumber})`);
-    this.persist();
-
-    return {
-      success: true,
-      ledger: targetLedger,
-      payment: paymentObj,
-      receipt: paymentObj,
-    };
   }
 
   public async getStudentFeeOverview(studentId: string): Promise<{
@@ -6919,77 +6725,22 @@ class SchoolApiService {
     remarks?: string;
     academicSession?: string;
     breakdown?: { head: string; amount: number; isOneTime?: boolean }[];
-  }): Promise<{ success: boolean; ledger: FeeLedgerEntry }> {
+  }): Promise<{ success: boolean; ledger?: FeeLedgerEntry; error?: string }> {
     try {
-      const res = await fetch(getApiUrl('/api/fee-ledgers/bill'), {
+      const res = await apiFetch('/api/fee-ledgers/bill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ledger) {
         await this.getFeeLedgers();
-        return data;
+        return { success: true, ledger: data.ledger };
       }
-    } catch (e) {
-      console.warn('Failed to add fee ledger bill on server:', e);
+      return { success: false, error: data?.error || `The bill was not saved (error ${res.status}).` };
+    } catch {
+      return { success: false, error: 'Could not reach the server, so the bill was not saved. Check the internet connection and try again.' };
     }
-
-    // Local fallback
-    const student = this.cache.students.find((s) => s.id === payload.studentId);
-    if (!student) throw new Error('Student not found');
-
-    const numAmount = Math.max(0, Number(payload.amount) || 0);
-    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-    const monthLabel =
-      payload.applicableMonth ||
-      new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    const targetDueDate =
-      payload.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
-
-    const effectiveBreakdown =
-      payload.breakdown && payload.breakdown.length > 0
-        ? payload.breakdown
-        : [
-            {
-              head: payload.description || payload.feeType,
-              amount: numAmount,
-              isOneTime: payload.frequency === 'ONE_TIME',
-            },
-          ];
-
-    const newLedger: FeeLedgerEntry = {
-      id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      invoiceNumber,
-      studentId: student.id,
-      admissionNumber: student.admissionNumber,
-      studentName: student.name,
-      className: student.className,
-      section: student.section,
-      academicSession:
-        payload.academicSession || student.academicSession || this.cache.settings.currentAcademicSession,
-      feeMonth: monthLabel,
-      monthYear: monthLabel,
-      billingPeriod: payload.frequency || 'ONE_TIME',
-      feeType: payload.feeType,
-      breakdown: effectiveBreakdown,
-      amount: numAmount,
-      discount: 0,
-      fine: 0,
-      total: numAmount,
-      totalAmount: numAmount,
-      paidAmount: 0,
-      pendingAmount: numAmount,
-      status: 'PENDING',
-      dueDate: targetDueDate,
-      remarks: payload.remarks || payload.description,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    this.cache.feeLedgers = [newLedger, ...(this.cache.feeLedgers || [])];
-    this.persist();
-    return { success: true, ledger: newLedger };
   }
 
   public async generateStudentMonthlyInvoice(
@@ -6997,130 +6748,20 @@ class SchoolApiService {
     payload: { monthYear: string; dueDate?: string; academicSession?: string }
   ): Promise<{ success: boolean; ledger?: FeeLedgerEntry; error?: string }> {
     try {
-      const res = await fetch(
-        getApiUrl(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}/generate-monthly`),
-        {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
+      const res = await apiFetch(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}/generate-monthly`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
         await this.getFeeLedgers();
         return data;
-      } else {
-        const err = await res.json();
-        return { success: false, error: err.error || 'Failed to generate monthly invoice' };
       }
-    } catch (e) {
-      console.warn('Failed to generate student monthly fee on server:', e);
+      return { success: false, error: data?.error || 'Failed to generate monthly invoice' };
+    } catch {
+      return { success: false, error: 'Could not reach the server, so no invoice was created. Check the internet connection and try again.' };
     }
-
-    // Client fallback
-    const student = this.cache.students.find((s) => s.id === studentId);
-    if (!student) return { success: false, error: 'Student not found' };
-
-    const targetMonth = payload.monthYear || 'October 2026';
-
-    // Core rule: Fee billing cannot start before Enrollment Date
-    const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate;
-    if (!isMonthOnOrAfterEnrollmentDate(targetMonth, studentEnrollment)) {
-      return {
-        success: false,
-        error: `Fee billing cannot start before Enrollment Date (${studentEnrollment}). Monthly fees can only be generated from ${targetMonth} if on or after the enrollment date.`,
-      };
-    }
-
-    const exists = (this.cache.feeLedgers || []).some(
-      (l) =>
-        l.studentId === student.id &&
-        (l.feeMonth === targetMonth ||
-          l.monthYear === targetMonth ||
-          l.billingPeriod === targetMonth ||
-          (l.feeType && l.feeType.includes(targetMonth)))
-    );
-    if (exists) {
-      return {
-        success: false,
-        error: `Fee invoice for ${targetMonth} already exists for this student.`,
-      };
-    }
-
-    const config = (this.cache.feeConfigurations || []).find(
-      (c) => c.classId === student.classId || c.className === student.className
-    );
-    const monthlySchoolFee = config ? Number(config.monthlySchoolFee || 0) : 0;
-    const monthlyTuitionFee = config?.monthlyTuitionFee || 0;
-    const computerFee = config?.computerFee || 0;
-
-    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [];
-    if (monthlySchoolFee > 0) breakdown.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
-    if (monthlyTuitionFee > 0) breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
-    if (computerFee > 0)
-      breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
-
-    if (student.transportRequired) {
-      let transportAmt = student.transportMonthlyFee;
-      if (!transportAmt) {
-        const slab = (this.cache.transportSlabs || []).find((s) => s.id === student.transportSlabId);
-        transportAmt = slab ? Number(slab.monthlyFee || 0) : 0;
-      }
-      if (transportAmt > 0) {
-        breakdown.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
-      }
-    }
-
-    if (student.hostelRequired) {
-      const hostelAmt = Number(student.hostelMonthlyFee || config?.hostelFee || 0);
-      const messAmt = Number(student.messMonthlyFee || config?.messFee || 0);
-      if (hostelAmt > 0) {
-        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-      }
-      if (messAmt > 0) breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
-    }
-    if (breakdown.length === 0) {
-      return { success: false, error: 'No fee is set up for this student, so there is nothing to bill. Set the class fee first.' };
-    }
-
-    const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);
-    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-
-    const newLedger: FeeLedgerEntry = {
-      id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      invoiceNumber,
-      studentId: student.id,
-      admissionNumber: student.admissionNumber,
-      studentName: student.name,
-      className: student.className,
-      section: student.section,
-      academicSession:
-        payload.academicSession || student.academicSession || this.cache.settings.currentAcademicSession,
-      feeMonth: targetMonth,
-      monthYear: targetMonth,
-      billingPeriod: targetMonth,
-      feeType: `Monthly School Fee (${targetMonth})`,
-      breakdown,
-      amount: totalAmount,
-      totalAmount,
-      discount: 0,
-      fine: 0,
-      total: totalAmount,
-      paidAmount: 0,
-      pendingAmount: totalAmount,
-      status: 'PENDING',
-      dueDate:
-        payload.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    this.cache.feeLedgers = [newLedger, ...(this.cache.feeLedgers || [])];
-    this.persist();
-    return { success: true, ledger: newLedger };
   }
 
   public async payFullStudentDues(
@@ -7144,123 +6785,25 @@ class SchoolApiService {
     payment?: FeePayment;
     receipt?: FeePayment;
   }> {
+    // Saved on the server or not at all (see collectFeeLedgerPayment). Errors are thrown with the server's reason.
+    let res: Response;
     try {
-      const res = await fetch(
-        getApiUrl(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}/pay-full`),
-        {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        await this.getFeeLedgers();
-        await this.syncWithServer({ force: true });
-        if (studentId) {
-          await this.fetchFeePayments({ studentId }).catch(() => {});
-        }
-        return data;
-      } else {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error || errData?.message || `Payment failed with status ${res.status}`);
-      }
-    } catch (e: any) {
-      console.warn('Failed to pay full student dues on server:', e);
-      if (e.message && !e.message.includes('fetch') && !e.message.includes('Failed to fetch')) {
-        throw e;
-      }
-    }
-
-    // Client fallback
-    const pending = (this.cache.feeLedgers || []).filter(
-      (l) =>
-        l.studentId === studentId &&
-        (l.pendingAmount ?? (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0)) > 0
-    );
-    const updatedLedgers: FeeLedgerEntry[] = [];
-    const pDate = payload.paymentDate || new Date().toISOString().substring(0, 10);
-    const masterReceiptNumber = `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const effectiveTxn = payload.transactionReference || (payload.paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
-    const collector = payload.collectedBy || 'Accounts Department';
-
-    const totalDue = pending.reduce((acc, l) => acc + Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))), 0);
-    const numFine = Math.max(0, payload.fine || 0);
-    const numDiscount = Math.max(0, payload.discount || 0);
-    const payableTotal = Math.max(0, totalDue + numFine - numDiscount);
-    const actualPay = payload.amountPaid !== undefined && payload.amountPaid > 0 ? Math.min(payload.amountPaid, payableTotal) : payableTotal;
-
-    let remToAlloc = actualPay;
-    const breakdownItems: { head: string; amount: number }[] = [];
-
-    for (const l of pending) {
-      const due = Number(
-        l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
-      );
-      if (due <= 0) continue;
-      const alloc = Math.min(remToAlloc, due);
-      remToAlloc = Math.max(0, remToAlloc - alloc);
-
-      l.paidAmount = (l.paidAmount || 0) + alloc;
-      l.pendingAmount = Math.max(0, due - alloc);
-      l.status = l.pendingAmount <= 0 ? 'PAID' : 'PARTIAL';
-      l.paymentDate = pDate;
-      l.receiptNumber = masterReceiptNumber;
-      l.paymentMethod = payload.paymentMethod as any;
-      l.transactionReference = effectiveTxn;
-      l.collectedBy = collector;
-      l.updatedAt = new Date().toISOString();
-      updatedLedgers.push(l);
-
-      breakdownItems.push({
-        head: l.feeMonth || l.feeType || 'Tuition & School Fee',
-        amount: alloc,
+      res = await apiFetch(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}/pay-full`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
+    } catch {
+      throw new Error('Could not reach the server, so the payment was not recorded. Check the internet connection and try again.');
     }
-
-    const firstL = updatedLedgers[0] || pending[0];
-    const targetStudent = (this.cache.students || []).find((s) => s.id === studentId);
-
-    const masterPayment: FeePayment = {
-      id: `fp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      receiptNumber: masterReceiptNumber,
-      studentId: studentId,
-      studentName: targetStudent?.name || firstL?.studentName || 'Student',
-      admissionNumber: targetStudent?.admissionNumber || firstL?.admissionNumber || '',
-      className: targetStudent?.className || firstL?.className || '',
-      section: targetStudent?.section || firstL?.section || '',
-      amount: actualPay,
-      feeType: updatedLedgers.length === 1 ? (firstL?.feeType || 'School Fee') : `Full Settlement of Outstanding Dues (${updatedLedgers.length} Bills)`,
-      academicSession: firstL?.academicSession || '2026-2027',
-      paymentMethod: (payload.paymentMethod as any) || 'CASH',
-      paymentMode: payload.paymentMethod,
-      transactionReference: effectiveTxn,
-      paymentDate: pDate,
-      collectedBy: collector,
-      discount: numDiscount,
-      fine: numFine,
-      remarks: payload.remarks || `Full settlement for all outstanding invoices`,
-      invoiceNumber: updatedLedgers.map((l) => l.invoiceNumber || l.id).filter(Boolean).join(', '),
-      ledgerId: firstL?.id,
-      balanceDue: Math.max(0, payableTotal - actualPay),
-      totalBill: payableTotal,
-      baseDue: totalDue,
-      feeMonth: updatedLedgers.map((l) => l.feeMonth || l.monthYear || l.feeType).filter(Boolean).join(', '),
-      billingPeriod: updatedLedgers.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
-      breakdown: breakdownItems,
-    };
-
-    this.cache.feePayments.unshift(masterPayment);
-    this.persist();
-
-    return {
-      success: true,
-      settledCount: updatedLedgers.length,
-      ledgers: updatedLedgers,
-      receipts: [masterPayment],
-      payment: masterPayment,
-      receipt: masterPayment,
-    };
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) {
+      throw new Error(data?.error || data?.message || `Payment was not saved (error ${res.status}). Nothing was recorded.`);
+    }
+    await this.getFeeLedgers();
+    await this.syncWithServer({ force: true });
+    await this.fetchFeePayments({ studentId }).catch(() => {});
+    return data;
   }
 
   // Exams & Marks

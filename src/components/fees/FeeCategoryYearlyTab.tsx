@@ -94,7 +94,7 @@ export const FeeCategoryYearlyTab: React.FC<FeeCategoryYearlyTabProps> = ({
                 <Book className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Books & Stationery</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Books & Stationery</h5>
                 <span className="text-[10px] text-slate-400">Class textbook kit & notebooks</span>
               </div>
             </div>
@@ -133,7 +133,7 @@ export const FeeCategoryYearlyTab: React.FC<FeeCategoryYearlyTabProps> = ({
                 <CreditCard className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">ID Card & Belt</h5>
+                <h5 className="font-bold text-slate-900 text-xs">ID Card & Belt</h5>
                 <span className="text-[10px] text-slate-400">RFID Smart ID badge & lanyard</span>
               </div>
             </div>
@@ -169,7 +169,7 @@ export const FeeCategoryYearlyTab: React.FC<FeeCategoryYearlyTabProps> = ({
                 <Building className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Annual Development Fee</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Annual Development Fee</h5>
                 <span className="text-[10px] text-slate-400">Campus upkeep & infra fund</span>
               </div>
             </div>
@@ -202,7 +202,7 @@ export const FeeCategoryYearlyTab: React.FC<FeeCategoryYearlyTabProps> = ({
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+            <h5 className="font-bold text-slate-900 text-xs">
               Additional Periodic / Yearly Fee Heads ({customItems.length})
             </h5>
             <p className="text-[11px] text-slate-500">

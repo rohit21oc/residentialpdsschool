@@ -1,21 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import {
-  Search,
-  User,
-  Filter,
-  ArrowRight,
-  AlertTriangle,
-  CheckCircle2,
-  Bus,
-  Home,
-  CreditCard,
-  Building,
-  GraduationCap,
-  Sparkles,
-} from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { Student, FeeLedgerEntry, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
+import { classLabel, inr } from './feeFormat';
 
 interface StudentFeeSearchPanelProps {
   onSelectStudent: (studentId: string) => void;
@@ -112,328 +100,164 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
     });
   }, [students, searchQuery, selectedClassId, duesFilter, studentBalances]);
 
+  const chip = (active: boolean) =>
+    `h-9 px-3 rounded-md text-sm transition-colors ${active ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
+
   return (
     <div className="space-y-4">
-      {/* Compact Search Header */}
-      <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
-            <CreditCard className="w-4 h-4" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <SummaryCard label="Students" value={String(stats.totalStudents)} />
+        <SummaryCard label="Outstanding" value={inr(stats.totalPendingAmount)} tone={stats.totalPendingAmount > 0 ? 'danger' : undefined} />
+        <SummaryCard label="With dues" value={String(stats.studentsWithDues)} />
+        <SummaryCard label="Fully paid" value={String(stats.fullyPaidStudents)} />
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200">
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+            <input
+              id="input-student-fee-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by name, admission no., registration no. or mobile"
+              aria-label="Search students"
+              className="w-full h-10 pl-9 pr-9 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+              autoFocus
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" aria-hidden />
+              </button>
+            )}
           </div>
-          <h2 className="text-base font-bold text-slate-900 tracking-tight">
-            Search Student Fee Profile
-          </h2>
-        </div>
-
-        {/* Compact Search Input */}
-        <div className="relative flex-1 sm:max-w-md">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-          <input
-            id="input-student-fee-search"
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by student name, admission no, reg no, mobile..."
-            className="w-full pl-9 pr-8 py-2 bg-slate-50 hover:bg-slate-100/60 focus:bg-white text-slate-900 border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-hidden transition-colors"
-            autoFocus
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-2 text-[11px] text-slate-400 hover:text-slate-700 font-bold px-1 py-0.5 rounded"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Total Enrolled Students
-          </span>
-          <p className="text-lg font-black text-slate-900 mt-0.5 font-mono">
-            {stats.totalStudents}
-          </p>
-          <span className="text-[10px] text-slate-400 block">Active student base</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Total Outstanding Dues
-          </span>
-          <p className="text-lg font-black text-rose-700 mt-0.5 font-mono">
-            ₹{stats.totalPendingAmount.toLocaleString('en-IN')}
-          </p>
-          <span className="text-[10px] text-rose-600 block">Net receivables across school</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Students With Dues
-          </span>
-          <p className="text-lg font-black text-amber-700 mt-0.5 font-mono">
-            {stats.studentsWithDues}
-          </p>
-          <span className="text-[10px] text-amber-600 block">Pending fee settlement</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Fully Cleared Students
-          </span>
-          <p className="text-lg font-black text-emerald-700 mt-0.5 font-mono">
-            {stats.fullyPaidStudents}
-          </p>
-          <span className="text-[10px] text-emerald-600 block">Zero outstanding dues</span>
-        </div>
-      </div>
-
-      {/* Filters Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs text-xs">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-slate-400" />
-          <span className="font-bold text-slate-700">Filter By:</span>
           <select
             value={selectedClassId}
             onChange={(e) => setSelectedClassId(e.target.value)}
-            className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+            aria-label="Class"
+            className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
           >
-            <option value="ALL">All Classes ({classes.length})</option>
+            <option value="ALL">All classes</option>
             {classes.map((cls) => (
               <option key={cls.id} value={cls.id}>
-                Class {cls.name}
+                {classLabel(cls.name)}
               </option>
             ))}
           </select>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg" role="group" aria-label="Dues filter">
+            <button type="button" onClick={() => setDuesFilter('ALL')} className={chip(duesFilter === 'ALL')}>
+              All ({students.length})
+            </button>
+            <button type="button" onClick={() => setDuesFilter('PENDING')} className={chip(duesFilter === 'PENDING')}>
+              With dues ({stats.studentsWithDues})
+            </button>
+            <button type="button" onClick={() => setDuesFilter('PAID')} className={chip(duesFilter === 'PAID')}>
+              Paid ({stats.fullyPaidStudents})
+            </button>
+          </div>
         </div>
 
-        {/* Dues Filter Chips */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg font-semibold">
-          <button
-            onClick={() => setDuesFilter('ALL')}
-            className={`px-3 py-1 rounded-md transition-colors ${
-              duesFilter === 'ALL'
-                ? 'bg-white text-slate-900 shadow-2xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            All ({students.length})
-          </button>
-          <button
-            onClick={() => setDuesFilter('PENDING')}
-            className={`px-3 py-1 rounded-md transition-colors ${
-              duesFilter === 'PENDING'
-                ? 'bg-rose-700 text-white shadow-2xs font-bold'
-                : 'text-slate-600 hover:text-rose-700'
-            }`}
-          >
-            With Dues ({stats.studentsWithDues})
-          </button>
-          <button
-            onClick={() => setDuesFilter('PAID')}
-            className={`px-3 py-1 rounded-md transition-colors ${
-              duesFilter === 'PAID'
-                ? 'bg-emerald-700 text-white shadow-2xs font-bold'
-                : 'text-slate-600 hover:text-emerald-700'
-            }`}
-          >
-            Fully Paid ({stats.fullyPaidStudents})
-          </button>
-        </div>
-      </div>
-
-      {/* Student Results in Table Rows */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                <th className="py-3 px-3.5">Student Details</th>
-                <th className="py-3 px-3">Admission No</th>
-                <th className="py-3 px-3">Class & Sec</th>
-                <th className="py-3 px-3">Facilities</th>
-                <th className="py-3 px-3">Parent Contact</th>
-                <th className="py-3 px-3 text-right">Total Billed</th>
-                <th className="py-3 px-3 text-right">Paid</th>
-                <th className="py-3 px-3 text-right">Outstanding Dues</th>
-                <th className="py-3 px-3.5 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredStudents.length === 0 ? (
+        {filteredStudents.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-slate-600">
+            {students.length === 0 ? 'No students have been admitted yet.' : 'No student matches this search or filter.'}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-left text-slate-600">
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-500">
-                    <Search className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                    <p className="font-bold text-slate-700 text-sm">No Matching Students Found</p>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Try adjusting your search terms or clearing the class and dues filters.
-                    </p>
-                  </td>
+                  <th className="px-4 py-3 font-medium">Student</th>
+                  <th className="px-4 py-3 font-medium">Class</th>
+                  <th className="px-4 py-3 font-medium">Parent</th>
+                  <th className="px-4 py-3 font-medium text-right">Billed</th>
+                  <th className="px-4 py-3 font-medium text-right">Paid</th>
+                  <th className="px-4 py-3 font-medium text-right">Due</th>
                 </tr>
-              ) : (
-                filteredStudents.map((student) => {
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredStudents.map((student) => {
                   const bal = studentBalances[student.id];
                   const pending = bal?.pending || 0;
-                  const totalBilled = bal?.totalBilled || 0;
-                  const totalPaid = bal?.totalPaid || 0;
-
+                  const photoKey = student.photo || student.photoFileKey || (student as any)?.avatar;
+                  const photoUrl = photoKey ? fileUploadService.getFileUrl(photoKey) : '';
+                  const facilities = [student.transportRequired && 'Bus', student.hostelRequired && 'Hostel'].filter(Boolean).join(' · ');
                   return (
                     <tr
                       key={student.id}
                       onClick={() => onSelectStudent(student.id)}
-                      className="hover:bg-emerald-50/40 transition-colors cursor-pointer group"
+                      className="hover:bg-slate-50 cursor-pointer"
                     >
-                      {/* Student Details */}
-                      <td className="py-2.5 px-3.5">
-                        <div className="flex items-center gap-2.5">
-                          {(() => {
-                            const photoKey =
-                              student.photo ||
-                              student.photoFileKey ||
-                              (student as any)?.avatar ||
-                              (student as any)?.profilePhoto;
-                            const photoUrl = photoKey ? fileUploadService.getFileUrl(photoKey) : '';
-                            return (
-                              <div className="relative w-8 h-8 shrink-0">
-                                {photoUrl ? (
-                                  <img
-                                    src={photoUrl}
-                                    alt={student.name}
-                                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                                    referrerPolicy="no-referrer"
-                                    onError={(e) => {
-                                      (e.target as HTMLElement).style.display = 'none';
-                                      const fallback = (e.target as HTMLElement).nextElementSibling;
-                                      if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                                    }}
-                                  />
-                                ) : null}
-                                <div
-                                  style={{ display: photoUrl ? 'none' : 'flex' }}
-                                  className="w-8 h-8 rounded-lg bg-emerald-700 text-white items-center justify-center font-bold text-xs shrink-0 shadow-2xs"
-                                >
-                                  {student.name ? student.name.substring(0, 2).toUpperCase() : 'ST'}
-                                </div>
-                              </div>
-                            );
-                          })()}
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={student.name} url={photoUrl} />
                           <div className="min-w-0">
-                            <div className="font-bold text-slate-900 group-hover:text-emerald-700 transition-colors truncate">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectStudent(student.id);
+                              }}
+                              className="font-medium text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                            >
                               {student.name}
-                            </div>
-                            <div className="text-[11px] text-slate-400 truncate">
-                              {student.fatherName ? `Father: ${student.fatherName}` : student.parentName || '—'}
-                            </div>
+                            </button>
+                            <span className="block text-xs text-slate-500">
+                              Adm. no. {student.admissionNumber}
+                              {facilities ? ` · ${facilities}` : ''}
+                            </span>
                           </div>
                         </div>
                       </td>
-
-                      {/* Admission No */}
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
-                          {student.admissionNumber}
-                        </span>
-                        {student.registrationNumber && (
-                          <div className="text-[10px] font-mono text-slate-400 mt-0.5">
-                            Reg: {student.registrationNumber}
-                          </div>
-                        )}
+                      <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{classLabel(student.className, student.section)}</td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {student.fatherName || student.parentName || ''}
+                        <span className="block text-xs text-slate-500">{student.fatherMobile || student.parentPhone || student.mobile || ''}</span>
                       </td>
-
-                      {/* Class & Section */}
-                      <td className="py-2.5 px-3 whitespace-nowrap font-medium text-slate-700">
-                        Class {student.className}
-                        {student.section ? ` (${student.section})` : ''}
-                      </td>
-
-                      {/* Facilities */}
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="flex items-center gap-1 text-[11px]">
-                          {student.transportRequired && (
-                            <span
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200"
-                              title={`Bus: ${student.transportStopName || 'Enrolled'}`}
-                            >
-                              <Bus className="w-3 h-3 text-amber-600" />
-                              <span>Bus</span>
-                            </span>
-                          )}
-                          {student.hostelRequired && (
-                            <span
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 font-semibold border border-blue-200"
-                              title={`Hostel: Room ${student.hostelRoomId || 'Assigned'}`}
-                            >
-                              <Home className="w-3 h-3 text-blue-600" />
-                              <span>Hostel</span>
-                            </span>
-                          )}
-                          {!student.transportRequired && !student.hostelRequired && (
-                            <span className="text-slate-400 text-[11px]">Day Scholar</span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Contact */}
-                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-600 font-mono text-[11px]">
-                        {student.mobile || student.parentPhone || '—'}
-                      </td>
-
-                      {/* Total Billed */}
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                        ₹{totalBilled.toLocaleString('en-IN')}
-                      </td>
-
-                      {/* Paid */}
-                      <td className="py-2.5 px-3 text-right font-mono text-emerald-700 font-semibold whitespace-nowrap">
-                        ₹{totalPaid.toLocaleString('en-IN')}
-                      </td>
-
-                      {/* Outstanding Dues */}
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-700 whitespace-nowrap">{inr(bal?.totalBilled || 0)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-700 whitespace-nowrap">{inr(bal?.totalPaid || 0)}</td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
                         {pending > 0 ? (
-                          <span className="font-mono font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 text-xs">
-                            ₹{pending.toLocaleString('en-IN')}
-                          </span>
+                          <span className="font-semibold tabular-nums text-rose-700">{inr(pending)}</span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Cleared
-                          </span>
+                          <span className="text-emerald-700">Paid up</span>
                         )}
-                      </td>
-
-                      {/* Action */}
-                      <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectStudent(student.id);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md text-[11px] font-bold shadow-2xs transition-colors"
-                        >
-                          <span>View Profile</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Table Footer / Counter */}
-        <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>
-            Showing <strong>{filteredStudents.length}</strong> of <strong>{students.length}</strong> students
-          </span>
-          <span className="text-[11px] text-slate-400">Click any row to open student fee ledger</span>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="px-4 py-3 border-t border-slate-200 text-sm text-slate-500">
+          Showing {filteredStudents.length} of {students.length} students
+        </p>
       </div>
+    </div>
+  );
+};
+
+const SummaryCard: React.FC<{ label: string; value: string; tone?: 'danger' }> = ({ label, value, tone }) => (
+  <div className="bg-white rounded-xl border border-slate-200 px-4 py-3">
+    <p className="text-sm text-slate-600">{label}</p>
+    <p className={`text-xl font-semibold tabular-nums ${tone === 'danger' ? 'text-rose-700' : 'text-slate-900'}`}>{value}</p>
+  </div>
+);
+
+const Avatar: React.FC<{ name: string; url: string }> = ({ name, url }) => {
+  const [failed, setFailed] = useState(false);
+  if (url && !failed) {
+    return <img src={url} alt="" onError={() => setFailed(true)} referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />;
+  }
+  return (
+    <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-semibold shrink-0">
+      {(name || '?').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}
     </div>
   );
 };

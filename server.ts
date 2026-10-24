@@ -16245,6 +16245,10 @@ async function startServer() {
     if (fType.includes('uniform') || fType.includes('dress code')) return false;
     if (fType.includes('id card') || fType.includes('diary')) return false;
     if (fType.includes('books') && !fType.includes('monthly')) return false;
+    // A bill added by hand keeps its own due date: "Add bill" stores its frequency in billingPeriod, and a
+    // one-time/yearly/exam bill must not get the monthly 10th-of-month due date and an instant late fee.
+    const period = String(l.billingPeriod || '').toUpperCase();
+    if (['ONE_TIME', 'YEARLY', 'ANNUAL', 'QUARTERLY', 'HALF_YEARLY', 'TERM', 'EVENT', 'EXAM'].some((k) => period.startsWith(k))) return false;
 
     if (fType.includes('monthly') || fType.includes('tuition')) return true;
     if (parseYearMonthServer(l.feeMonth) || parseYearMonthServer(l.monthYear) || parseYearMonthServer(l.billingPeriod)) {
@@ -17270,8 +17274,8 @@ async function startServer() {
     if (newlyGenerated.length > 0) {
       persistentStorage.saveFeeLedgersToDisk(feeLedgers);
       logAudit(
-        'Vikram Sethi',
-        'ACCOUNTANT',
+        auditActor(req).name,
+        auditActor(req).role,
         'FEE_GENERATED',
         'FeeLedger',
         targetMonth,
@@ -17389,8 +17393,15 @@ async function startServer() {
       // Base Due + Fine - Discount = Final Payable (Never allow negative)
       const finalPayable = Math.max(0, basePending + numFine - numDiscount);
 
+      if (finalPayable <= 0) {
+        throw new Error('This invoice has nothing left to pay.');
+      }
+      if (numPaid <= 0) {
+        throw new Error('Enter an amount greater than ₹0.');
+      }
+
       // Actual paid amount in this payment transaction (capped at finalPayable)
-      const actualPaid = numPaid > 0 ? Math.min(numPaid, finalPayable) : 0;
+      const actualPaid = Math.min(numPaid, finalPayable);
 
       // Remaining outstanding balance after this payment: Final Payable minus paid now
       const updatedPending = Math.max(0, finalPayable - actualPaid);
@@ -18007,7 +18018,7 @@ async function startServer() {
       fine = 0,
       paymentMethod = 'CASH',
       transactionReference,
-      collectedBy = 'Vikram Sethi (Accounts)',
+      collectedBy,
       remarks,
       paymentDate,
       idempotencyKey,
@@ -18109,19 +18120,47 @@ async function startServer() {
       const masterReceiptNumber = allocateReceiptNumber();
       const effectiveTxnRef = transactionReference || (paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
 
+      if (actualAmountToPay <= 0) {
+        throw new Error('Enter an amount greater than ₹0.');
+      }
+
       let remainingToAllocate = actualAmountToPay;
       const updatedLedgers: FeeLedgerEntry[] = [];
       const itemizedBreakdown: { head: string; amount: number }[] = [];
+      // The extra fine goes on the oldest bill and the discount comes off the oldest bills first, so every
+      // invoice's own total/pending stays true (otherwise a discounted "full settlement" left a balance behind).
+      let fineToAdd = numFine;
+      let discountLeft = numDiscount;
 
       for (const ledger of studentLedgers) {
         const idx = feeLedgers.findIndex((l) => l.id === ledger.id);
         if (idx === -1) continue;
 
-        const due = Number(ledger.pendingAmount ?? Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)));
+        let due = Number(ledger.pendingAmount ?? Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)));
         if (due <= 0) continue;
+
+        const fineHere = fineToAdd;
+        fineToAdd = 0;
+        due += fineHere;
+        const discountHere = Math.min(discountLeft, due);
+        discountLeft -= discountHere;
+        due -= discountHere;
+        if (fineHere > 0 || discountHere > 0) {
+          ledger.fine = (Number(ledger.fine) || 0) + fineHere;
+          ledger.discount = (Number(ledger.discount) || 0) + discountHere;
+          ledger.total = Math.max(0, Number(ledger.total ?? ledger.amount ?? 0) + fineHere - discountHere);
+          ledger.pendingAmount = due;
+        }
 
         const alloc = Math.min(remainingToAllocate, due);
         remainingToAllocate = Math.max(0, remainingToAllocate - alloc);
+        if (alloc <= 0) {
+          // Money ran out before this bill: keep any fine/discount change, but it is not part of this receipt.
+          if (fineHere > 0 || discountHere > 0) {
+            feeLedgers[idx] = { ...ledger, status: due <= 0 ? 'PAID' : ledger.status, updatedAt: new Date().toISOString() };
+          }
+          continue;
+        }
 
         const newPaid = (Number(ledger.paidAmount) || 0) + alloc;
         const newPending = Math.max(0, due - alloc);

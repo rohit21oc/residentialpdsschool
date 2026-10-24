@@ -31,6 +31,8 @@ import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { formatDateDisplay } from '../../utils/feeDateHelper';
+import { classLabel, inr, ledgerStatus } from './feeFormat';
+import { StatusPill } from '../modals/CollectPaymentModal';
 import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { AddBillModal } from '../modals/AddBillModal';
@@ -397,57 +399,52 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         </div>
       )}
 
-      {/* Top Navigation & Quick Student Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <button
-            id="btn-back-to-search"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Search</span>
-          </button>
-          <div className="h-4 w-px bg-slate-200 hidden sm:block"></div>
-          <span className="text-xs text-slate-500 hidden sm:inline">Student Fee Account</span>
-        </div>
+      {/* Back + quick switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <button
+          id="btn-back-to-search"
+          type="button"
+          onClick={onBack}
+          className="h-10 self-start inline-flex items-center gap-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden />
+          All students
+        </button>
 
-        {/* Quick Switcher */}
         <div className="relative w-full sm:w-72">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
-            <input
-              type="text"
-              value={switcherQuery}
-              onChange={(e) => {
-                setSwitcherQuery(e.target.value);
-                setIsSwitcherOpen(true);
-              }}
-              onFocus={() => setIsSwitcherOpen(true)}
-              placeholder="Quick switch student..."
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-            />
-          </div>
-
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input
+            type="text"
+            value={switcherQuery}
+            onChange={(e) => {
+              setSwitcherQuery(e.target.value);
+              setIsSwitcherOpen(true);
+            }}
+            onFocus={() => setIsSwitcherOpen(true)}
+            placeholder="Open another student"
+            aria-label="Open another student"
+            className="w-full h-10 pl-9 pr-3 bg-white border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+          />
           {isSwitcherOpen && matchingSwitcherStudents.length > 0 && (
-            <div className="absolute right-0 mt-1 w-full sm:w-80 bg-white border border-slate-200 rounded-xl shadow-xl z-30 divide-y divide-slate-100 overflow-hidden">
+            <div className="absolute right-0 mt-1 w-full sm:w-80 bg-white border border-slate-200 rounded-xl shadow-lg z-30 divide-y divide-slate-100 overflow-hidden">
               {matchingSwitcherStudents.map((ms) => (
                 <button
                   key={ms.id}
+                  type="button"
                   onClick={() => {
                     if (onSelectStudent) onSelectStudent(ms.id);
                     setSwitcherQuery('');
                     setIsSwitcherOpen(false);
                   }}
-                  className="w-full p-2.5 text-left hover:bg-slate-50 flex items-center justify-between text-xs cursor-pointer"
+                  className="w-full px-3 py-2.5 text-left hover:bg-slate-50 flex items-center justify-between"
                 >
-                  <div>
-                    <p className="font-bold text-slate-900">{ms.name}</p>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      {ms.admissionNumber} • {ms.className}-{ms.section}
-                    </p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900">{ms.name}</span>
+                    <span className="block text-xs text-slate-500">
+                      {ms.admissionNumber} · {classLabel(ms.className, ms.section)}
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden />
                 </button>
               ))}
             </div>
@@ -455,275 +452,119 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         </div>
       </div>
 
-      {/* 2. Student Fee Profile Header Card (Actual stored student photo loaded dynamically) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
-          {/* Student Identity Block with Dynamic Photo */}
-          <div className="flex items-start gap-4">
+      {/* Student card */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+          <div className="flex items-start gap-4 min-w-0">
             {studentPhotoUrl && !photoError ? (
               <img
                 src={studentPhotoUrl}
-                alt={student.name}
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-emerald-100 shadow-xs shrink-0"
+                alt=""
+                className="w-16 h-16 rounded-full object-cover border border-slate-200 shrink-0"
                 referrerPolicy="no-referrer"
                 onError={() => setPhotoError(true)}
               />
             ) : (
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-emerald-700 text-white flex items-center justify-center font-bold text-2xl shrink-0 shadow-xs">
-                {student.name.substring(0, 2).toUpperCase()}
+              <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-semibold text-lg shrink-0">
+                {student.name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}
               </div>
             )}
-
-            <div className="space-y-1.5">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                  {student.name}
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-emerald-100 text-emerald-800">
-                  {student.admissionNumber}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase ${
-                    student.status === 'ACTIVE'
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {student.status || 'ACTIVE'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-600">
-                <p>
-                  <span className="font-semibold text-slate-700">Class / Section:</span>{' '}
-                  <span className="font-bold text-slate-900">
-                    {student.className} {student.section ? `(${student.section})` : ''}
+                <h1 className="text-xl font-semibold text-slate-900">{student.name}</h1>
+                {student.status && student.status !== 'ACTIVE' && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                    {String(student.status).charAt(0) + String(student.status).slice(1).toLowerCase()}
                   </span>
-                </p>
-                <p>
-                  <span className="font-semibold text-slate-700">Father / Guardian:</span>{' '}
-                  <span className="text-slate-800">
-                    {student.fatherName || student.parentName || student.guardianName || 'N/A'}
-                  </span>
-                </p>
-                <p>
-                  <span className="font-semibold text-slate-700">Mobile:</span>{' '}
-                  <span className="font-mono text-slate-800">
-                    {student.mobile || student.parentPhone || 'N/A'}
-                  </span>
-                </p>
-                <p>
-                  <span className="font-semibold text-slate-700">Session:</span>{' '}
-                  <span className="text-slate-800 font-medium">
-                    {student.academicSession || settings.currentAcademicSession || '2026-2027'}
-                  </span>
-                </p>
-                <p>
-                  <span className="font-semibold text-slate-700">Enrollment Date:</span>{' '}
-                  <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    {formatDateDisplay(student.enrollmentDate || student.admissionDate)}
-                  </span>
-                </p>
-                <p>
-                  <span className="font-semibold text-slate-700">Fee Start Date:</span>{' '}
-                  <span className="font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                    {formatDateDisplay(student.feeStartDate || student.enrollmentDate || student.admissionDate)}
-                  </span>
-                </p>
-              </div>
-
-              {/* Transport & Hostel Facility Badges */}
-              <div className="pt-2 flex flex-wrap items-center gap-2">
-                {student.transportRequired ? (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
-                    <Bus className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                    <span>
-                      Transport: <strong>{student.transportStopName || 'Active Route'}</strong>
-                      {student.transportDistanceKm ? ` (${student.transportDistanceKm} km)` : ''} •{' '}
-                      ₹{studentTransportFee.toLocaleString('en-IN')}/mo
-                    </span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs">
-                    <Bus className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Transport: Day Scholar (No Bus)</span>
-                  </div>
-                )}
-
-                {student.hostelRequired ? (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs font-medium">
-                    <Home className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                    <span>
-                      Hostel: <strong>{student.hostelName || 'Campus Boarding'}</strong>
-                      {student.hostelRoomId ? ` • Rm ${student.hostelRoomId}` : ''}
-                      {student.hostelBedNumber ? ` (Bed ${student.hostelBedNumber})` : ''} • ₹
-                      {studentHostelFee.toLocaleString('en-IN')}
-                      /mo
-                    </span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs">
-                    <Home className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Hostel: Day Scholar</span>
-                  </div>
                 )}
               </div>
+              <p className="text-sm text-slate-600">
+                {classLabel(student.className, student.section)} · Adm. no. {student.admissionNumber}
+              </p>
+              <dl className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 text-sm">
+                <div className="flex gap-2">
+                  <dt className="text-slate-500">Parent</dt>
+                  <dd className="text-slate-900">{student.fatherName || student.parentName || student.guardianName || 'Not recorded'}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-slate-500">Mobile</dt>
+                  <dd className="text-slate-900 tabular-nums">{student.fatherMobile || student.parentPhone || student.mobile || 'Not recorded'}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-slate-500">Session</dt>
+                  <dd className="text-slate-900">{student.academicSession || settings.currentAcademicSession}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-slate-500">Fees from</dt>
+                  <dd className="text-slate-900">{formatDateDisplay(student.feeStartDate || student.enrollmentDate || student.admissionDate)}</dd>
+                </div>
+                <div className="flex gap-2 sm:col-span-2">
+                  <dt className="text-slate-500">Facilities</dt>
+                  <dd className="text-slate-900">
+                    {[
+                      student.transportRequired &&
+                        `Bus${student.transportStopName ? ` (${student.transportStopName})` : ''} · ${inr(studentTransportFee)}/month`,
+                      student.hostelRequired &&
+                        `Hostel${student.hostelName ? ` (${student.hostelName})` : ''} · ${inr(studentHostelFee)}/month`,
+                    ]
+                      .filter(Boolean)
+                      .join('; ') || 'Day scholar'}
+                  </dd>
+                </div>
+              </dl>
             </div>
           </div>
 
-          {/* Action Toolbar */}
-          <div className="flex flex-wrap sm:flex-nowrap lg:flex-col gap-2 shrink-0">
+          <div className="flex flex-wrap lg:flex-col gap-2 shrink-0 lg:w-44">
             <button
               id="btn-profile-collect-payment"
+              type="button"
               onClick={() => {
                 setSelectedLedgerForPayment(null);
                 setIsCollectModalOpen(true);
               }}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              className="h-10 flex-1 lg:flex-none inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold"
             >
-              <CreditCard className="w-4 h-4" />
-              <span>Collect Fee</span>
+              <CreditCard className="w-4 h-4" aria-hidden />
+              Collect fee
             </button>
-
             <button
               id="btn-profile-add-bill"
+              type="button"
               onClick={() => setIsAddBillModalOpen(true)}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              className="h-10 flex-1 lg:flex-none inline-flex items-center justify-center gap-2 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium"
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>Add New Bill</span>
+              <PlusCircle className="w-4 h-4" aria-hidden />
+              Add bill
             </button>
-
             <button
               id="btn-profile-generate-invoice"
+              type="button"
               onClick={() => setIsGenerateInvoiceModalOpen(true)}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              className="h-10 flex-1 lg:flex-none inline-flex items-center justify-center gap-2 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium"
             >
-              <FileText className="w-4 h-4" />
-              <span>Generate Invoice</span>
+              <FileText className="w-4 h-4" aria-hidden />
+              Monthly invoice
             </button>
           </div>
         </div>
       </div>
 
-      {/* Financial Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* Total Fee */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Total Billed
-          </span>
-          <p className="text-lg sm:text-xl font-black text-slate-900 mt-1 font-mono">
-            ₹{financialSummary.totalFee.toLocaleString('en-IN')}
-          </p>
-          <span className="text-[10px] text-slate-500 mt-1 block">
-            {allLedgers.length} bill{allLedgers.length === 1 ? '' : 's'} issued
-          </span>
-        </div>
-
-        {/* Total Paid */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Total Paid
-          </span>
-          <p className="text-lg sm:text-xl font-black text-emerald-700 mt-1 font-mono">
-            ₹{financialSummary.totalPaid.toLocaleString('en-IN')}
-          </p>
-          <span className="text-[10px] text-emerald-600 mt-1 block">
-            {allPayments.length} receipt{allPayments.length === 1 ? '' : 's'} logged
-          </span>
-        </div>
-
-        {/* Total Pending */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Total Pending
-          </span>
-          <p
-            className={`text-lg sm:text-xl font-black mt-1 font-mono ${
-              financialSummary.totalPending > 0 ? 'text-rose-700' : 'text-emerald-700'
-            }`}
-          >
-            ₹{financialSummary.totalPending.toLocaleString('en-IN')}
-          </p>
-          <span className="text-[10px] text-slate-500 mt-1 block">
-            {financialSummary.totalPending > 0 ? 'Net balance due' : 'Fully Cleared'}
-          </span>
-        </div>
-
-        {/* Overdue */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Overdue
-          </span>
-          <p
-            className={`text-lg sm:text-xl font-black mt-1 font-mono ${
-              financialSummary.overdue > 0 ? 'text-rose-700' : 'text-slate-800'
-            }`}
-          >
-            ₹{financialSummary.overdue.toLocaleString('en-IN')}
-          </p>
-          <span className="text-[10px] text-rose-600 mt-1 block">
-            {financialSummary.overdue > 0 ? 'Past due date' : 'No overdue bills'}
-          </span>
-        </div>
-
-        {/* Current Month Due */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs col-span-2 sm:col-span-1">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-            Current Month Due
-          </span>
-          <p className="text-lg sm:text-xl font-black text-amber-700 mt-1 font-mono">
-            ₹{financialSummary.currentMonthDue.toLocaleString('en-IN')}
-          </p>
-          <span className="text-[10px] text-slate-500 mt-1 block">
-            {new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-          </span>
-        </div>
+      {/* Balance summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: 'Billed', value: financialSummary.totalFee, note: `${allLedgers.length} bill${allLedgers.length === 1 ? '' : 's'}` },
+          { label: 'Paid', value: financialSummary.totalPaid, note: `${allPayments.length} receipt${allPayments.length === 1 ? '' : 's'}` },
+          { label: 'Due', value: financialSummary.totalPending, danger: financialSummary.totalPending > 0 },
+          { label: 'Overdue', value: financialSummary.overdue, danger: financialSummary.overdue > 0, note: financialSummary.overdue > 0 ? 'Past the due date' : undefined },
+        ].map((c) => (
+          <div key={c.label} className="bg-white rounded-xl border border-slate-200 px-4 py-3">
+            <p className="text-sm text-slate-600">{c.label}</p>
+            <p className={`text-xl font-semibold tabular-nums ${c.danger ? 'text-rose-700' : 'text-slate-900'}`}>{inr(c.value)}</p>
+            {c.note && <p className="text-xs text-slate-500">{c.note}</p>}
+          </div>
+        ))}
       </div>
-
-      {/* Quick Settlement / Due Action Banner (Outstanding Balance) */}
-      {financialSummary.totalPending > 0 && (
-        <div className="bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 p-4 sm:p-5 rounded-2xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-rose-100 text-rose-700 rounded-xl shrink-0">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Outstanding Balance: ₹{financialSummary.totalPending.toLocaleString('en-IN')}
-              </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
-                {financialSummary.overdue > 0
-                  ? `Includes ₹${financialSummary.overdue.toLocaleString(
-                      'en-IN'
-                    )} in overdue charges. Default ₹50 late fee applies if past due date.`
-                  : 'Student has outstanding invoices pending settlement.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePayFullDue}
-              disabled={isLoadingSummary}
-              className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:bg-rose-400 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Pay Full Due (₹{financialSummary.totalPending.toLocaleString('en-IN')})</span>
-            </button>
-            <button
-              onClick={() => {
-                setSelectedLedgerForPayment(null);
-                setIsCollectModalOpen(true);
-              }}
-              className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Collect Partial
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 3. Under Outstanding Balance: Two Independent Pages/Tabs */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -740,7 +581,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
               }`}
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              <span>Student Fee Ledger & Invoices</span>
+              <span>Bills</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   activeTab === 'LEDGER' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
@@ -760,7 +601,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
               }`}
             >
               <Receipt className="w-4 h-4 text-blue-600" />
-              <span>Payment & Receipt History</span>
+              <span>Payments</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   activeTab === 'PAYMENTS' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
@@ -771,11 +612,6 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
             </button>
           </div>
 
-          <div className="pb-2 text-right hidden sm:block">
-            <span className="text-[11px] text-slate-400">
-              {activeTab === 'LEDGER' ? 'Month-wise ledger records' : 'Verified payment receipts'}
-            </span>
-          </div>
         </div>
 
         {/* TAB 1 CONTENT: Student Fee Ledger & Invoices */}
@@ -831,7 +667,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
               )}
 
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium text-xs">
                   <tr>
                     <th className="p-3.5">Billing Period</th>
                     <th className="p-3.5">Invoice No</th>
@@ -850,9 +686,8 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                     <tr>
                       <td colSpan={10} className="p-10 text-center text-slate-400">
                         <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                        <p className="text-sm font-semibold text-slate-600">No invoice records found</p>
-                        <p className="text-xs text-slate-400 mt-0.5">
-                          {ledgerSearch ? 'Try clearing your search query' : 'No fee bills match the selected status filter'}
+                        <p className="text-sm text-slate-600">
+                          {ledgerSearch ? 'No bill matches this search.' : 'No bills with this status.'}
                         </p>
                       </td>
                     </tr>
@@ -913,19 +748,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                             </span>
                           </td>
                           <td className="p-3.5 text-center">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                balance <= 0
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : isPastDue
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : paid > 0
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {balance <= 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING'}
-                            </span>
+                            <StatusPill {...ledgerStatus(ledger)} />
                           </td>
                           <td className="p-3.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
@@ -937,7 +760,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                                   }}
                                   className="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] shadow-2xs transition-colors cursor-pointer"
                                 >
-                                  Collect / Pay
+                                  Collect
                                 </button>
                               )}
                               <button
@@ -947,42 +770,25 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
-                              {paid > 0 && ledger.receiptNumber && (
-                                <button
-                                  onClick={() => {
-                                    const matchingPayment = allPayments.find(
-                                      (p) => p.receiptNumber === ledger.receiptNumber || p.ledgerId === ledger.id
-                                    ) || {
-                                      id: `fp-${Date.now()}`,
-                                      receiptNumber: ledger.receiptNumber!,
-                                      studentId: student.id,
-                                      studentName: student.name,
-                                      admissionNumber: student.admissionNumber,
-                                      className: student.className,
-                                      section: student.section,
-                                      amount: paid,
-                                      feeType: ledger.feeType,
-                                      academicSession: student.academicSession || '2026-2027',
-                                      paymentMethod: (ledger.paymentMethod as any) || 'CASH',
-                                      transactionReference: ledger.transactionReference || 'TXN-COUNTER',
-                                      feeMonth: ledger.feeMonth || ledger.monthYear,
-                                      billingPeriod: ledger.billingPeriod || ledger.feeMonth,
-                                      paymentDate: ledger.paymentDate || '2026-10-01',
-                                      collectedBy: ledger.collectedBy || 'Accounts Officer',
-                                      discount: ledger.discount || 0,
-                                      fine: ledger.fine || 0,
-                                      balanceDue: balance,
-                                      totalBill: total,
-                                      invoiceNumber: ledger.invoiceNumber || ledger.id,
-                                    };
-                                    setReceiptToPrint(matchingPayment);
-                                  }}
-                                  className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
-                                  title="Print Receipt"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              {(() => {
+                                const saved = allPayments.find(
+                                  (p) =>
+                                    (p as any).ledgerId === ledger.id ||
+                                    (ledger.receiptNumber && p.receiptNumber === ledger.receiptNumber) ||
+                                    String((p as any).invoiceNumber || '').split(', ').includes(String(ledger.invoiceNumber))
+                                );
+                                return paid > 0 && saved ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReceiptToPrint(saved)}
+                                    className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
+                                    title="Print receipt"
+                                    aria-label="Print receipt"
+                                  >
+                                    <Printer className="w-4 h-4" aria-hidden />
+                                  </button>
+                                ) : null;
+                              })()}
                             </div>
                           </td>
                         </tr>
@@ -1083,7 +889,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
               )}
 
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium text-xs">
                   <tr>
                     <th className="p-3.5">Receipt No</th>
                     <th className="p-3.5">Payment Date</th>
@@ -1135,7 +941,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                               <span className="text-emerald-700 text-[11px]">₹0 (Cleared)</span>
                             )}
                           </td>
-                          <td className="p-3.5 text-slate-600">{p.collectedBy || 'Accounts Officer'}</td>
+                          <td className="p-3.5 text-slate-600">{p.collectedBy || ''}</td>
                           <td className="p-3.5 text-center">
                             <div className="inline-flex items-center gap-1.5">
                               <button
