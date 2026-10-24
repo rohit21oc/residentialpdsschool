@@ -22996,11 +22996,50 @@ async function startServer() {
     res.json(filtered);
   });
 
+  // Public result search: only what a visitor needs to pick an exam and class (published exams only).
+  const publicResultHits = new Map<string, { count: number; start: number }>();
+  const publicResultLimited = (req: Request): boolean => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const now = Date.now();
+    const windowMs = 10 * 60 * 1000;
+    const rec = publicResultHits.get(ip);
+    if (!rec || now - rec.start > windowMs) {
+      publicResultHits.set(ip, { count: 1, start: now });
+      if (publicResultHits.size > 5000) {
+        for (const [k, v] of publicResultHits) if (now - v.start > windowMs) publicResultHits.delete(k);
+      }
+      return false;
+    }
+    rec.count += 1;
+    return rec.count > 40;
+  };
+
+  app.get('/api/public/results/options', (_req: Request, res: Response) => {
+    const publishedExams = exams
+      .filter((e) => (e as any).status !== 'DRAFT' && (e as any).resultsStatus === 'PUBLISHED')
+      .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')))
+      .map((e) => ({
+        id: e.id,
+        name: (e as any).name || e.title,
+        examType: (e as any).examType || (e as any).type || '',
+        academicSession: e.academicSession || '',
+        classIds: Array.isArray(e.classIds) ? e.classIds : [],
+      }));
+    const classList = classes
+      .filter((c) => (c.status || 'ACTIVE') === 'ACTIVE')
+      .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0))
+      .map((c) => ({ id: c.id, name: c.name }));
+    res.json({ success: true, exams: publishedExams, classes: classList });
+  });
+
   // 1.1 Dedicated Public Notices Endpoint (No auth required)
   // Public result verification for one student and one published exam.
   // Replaces downloading every student and every mark into the visitor's browser.
   // Parent names and date of birth are returned only when the caller supplies the matching DOB.
   app.get('/api/public/results/lookup', (req: Request, res: Response) => {
+    if (publicResultLimited(req)) {
+      return res.status(429).json({ success: false, error: 'Too many searches. Please wait a few minutes and try again.' });
+    }
     const examId = String(req.query.examId || '').trim();
     const classId = String(req.query.classId || '').trim();
     const query = String(req.query.query || '').trim().toLowerCase();
@@ -23025,11 +23064,16 @@ async function startServer() {
       return res.status(404).json({ success: false, error: 'No student record matched.' });
     }
 
+    // A child's marks are shown only with the registered date of birth, so a number alone cannot be guessed.
+    // Same reply as "not found" on a mismatch, so a visitor cannot tell which admission numbers exist.
     let dobVerified = false;
     if (dobInput) {
       const parsed = parseAndValidateDob(dobInput);
       const want = parsed.valid ? parsed.isoDate : dobInput;
       dobVerified = !!match.dob && normalizeDobToIso(match.dob) === normalizeDobToIso(want);
+    }
+    if (match.dob && !dobVerified) {
+      return res.status(404).json({ success: false, error: 'No student record matched.' });
     }
 
     const student: any = {
@@ -23054,6 +23098,8 @@ async function startServer() {
         id: m.id,
         examId: m.examId,
         subjectId: m.subjectId,
+        subjectName: (subjects.find((x) => x.id === m.subjectId) as any)?.name || m.subjectName,
+        subjectCode: (subjects.find((x) => x.id === m.subjectId) as any)?.code,
         maxMarks: m.maxMarks,
         passMarks: m.passMarks,
         marksObtained: m.marksObtained,

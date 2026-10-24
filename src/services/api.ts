@@ -2944,6 +2944,21 @@ class SchoolApiService {
    * Public result verification: one student, one published exam. Returns only what the
    * public page shows; parent names and DOB come back only when the supplied DOB matches.
    */
+  async getPublicResultOptions(): Promise<{
+    ok: boolean;
+    exams: Array<{ id: string; name: string; examType: string; academicSession: string; classIds: string[] }>;
+    classes: Array<{ id: string; name: string }>;
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/public/results/options'));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) return { ok: false, exams: [], classes: [] };
+      return { ok: true, exams: Array.isArray(json.exams) ? json.exams : [], classes: Array.isArray(json.classes) ? json.classes : [] };
+    } catch {
+      return { ok: false, exams: [], classes: [] };
+    }
+  }
+
   async lookupPublicResult(params: { examId: string; classId?: string; query: string; dob?: string }): Promise<{
     ok: boolean;
     status: number;

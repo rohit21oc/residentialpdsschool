@@ -7843,16 +7843,12 @@
     "id": "fl-1791197644309-2tzgs8",
     "academicSession": "2026-2027",
     "admissionNumber": "64010005",
-    "amount": 4600,
+    "amount": 3800,
     "annualCharges": 0,
     "billingPeriod": "September 2026",
     "breakdown": [
       {
         "head": "Transport Fee",
-        "amount": 800
-      },
-      {
-        "head": "Transport Fee (KANUANI)",
         "amount": 800
       },
       {
@@ -7882,16 +7878,16 @@
     "otherFee": 0,
     "paidAmount": 0,
     "paymentIds": [],
-    "pendingAmount": 4650,
+    "pendingAmount": 3850,
     "section": "A",
     "status": "OVERDUE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "total": 4650,
-    "totalAmount": 4650,
+    "total": 3850,
+    "totalAmount": 3850,
     "transportFee": 0,
     "tuitionFee": 0,
-    "updatedAt": "2026-10-19T08:28:35.135Z"
+    "updatedAt": "2026-10-24T05:10:09.971Z"
   },
   {
     "id": "fl-1791197644309-g2ma1x",
@@ -7951,16 +7947,12 @@
     "id": "fl-1791197644309-yk0qsc",
     "academicSession": "2026-2027",
     "admissionNumber": "64010005",
-    "amount": 4600,
+    "amount": 3800,
     "annualCharges": 0,
     "billingPeriod": "August 2026",
     "breakdown": [
       {
         "head": "Transport Fee",
-        "amount": 800
-      },
-      {
-        "head": "Transport Fee (KANUANI)",
         "amount": 800
       },
       {
@@ -7990,31 +7982,27 @@
     "otherFee": 0,
     "paidAmount": 0,
     "paymentIds": [],
-    "pendingAmount": 4650,
+    "pendingAmount": 3850,
     "section": "A",
     "status": "OVERDUE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "total": 4650,
-    "totalAmount": 4650,
+    "total": 3850,
+    "totalAmount": 3850,
     "transportFee": 0,
     "tuitionFee": 0,
-    "updatedAt": "2026-10-19T08:28:35.135Z"
+    "updatedAt": "2026-10-24T05:10:09.971Z"
   },
   {
     "id": "fl-1791197644309-305tek",
     "academicSession": "2026-2027",
     "admissionNumber": "64010005",
-    "amount": 4600,
+    "amount": 3800,
     "annualCharges": 0,
     "billingPeriod": "July 2026",
     "breakdown": [
       {
         "head": "Transport Fee",
-        "amount": 800
-      },
-      {
-        "head": "Transport Fee (KANUANI)",
         "amount": 800
       },
       {
@@ -8044,31 +8032,27 @@
     "otherFee": 0,
     "paidAmount": 0,
     "paymentIds": [],
-    "pendingAmount": 4650,
+    "pendingAmount": 3850,
     "section": "A",
     "status": "OVERDUE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "total": 4650,
-    "totalAmount": 4650,
+    "total": 3850,
+    "totalAmount": 3850,
     "transportFee": 0,
     "tuitionFee": 0,
-    "updatedAt": "2026-10-19T08:28:35.135Z"
+    "updatedAt": "2026-10-24T05:10:09.971Z"
   },
   {
     "id": "fl-1791197644309-jw7iqg",
     "academicSession": "2026-2027",
     "admissionNumber": "64010005",
-    "amount": 4600,
+    "amount": 3800,
     "annualCharges": 0,
     "billingPeriod": "May 2026",
     "breakdown": [
       {
         "head": "Transport Fee",
-        "amount": 800
-      },
-      {
-        "head": "Transport Fee (KANUANI)",
         "amount": 800
       },
       {
@@ -8098,31 +8082,27 @@
     "otherFee": 0,
     "paidAmount": 0,
     "paymentIds": [],
-    "pendingAmount": 4650,
+    "pendingAmount": 3850,
     "section": "A",
     "status": "OVERDUE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "total": 4650,
-    "totalAmount": 4650,
+    "total": 3850,
+    "totalAmount": 3850,
     "transportFee": 0,
     "tuitionFee": 0,
-    "updatedAt": "2026-10-19T08:28:35.135Z"
+    "updatedAt": "2026-10-24T05:10:09.971Z"
   },
   {
     "id": "fl-1791197644309-55tg6g",
     "academicSession": "2026-2027",
     "admissionNumber": "64010005",
-    "amount": 4600,
+    "amount": 3800,
     "annualCharges": 0,
     "billingPeriod": "June 2026",
     "breakdown": [
       {
         "head": "Transport Fee",
-        "amount": 800
-      },
-      {
-        "head": "Transport Fee (KANUANI)",
         "amount": 800
       },
       {
@@ -8152,31 +8132,27 @@
     "otherFee": 0,
     "paidAmount": 0,
     "paymentIds": [],
-    "pendingAmount": 4650,
+    "pendingAmount": 3850,
     "section": "A",
     "status": "OVERDUE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "total": 4650,
-    "totalAmount": 4650,
+    "total": 3850,
+    "totalAmount": 3850,
     "transportFee": 0,
     "tuitionFee": 0,
-    "updatedAt": "2026-10-19T08:28:35.135Z"
+    "updatedAt": "2026-10-24T05:10:09.971Z"
   },
   {
     "id": "fl-1791197644309-fs72yt",
     "academicSession": "2026-2027",
     "admissionNumber": "64010005",
-    "amount": 4600,
+    "amount": 3800,
     "annualCharges": 0,
     "billingPeriod": "April 2026",
     "breakdown": [
       {
         "head": "Transport Fee",
-        "amount": 800
-      },
-      {
-        "head": "Transport Fee (KANUANI)",
         "amount": 800
       },
       {
@@ -8206,16 +8182,16 @@
     "otherFee": 0,
     "paidAmount": 0,
     "paymentIds": [],
-    "pendingAmount": 4650,
+    "pendingAmount": 3850,
     "section": "A",
     "status": "OVERDUE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "total": 4650,
-    "totalAmount": 4650,
+    "total": 3850,
+    "totalAmount": 3850,
     "transportFee": 0,
     "tuitionFee": 0,
-    "updatedAt": "2026-10-19T08:28:35.135Z"
+    "updatedAt": "2026-10-24T05:10:09.971Z"
   },
   {
     "id": "fl-1791197644309-wcjy1j",
@@ -9946,7 +9922,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-1791197705068",
     "studentName": "Aditya Roy",
     "total": 11950,
@@ -10664,7 +10640,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-enroll-test-1791198993618",
     "studentName": "Aarav Kumar (Enrollment Test)",
     "total": 11950,
@@ -10814,7 +10790,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-enroll-test-1791199008290",
     "studentName": "Aarav Kumar (Enrollment Test)",
     "total": 11950,
@@ -11126,7 +11102,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-enroll-test-1791199022431",
     "studentName": "Aarav Kumar (Enrollment Test)",
     "total": 11950,
@@ -11439,7 +11415,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-sync-1791205483227",
     "studentName": "Rohan Sharma",
     "total": 11950,
@@ -11805,7 +11781,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-sync-1791205503669",
     "studentName": "Rohan Sharma",
     "total": 11950,
@@ -12171,7 +12147,7 @@
     "paidAmount": 0,
     "pendingAmount": 11950,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-sync-1791205649712",
     "studentName": "Rohan Sharma",
     "total": 11950,
@@ -12537,7 +12513,7 @@
     "paidAmount": 0,
     "pendingAmount": 13550,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-test-payfull-1791287052395",
     "studentName": "Aarav Test Sharma",
     "total": 13550,
@@ -12927,7 +12903,7 @@
     "paidAmount": 0,
     "pendingAmount": 13550,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-test-payfull-1791287083867",
     "studentName": "Aarav Test Sharma",
     "total": 13550,
@@ -13399,7 +13375,7 @@
     "paidAmount": 0,
     "pendingAmount": 13550,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "total": 13550,
@@ -14480,7 +14456,7 @@
     "paidAmount": 0,
     "pendingAmount": 13550,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-test-payfull-1791287356718",
     "studentName": "Aarav Test Sharma",
     "total": 13550,
@@ -15566,7 +15542,7 @@
     "paidAmount": 0,
     "pendingAmount": 6850,
     "section": "A",
-    "status": "PENDING",
+    "status": "OVERDUE",
     "studentId": "st-1791357396953",
     "studentName": "UDAY KUMAR",
     "total": 6850,
