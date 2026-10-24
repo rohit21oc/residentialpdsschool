@@ -91,7 +91,7 @@ export const FeeCategoryGeneralTab: React.FC<FeeCategoryGeneralTabProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Admission Fee</h5>
+              <h5 className="font-bold text-slate-900 text-xs">Admission Fee</h5>
             </div>
             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800">
               Mandatory • One Time
@@ -146,7 +146,7 @@ export const FeeCategoryGeneralTab: React.FC<FeeCategoryGeneralTabProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-              <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Uniform / Dress Kit Fee</h5>
+              <h5 className="font-bold text-slate-900 text-xs">Uniform / Dress Kit Fee</h5>
             </div>
             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 text-blue-800">
               One Time
@@ -201,7 +201,7 @@ export const FeeCategoryGeneralTab: React.FC<FeeCategoryGeneralTabProps> = ({
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+            <h5 className="font-bold text-slate-900 text-xs">
               Additional One-Time Fee Heads ({customItems.length})
             </h5>
             <p className="text-[11px] text-slate-500">

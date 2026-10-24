@@ -220,7 +220,7 @@ export const TransportSlabsManager: React.FC<TransportSlabsManagerProps> = ({
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div className="flex items-center gap-2">
               <Plus className="w-4 h-4 text-blue-600" />
-              <h5 className="font-bold text-xs text-slate-900 uppercase tracking-wider">
+              <h5 className="font-bold text-xs text-slate-900">
                 Create New Distance / Route Slab
               </h5>
             </div>
@@ -332,7 +332,7 @@ export const TransportSlabsManager: React.FC<TransportSlabsManagerProps> = ({
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-[10px]">
               <tr>
                 <th className="p-3.5">Distance / Route Slab</th>
                 <th className="p-3.5">Distance Range</th>

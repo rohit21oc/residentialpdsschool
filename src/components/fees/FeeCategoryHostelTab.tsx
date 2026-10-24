@@ -79,7 +79,7 @@ export const FeeCategoryHostelTab: React.FC<FeeCategoryHostelTabProps> = ({
                 <Building className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Hostel Room Rent</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Hostel Room Rent</h5>
                 <span className="text-[10px] text-slate-400">Airy ventilated room, bed, wardrobe</span>
               </div>
             </div>
@@ -118,7 +118,7 @@ export const FeeCategoryHostelTab: React.FC<FeeCategoryHostelTabProps> = ({
                 <Utensils className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Mess & Dining</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Mess & Dining</h5>
                 <span className="text-[10px] text-slate-400">Breakfast, lunch, snacks & dinner</span>
               </div>
             </div>
@@ -157,7 +157,7 @@ export const FeeCategoryHostelTab: React.FC<FeeCategoryHostelTabProps> = ({
                 <Zap className="w-4 h-4" />
               </div>
               <div>
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">Other Hostel Amenities</h5>
+                <h5 className="font-bold text-slate-900 text-xs">Other Hostel Amenities</h5>
                 <span className="text-[10px] text-slate-400">Laundry, generator & water heater</span>
               </div>
             </div>
@@ -191,7 +191,7 @@ export const FeeCategoryHostelTab: React.FC<FeeCategoryHostelTabProps> = ({
 
       {/* Hostel Policy & Remarks Card */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs">
-        <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+        <h5 className="font-bold text-slate-900 text-xs">
           Boarding Regulations & Operational Remarks
         </h5>
         <div>

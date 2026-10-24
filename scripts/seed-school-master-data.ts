@@ -1,5 +1,5 @@
 /**
- * Puts the school master data (settings, classes, subjects, class fee configurations) into MongoDB.
+ * Puts the school master data (settings, classes, subjects) into MongoDB.
  *
  *   npx tsx scripts/seed-school-master-data.ts            # dry run: only shows what would change
  *   npx tsx scripts/seed-school-master-data.ts --apply    # writes the changes
@@ -19,7 +19,7 @@ import { MongoClient } from 'mongodb';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = path.resolve(here, '..', 'data', 'seed', 'school-master-data.json');
-const LIST_COLLECTIONS = ['classes', 'subjects', 'fee_configurations'] as const;
+const LIST_COLLECTIONS = ['classes', 'subjects'] as const;
 const IGNORED_FIELDS = new Set(['_id', '__v', 'createdAt', 'updatedAt']);
 
 const args = new Set(process.argv.slice(2));
@@ -56,13 +56,10 @@ function loadData() {
   }
   if (!raw.school_settings || typeof raw.school_settings !== 'object') throw new Error('"school_settings" is missing');
 
-  // References must point at classes in the file, so the ERP never shows a subject/fee for a missing class.
+  // References must point at classes in the file, so the ERP never shows a subject for a missing class.
   const classIds = new Set(raw.classes.map((c: Doc) => c.id));
   for (const s of raw.subjects) {
     for (const id of s.classIds || []) if (!classIds.has(id)) throw new Error(`subject ${s.id}: unknown class "${id}"`);
-  }
-  for (const f of raw.fee_configurations) {
-    if (!classIds.has(f.classId)) throw new Error(`fee configuration ${f.id}: unknown class "${f.classId}"`);
   }
   return raw;
 }

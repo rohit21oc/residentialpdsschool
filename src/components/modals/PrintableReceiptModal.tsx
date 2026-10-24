@@ -38,8 +38,10 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
 }) => {
   const isSchoolCopy = copyType === 'SCHOOL COPY';
   const paidAmount = Number(payment.amount) || 0;
-  const discountAmount = Number(payment.discount || ledger?.discount || 0);
-  const fineAmount = Number(payment.fine || ledger?.fine || 0);
+  // Only what was added or taken off at this payment. A late fee the bill already carries is one of its heads
+  // below, so falling back to ledger.fine here printed it twice.
+  const discountAmount = Number(payment.discount || 0);
+  const fineAmount = Number(payment.fine || 0);
 
   // Dynamic breakdown items from payment or ledger if available, else standard payment item
   const rawBreakdownItems =
@@ -67,6 +69,8 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
               .reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
           },
         ];
+
+  const itemsTotal = rawBreakdownItems.reduce((sum: number, item: any) => sum + (Number(item.amount) || 0), 0);
 
   // Outstanding dues calculation
   const totalBillAmount = ledger ? Number(ledger.total ?? ledger.amount ?? 0) : paidAmount;
@@ -248,8 +252,8 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           </div>
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Payment Status</span>
-            <strong className="text-emerald-700 font-bold block truncate">
-              PAID / CLEARED
+            <strong className={`font-bold block truncate ${balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+              {balanceDue > 0 ? 'PART PAID' : 'PAID / CLEARED'}
             </strong>
           </div>
         </div>
@@ -305,6 +309,18 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
                   </td>
                   <td className="p-1 text-right font-bold font-mono">
                     +₹{fineAmount.toLocaleString('en-IN')}
+                  </td>
+                </tr>
+              )}
+
+              {/* Bill total, when this payment covers only part of the heads above */}
+              {Math.abs(itemsTotal - discountAmount + fineAmount - paidAmount) > 0.5 && (
+                <tr className="border-b border-slate-200">
+                  <td colSpan={3} className="p-1 border-r border-slate-300 text-right text-[9px] text-slate-600">
+                    Bill total:
+                  </td>
+                  <td className="p-1 text-right font-mono text-[9px] text-slate-700">
+                    ₹{(itemsTotal - discountAmount + fineAmount).toLocaleString('en-IN')}
                   </td>
                 </tr>
               )}

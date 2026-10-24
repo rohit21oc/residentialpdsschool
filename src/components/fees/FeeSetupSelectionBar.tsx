@@ -69,7 +69,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Academic Session */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+          <label className="block text-[11px] font-bold text-slate-600 mb-1.5 flex items-center gap-1.5">
             <Calendar className="w-3.5 h-3.5 text-blue-600" />
             <span>Academic Session</span>
           </label>
@@ -89,7 +89,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
 
         {/* Class Selection */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+          <label className="block text-[11px] font-bold text-slate-600 mb-1.5 flex items-center gap-1.5">
             <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
             <span>Class</span>
           </label>
@@ -109,7 +109,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
 
         {/* Section Selection */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+          <label className="block text-[11px] font-bold text-slate-600 mb-1.5 flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-blue-600" />
             <span>Section</span>
           </label>
@@ -119,7 +119,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
             onChange={(e) => onSectionChange(e.target.value)}
             className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
           >
-            <option value="ALL">All Sections (Class Default)</option>
+            <option value="ALL">All sections</option>
             {availableSections.map((sec) => (
               <option key={sec} value={sec}>
                 Section {sec}
@@ -130,7 +130,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
 
         {/* Student Category / Type */}
         <div>
-          <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+          <label className="block text-[11px] font-bold text-slate-600 mb-1.5 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
             <span>Student Category</span>
           </label>
@@ -140,7 +140,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
             onChange={(e) => onCategoryChange(e.target.value)}
             className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
           >
-            <option value="ALL">All Categories (Standard Rate)</option>
+            <option value="ALL">All students</option>
             <option value="GENERAL">General Category</option>
             <option value="RTE">RTE / Concessional Ward</option>
             <option value="STAFF_CHILD">Staff Child Concession</option>
@@ -153,10 +153,10 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
       <div className="pt-3 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Left: Scope & Hierarchy Indicator */}
         <div className="flex items-center flex-wrap gap-2 text-xs">
-          <span className="font-bold text-slate-700">Active Scope:</span>
+          <span className="font-medium text-slate-700">Editing:</span>
           <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-slate-100 text-slate-800 border border-slate-200">
             {currentClass?.name || 'Class'}
-            {selectedSection === 'ALL' ? ' • All Sections (Class Default)' : ` • Section ${selectedSection}`}
+            {selectedSection === 'ALL' ? ' • All sections' : ` • Section ${selectedSection}`}
           </span>
 
           {selectedSection !== 'ALL' && isSectionOverride && (
@@ -169,7 +169,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
           {selectedSection !== 'ALL' && !isSectionOverride && hasInheritedFromClass && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">
               <Info className="w-3 h-3 text-blue-600" />
-              <span>Inherited from Class Default (Section Fee → Class Fee)</span>
+              <span>Using the class fee (no separate fee for this section)</span>
             </span>
           )}
 
@@ -195,7 +195,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
               title="Remove section override and inherit class-level default again"
             >
               <Trash2 className="w-3 h-3" />
-              <span>Revert to Class Default</span>
+              <span>Use class fee</span>
             </button>
           )}
         </div>
@@ -211,7 +211,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
             title="Duplicate fee configuration to another Class or Section"
           >
             <Copy className="w-3.5 h-3.5 text-slate-500" />
-            <span>Copy / Duplicate</span>
+            <span>Copy to…</span>
           </button>
 
           {/* Reset Changes Button */}
@@ -240,7 +240,7 @@ export const FeeSetupSelectionBar: React.FC<FeeSetupSelectionBarProps> = ({
             }`}
           >
             <Save className={`w-3.5 h-3.5 ${isSaving ? 'animate-spin' : ''}`} />
-            <span>{isSaving ? 'Saving to Database...' : isDirty ? 'Save Changes' : 'Saved (Up-to-Date)'}</span>
+            <span>{isSaving ? 'Saving…' : isDirty ? 'Save changes' : 'Saved'}</span>
           </button>
         </div>
       </div>

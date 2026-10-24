@@ -65,10 +65,10 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
   return (
     <div className="space-y-6">
       {/* Overview Banner */}
-      <div className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-xl p-5 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-slate-900 rounded-xl p-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/30 text-blue-300 border border-blue-400/30 uppercase tracking-wider">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/30 text-blue-300 border border-blue-400/30">
               {section === 'ALL' ? 'Class-Wide Default Fee Matrix' : `Section ${section} Specific Override`}
             </span>
             <span className="text-xs text-slate-300">Session {config.academicSession || '2026-2027'}</span>
@@ -100,7 +100,7 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-blue-600" />
-              <h5 className="font-bold text-xs uppercase tracking-wide text-slate-900">One-Time Fees</h5>
+              <h5 className="font-bold text-xs text-slate-900">One-Time Fees</h5>
             </div>
             <span className="font-extrabold text-xs text-blue-700">₹{totalOneTime.toLocaleString('en-IN')}</span>
           </div>
@@ -132,7 +132,7 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-emerald-600" />
-              <h5 className="font-bold text-xs uppercase tracking-wide text-slate-900">Monthly Routine Fees</h5>
+              <h5 className="font-bold text-xs text-slate-900">Monthly Routine Fees</h5>
             </div>
             <span className="font-extrabold text-xs text-emerald-700">₹{totalMonthly.toLocaleString('en-IN')}/mo</span>
           </div>
@@ -178,7 +178,7 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-purple-600" />
-              <h5 className="font-bold text-xs uppercase tracking-wide text-slate-900">Yearly & Exams</h5>
+              <h5 className="font-bold text-xs text-slate-900">Yearly & Exams</h5>
             </div>
             <span className="font-extrabold text-xs text-purple-700">
               ₹{(totalYearly + totalExams).toLocaleString('en-IN')}
@@ -214,7 +214,7 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Transport Slabs Box */}
         <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-xs uppercase tracking-wide">
+          <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
             <Bus className="w-4 h-4 text-amber-600" />
             <span>Transport Fee Note (Distance Slabs)</span>
           </div>
@@ -237,7 +237,7 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
 
         {/* Hostel Box */}
         <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-xs uppercase tracking-wide">
+          <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
             <Building className="w-4 h-4 text-purple-600" />
             <span>Hostel & Mess Note (Residential Boarders Only)</span>
           </div>
@@ -257,13 +257,13 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
 
       {/* Projected Annual Estimate Table */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs">
-        <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wide flex items-center gap-1.5">
+        <h5 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
           <CreditCard className="w-4 h-4 text-blue-600" />
           <span>Full Academic Year Financial Projection (Day Scholar Basis)</span>
         </h5>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="p-3.5 rounded-lg bg-blue-50/70 border border-blue-200 space-y-1">
-            <span className="text-[11px] font-semibold text-blue-800 uppercase tracking-wider block">
+            <span className="text-[11px] font-semibold text-blue-800 block">
               New Admission Candidate (1st Year)
             </span>
             <div className="text-2xl font-black text-blue-950">
@@ -275,7 +275,7 @@ export const FeeSetupSummaryTab: React.FC<FeeSetupSummaryTabProps> = ({
           </div>
 
           <div className="p-3.5 rounded-lg bg-emerald-50/70 border border-emerald-200 space-y-1">
-            <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
+            <span className="text-[11px] font-semibold text-emerald-800 block">
               Continuing Student (Subsequent Years)
             </span>
             <div className="text-2xl font-black text-emerald-950">

@@ -381,7 +381,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
           }`}
         >
           <Layers className="w-3.5 h-3.5" />
-          <span>Monthly Fees</span>
+          <span>Monthly</span>
           <span className={`px-1.5 py-0.2 rounded text-[10px] ${
             activeTab === 'MONTHLY' ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-700'
           }`}>
@@ -399,7 +399,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
           }`}
         >
           <Sparkles className="w-3.5 h-3.5" />
-          <span>One-Time Admission Fees</span>
+          <span>Admission (one-time)</span>
         </button>
 
         <button
@@ -412,7 +412,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
           }`}
         >
           <Calendar className="w-3.5 h-3.5" />
-          <span>Yearly & Periodic</span>
+          <span>Yearly</span>
         </button>
 
         <button
@@ -425,7 +425,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
           }`}
         >
           <FileText className="w-3.5 h-3.5" />
-          <span>Examination Fees</span>
+          <span>Exams</span>
           <span className={`px-1.5 py-0.2 rounded text-[10px] ${
             activeTab === 'EXAM' ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-700'
           }`}>
@@ -469,7 +469,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
           }`}
         >
           <FileCheck className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Fee Setup Summary</span>
+          <span>Summary</span>
         </button>
       </div>
 
@@ -565,7 +565,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{isSaving ? 'Saving...' : 'Save Configuration'}</span>
+              <span>{isSaving ? 'Saving…' : 'Save changes'}</span>
             </button>
           </div>
         </div>

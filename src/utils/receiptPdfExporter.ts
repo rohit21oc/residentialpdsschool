@@ -113,8 +113,8 @@ function drawReceiptSlip(
   const { payment, student, ledger, settings } = params;
   const isSchoolCopy = copyTitle === 'SCHOOL COPY';
   const paidAmount = Number(payment.amount) || 0;
-  const discountAmount = Number(payment.discount || ledger?.discount || 0);
-  const fineAmount = Number(payment.fine || ledger?.fine || 0);
+  const discountAmount = Number(payment.discount || 0); // only what changed at this payment; the bill's own late fee is one of its heads
+  const fineAmount = Number(payment.fine || 0);
 
   const rawBreakdownItems =
     (payment as any)?.breakdown && (payment as any).breakdown.length > 0
@@ -411,8 +411,9 @@ function drawReceiptSlip(
   doc.text('Payment Status', col5X, r2LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.setTextColor(22, 101, 52); // emerald-800
-  doc.text('PAID / CLEARED', col5X, r2ValueY);
+  if (balanceDue > 0) doc.setTextColor(180, 83, 9); // amber-700
+  else doc.setTextColor(22, 101, 52); // emerald-800
+  doc.text(balanceDue > 0 ? 'PART PAID' : 'PAID / CLEARED', col5X, r2ValueY);
 
   // 7. Fee Particulars Table using autoTable
   const tableStartY = metaY + metaHeight + 2;
