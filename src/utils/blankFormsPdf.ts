@@ -14,8 +14,8 @@ type RGB = [number, number, number];
 const NAVY: RGB = [11, 31, 75];
 const GOLD: RGB = [176, 133, 36];
 const INK: RGB = [15, 23, 42];
-const GREY: RGB = [100, 116, 139];
-const LINE: RGB = [148, 163, 184];
+const GREY: RGB = [51, 65, 85]; // darker than before so labels print clearly
+const LINE: RGB = [100, 116, 139];
 const SOFT: RGB = [241, 245, 249];
 
 const PAGE_W = 210;
@@ -112,8 +112,8 @@ class Painter {
     d.setFont('helvetica', 'bold');
     d.setFontSize(15);
     d.text((s.schoolName || 'School').toUpperCase(), cx, y + 6, { align: 'center', maxWidth: maxW });
-    d.setFont('helvetica', 'normal');
-    d.setFontSize(7.8);
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(8.4);
     this.color(GREY, 'text');
     const lh = letterheadLines(s);
     d.text(lh.affiliation, cx, y + 10.4, { align: 'center', maxWidth: maxW });
@@ -138,8 +138,8 @@ class Painter {
     y += 9.5;
 
     // Form no / date line
-    d.setFont('helvetica', 'normal');
-    d.setFontSize(8);
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(9);
     this.color(INK, 'text');
     d.text('Form No.', MX, y + 3);
     this.color(LINE, 'draw');
@@ -148,7 +148,7 @@ class Painter {
     d.text('Date', PAGE_W - MX - 52, y + 3);
     d.line(PAGE_W - MX - 44, y + 3.4, PAGE_W - MX, y + 3.4);
     this.color(GREY, 'text');
-    d.setFontSize(7);
+    d.setFontSize(7.8);
     d.text('Use BLOCK LETTERS with a black / blue pen.   * = required', PAGE_W / 2, y + 3, { align: 'center' });
     this.y = y + 6.5;
   }
@@ -160,7 +160,7 @@ class Painter {
     // Slim running head on continuation pages
     this.color(GREY, 'text');
     this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(8);
+    this.doc.setFontSize(9);
     this.doc.text(`${this.meta.settings.schoolName || ''} - ${this.title}`, MX, this.y);
     this.color(LINE, 'draw');
     this.doc.setLineWidth(0.3);
@@ -179,7 +179,7 @@ class Painter {
     d.rect(MX, this.y, 2, 6, 'F');
     this.color(NAVY, 'text');
     d.setFont('helvetica', 'bold');
-    d.setFontSize(8.8);
+    d.setFontSize(9.6);
     d.text(title.toUpperCase(), MX + 4.5, this.y + 4.2);
     this.y += 7.5;
   }
@@ -209,16 +209,21 @@ class Painter {
     this.color(LINE, 'draw');
     d.setLineWidth(0.25);
     d.rect(x, y, w, h);
-    this.color(GREY, 'text');
-    d.setFont('helvetica', 'normal');
-    d.setFontSize(6.6);
-    d.text(c.label, x + 1.2, y + 2.7, { maxWidth: w - 2 });
+    this.color(INK, 'text');
+    d.setFont('helvetica', 'bold');
+    let ls = 7.6;
+    d.setFontSize(ls);
+    while (d.getTextWidth(c.label) > w - 2.4 && ls > 5.8) {
+      ls -= 0.2;
+      d.setFontSize(ls);
+    }
+    d.text(c.label, x + 1.2, y + 3, { maxWidth: w - 2 });
 
     const kind = c.kind || 'text';
     if (kind === 'text') {
       if (c.hint) {
-        this.color([203, 213, 225], 'text');
-        d.setFontSize(7.5);
+        this.color([148, 163, 184], 'text');
+        d.setFontSize(8.2);
         d.text(c.hint, x + 1.5, y + h - 2);
       }
       return;
@@ -243,14 +248,14 @@ class Painter {
         for (let i = 0; i < g; i++) {
           this.color(LINE, 'draw');
           d.rect(bx, by, bw, bh);
-          this.color([203, 213, 225], 'text');
-          d.setFontSize(5.6);
+          this.color([148, 163, 184], 'text');
+          d.setFontSize(6);
           d.text(hints[k++], bx + bw / 2, by + bh / 2 + 0.9, { align: 'center' });
           bx += bw;
         }
         if (gi < 2) {
           this.color(GREY, 'text');
-          d.setFontSize(8);
+          d.setFontSize(9);
           d.text('/', bx + 1.2, by + bh - 1);
           bx += 2.4;
         }
@@ -259,13 +264,14 @@ class Painter {
     }
     // choices: tick squares followed by option text
     const opts = c.options || [];
-    let size = 7.6;
+    let size = 8.4;
     const need = (sz: number) => {
       d.setFontSize(sz);
       return opts.reduce((a, o) => a + 3 + 1.4 + d.getTextWidth(o) + 3.2, 0);
     };
     while (need(size) > w - 2 && size > 5.8) size -= 0.3;
     d.setFontSize(size);
+    d.setFont('helvetica', 'bold');
     this.color(INK, 'text');
     let ox = x + 1.5;
     const oy = y + h - 2.1;
@@ -289,8 +295,8 @@ class Painter {
     d.setLineWidth(0.3);
     d.rect(x, this.y, w, h);
     this.color(GREY, 'text');
-    d.setFont('helvetica', 'normal');
-    d.setFontSize(6.6);
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(7.4);
     const lines = d.splitTextToSize(label, w - 6) as string[];
     const ty = this.y + h / 2 - (lines.length * 3) / 2 + 2;
     d.text(lines, x + w / 2, ty, { align: 'center' });
@@ -309,7 +315,7 @@ class Painter {
     d.rect(MX, this.y, W, 5.6, 'FD');
     this.color(INK, 'text');
     d.setFont('helvetica', 'bold');
-    d.setFontSize(7.4);
+    d.setFontSize(8.2);
     d.text('#', MX + cols.num / 2, this.y + 3.9, { align: 'center' });
     d.text('Document', MX + cols.num + 2, this.y + 3.9);
     d.text('Enclosed', MX + cols.num + cols.doc + cols.a / 2, this.y + 3.9, { align: 'center' });
@@ -323,8 +329,13 @@ class Painter {
       d.line(MX + cols.num + cols.doc, this.y, MX + cols.num + cols.doc, this.y + rowH);
       d.line(MX + cols.num + cols.doc + cols.a, this.y, MX + cols.num + cols.doc + cols.a, this.y + rowH);
       this.color(INK, 'text');
-      d.setFont('helvetica', 'normal');
-      d.setFontSize(7.8);
+      d.setFont('helvetica', 'bold');
+      let ts = 8.6;
+      d.setFontSize(ts);
+      while (d.getTextWidth(t) > cols.doc - 4 && ts > 6.4) {
+        ts -= 0.2;
+        d.setFontSize(ts);
+      }
       d.text(String(i + 1), MX + cols.num / 2, this.y + 4.2, { align: 'center' });
       d.text(t, MX + cols.num + 2, this.y + 4.2, { maxWidth: cols.doc - 4 });
       this.color(INK, 'draw');
@@ -336,9 +347,9 @@ class Painter {
     });
   }
 
-  paragraph(text: string, size = 7.8) {
+  paragraph(text: string, size = 8.8) {
     const d = this.doc;
-    d.setFont('helvetica', 'normal');
+    d.setFont('helvetica', 'bold');
     d.setFontSize(size);
     this.color(INK, 'text');
     const lines = d.splitTextToSize(text, W - 2) as string[];
@@ -360,8 +371,8 @@ class Painter {
       d.setLineWidth(0.3);
       d.line(x, this.y + h - 5, x + w, this.y + h - 5);
       this.color(GREY, 'text');
-      d.setFont('helvetica', 'normal');
-      d.setFontSize(7.2);
+      d.setFont('helvetica', 'bold');
+      d.setFontSize(8.2);
       d.text(l, x + w / 2, this.y + h - 1.6, { align: 'center', maxWidth: w });
     });
     this.y += h;
@@ -378,7 +389,7 @@ class Painter {
     d.setLineDashPattern([], 0);
     this.color(GREY, 'text');
     d.setFont('helvetica', 'bold');
-    d.setFontSize(8);
+    d.setFontSize(9);
     d.text('FOR OFFICE USE ONLY', MX + 2, this.y + 3.6);
     this.y += 6;
     draw();
@@ -394,8 +405,8 @@ class Painter {
       d.setLineWidth(0.25);
       d.line(MX, FOOTER_Y - 2.5, PAGE_W - MX, FOOTER_Y - 2.5);
       this.color(GREY, 'text');
-      d.setFont('helvetica', 'normal');
-      d.setFontSize(6.8);
+      d.setFont('helvetica', 'bold');
+      d.setFontSize(7.6);
       d.text(`${this.meta.settings.schoolName || ''}  |  ${this.code}`, MX, FOOTER_Y);
       d.text(`Page ${p} of ${total}`, PAGE_W - MX, FOOTER_Y, { align: 'right' });
     }
@@ -428,7 +439,7 @@ export function createStudentAdmissionFormPdf(meta: BlankFormMeta): jsPDF {
   p.gap();
 
   p.section('B. Parent / guardian details', 52);
-  p.paragraph('Give at least one of father / mother / guardian name and one 10-digit mobile number. Father\'s occupation is required.', 7);
+  p.paragraph('Give at least one of father / mother / guardian name and one 10-digit mobile number. Father\'s occupation is required.', 8);
   p.row([{ label: "Father's full name", w: 1.55 }, { label: "Father's occupation *", w: 0.95 }, { label: 'Mobile number *', w: 1.3, kind: 'digits', n: 10 }]);
   p.row([{ label: "Mother's full name", w: 1.55 }, { label: "Mother's occupation", w: 0.95 }, { label: 'Mobile number', w: 1.3, kind: 'digits', n: 10 }]);
   p.row([{ label: 'Local guardian name (if applicable)', w: 1.55 }, { label: 'Relationship', w: 0.95 }, { label: 'Mobile number', w: 1.3, kind: 'digits', n: 10 }]);

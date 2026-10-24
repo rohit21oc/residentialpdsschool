@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../types';
 import { buildMarksheet } from './marksheetModel';
+import { schoolIdentity } from './schoolIdentity';
 import { fitPhotoToFrame, makeMarksheetQr } from './marksheetExtras';
 import { printPdfBlob } from './attendanceRegisterPdf';
 import {
@@ -259,7 +260,8 @@ async function buildSingleReportCardPage(
 
   // Bottom block (result strip + signatures/QR) has a fixed height; the table gets the rest, evenly.
   const QR_SIZE = 30;
-  const sigY = pageHeight - margin - 14;
+  // The public copy carries a verification note under the QR, so its bottom block sits a little higher.
+  const sigY = pageHeight - margin - (isPublic ? 21 : 14);
   const bottomBlockTop = sigY - QR_SIZE - 3;
   const resultStripH = 11;
   const tableBottomLimit = bottomBlockTop - resultStripH - 9;
@@ -402,6 +404,29 @@ async function buildSingleReportCardPage(
     doc.setFontSize(7);
     doc.setTextColor(100, 116, 139);
     doc.text('Principal / Head of School', prinCx, sigY + 8.5, { align: 'center' });
+  }
+
+  if (isPublic) {
+    // Verification note at the foot of the page.
+    const phone = schoolIdentity(settings).phones[0];
+    const note = `Computer-generated marksheet issued by ${settings.schoolName}.${phone ? ` For verification, contact the school office at ${phone}.` : ''}`;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    const lines = doc.splitTextToSize(note, innerW - 6) as string[];
+    doc.text(lines, pageWidth / 2, sigY + 14.5, { align: 'center' });
+
+    // Faint diagonal "Copy Marksheet" watermark so a printout of the public copy is not mistaken for the signed original.
+    const GState = (doc as any).GState;
+    if (GState) doc.setGState(new GState({ opacity: 0.08 }));
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(68);
+    doc.setTextColor(15, 23, 42);
+    const wmText = 'Copy Marksheet';
+    const wmW = doc.getTextWidth(wmText);
+    const c45 = Math.SQRT1_2;
+    doc.text(wmText, pageWidth / 2 - (wmW / 2) * c45, pageHeight / 2 + (wmW / 2) * c45, { angle: 45 });
+    if (GState) doc.setGState(new GState({ opacity: 1 }));
   }
 }
 
