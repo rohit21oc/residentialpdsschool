@@ -1088,7 +1088,7 @@ export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
  * 2. NEVER returns the backend API URL (residentialpdsschool.onrender.com).
  * 3. NEVER returns development URLs (e.g. .run.app) or old Render domains.
  * 4. Generates the email link dynamically from the production frontend URL:
- *    https://residentialpdspublicschool.onrender.com
+ *    https://residentialpdsschool.in
  */
 export function resolveProductionFrontendUrl(req?: Request): string {
   // Only a known site origin is accepted, so a reset link can never be pointed at another website.
@@ -2143,7 +2143,7 @@ async function startServer() {
   // ==========================================
   app.get('/api/realtime/events', (req: Request, res: Response) => {
     const origin = req.headers.origin;
-    const matchedOrigin = origin || 'https://residentialpdspublicschool.onrender.com';
+    const matchedOrigin = origin || 'https://residentialpdsschool.in';
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',

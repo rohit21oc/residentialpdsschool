@@ -1312,13 +1312,13 @@ The Communication Center provides institutional circular management, audience ta
 
 ### Session Record: CORS Preflight & Timetable Bulk Persistence Resolution
 
-* **Objective:** Fix the CORS preflight failure blocking timetable saving (`POST https://residentialpdsschool.onrender.com/api/timetables/bulk`) from the production frontend origin (`https://residentialpdspublicschool.onrender.com`).
+* **Objective:** Fix the CORS preflight failure blocking timetable saving (`POST https://residentialpdsschool.onrender.com/api/timetables/bulk`) from the production frontend origin (`https://residentialpdsschool.in`).
 * **Root Cause Identified:**
   - The backend CORS middleware in `server.ts` configured `Access-Control-Allow-Headers` with a rigid static list (`Authorization, Content-Type, Accept, Origin, x-file-name, x-client-session, x-requested-with, Range`) that omitted legitimate client authentication and RBAC context headers (`x-auth-employee-id`, `x-auth-user-id`, `x-auth-user-role`, `x-auth-token`).
   - When frontend's `saveClassTimetableAsync` dispatched `POST /api/timetables/bulk` with `getAuthHeaders()` (which includes `x-auth-employee-id` for faculty/admin RBAC tracking), the browser's preflight `OPTIONS` request was rejected with `Request header field x-auth-employee-id is not allowed by Access-Control-Allow-Headers in preflight response`.
 * **Fixes Implemented:**
   1. **Comprehensive CORS Configuration (`server.ts`):**
-     - Updated `matchedOrigin` resolution to return the requesting `origin` (including `https://residentialpdspublicschool.onrender.com`, `https://residentialpdsschool.onrender.com`, `*.run.app` for AI Studio preview, and localhost) or default to `https://residentialpdspublicschool.onrender.com` when no origin is provided, strictly preventing wildcard `*` with credentials enabled.
+     - Updated `matchedOrigin` resolution to return the requesting `origin` (including `https://residentialpdsschool.in`, `https://residentialpdsschool.onrender.com`, `*.run.app` for AI Studio preview, and localhost) or default to `https://residentialpdsschool.in` when no origin is provided, strictly preventing wildcard `*` with credentials enabled.
      - Explicitly allowed `x-auth-employee-id`, `x-auth-user-id`, `x-auth-user-role`, `x-auth-token`, and standard case variants in `Access-Control-Allow-Headers`.
      - Dynamically appended incoming `Access-Control-Request-Headers` to the allowed headers set during preflight checks.
      - Preserved `OPTIONS` short-circuiting with HTTP 204 No Content before body parsing and route handling.

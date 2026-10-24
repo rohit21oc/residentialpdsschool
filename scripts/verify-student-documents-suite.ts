@@ -18,7 +18,7 @@ const realSchoolSettings: SchoolSettings = {
   principalSignature: 'signatures/principal.png',
   contactNumber: '+91 9507595491',
   email: 'residentialpdspublicschool@gmail.com',
-  website: 'https://residentialpdspublicschool.onrender.com',
+  website: 'https://residentialpdsschool.in',
   registrationNumber: 'PDS-REG-2026',
   currentAcademicSession: '2026-2027',
   workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],

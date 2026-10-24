@@ -3,7 +3,7 @@
  * Extra origins can be added with CORS_ORIGINS (comma separated) or FRONTEND_URL / APP_URL.
  */
 export const BASE_ALLOWED_ORIGINS = [
-  'https://residentialpdspublicschool.onrender.com',
+  'https://residentialpdsschool.in',
   'https://residentialpdsschool.onrender.com',
   'https://residentialpdssheohar.edu.in',
   'https://www.residentialpdssheohar.edu.in',
@@ -38,5 +38,5 @@ export function resetLinkBase(clientOrigin: unknown, env: { FRONTEND_URL?: strin
   }
   const envFrontend = env.FRONTEND_URL || env.APP_URL;
   if (envFrontend && envFrontend.startsWith('http') && !envFrontend.includes('residentialpdsschool.onrender.com')) return clean(envFrontend);
-  return 'https://residentialpdspublicschool.onrender.com';
+  return 'https://residentialpdsschool.in';
 }

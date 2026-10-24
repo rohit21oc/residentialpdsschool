@@ -1,7 +1,7 @@
 import assert from 'assert';
 
 const BASE_URL = 'http://127.0.0.1:3000';
-const PROD_FRONTEND_ORIGIN = 'https://residentialpdspublicschool.onrender.com';
+const PROD_FRONTEND_ORIGIN = 'https://residentialpdsschool.in';
 const AI_STUDIO_DEV_ORIGIN = 'https://ais-dev-ajiw6cywequ5jq45d3ssxu-783761109390.asia-southeast1.run.app';
 
 async function main() {

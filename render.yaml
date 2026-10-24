@@ -2,7 +2,7 @@ services:
   # ---------------------------------------------------------------------------
   # Frontend React SPA Deployment on Render (Static Site)
   # Fixes Render 404 "Not Found" on browser refresh (F5), direct entry, and bookmarks
-  # Service name matching live domain: https://residentialpdspublicschool.onrender.com
+  # Service name matching live domain: https://residentialpdsschool.in
   # ---------------------------------------------------------------------------
   - type: web
     name: residentialpdspublicschool

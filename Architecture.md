@@ -14,7 +14,7 @@ The application is structured as a full-stack, decoupled-capable, single-school 
 * **Object Storage:** Cloudflare R2 (S3-compatible API) for persistent binary media, student photographs, faculty documents, and public website assets.
 * **Email Subsystem:** Brevo Transactional Email API (REST v3: `https://api.brevo.com/v3/smtp/email`) for secure password resets, student admission confirmations, staff account credentials, and administrative password updates.
 * **Production Deployment:** Hosted on Render with separate optimized services:
-  - Frontend SPA: Static Web Service (`https://residentialpdspublicschool.onrender.com`) with `/* -> /index.html` rewrite rules.
+  - Frontend SPA: Static Web Service (`https://residentialpdsschool.in`) with `/* -> /index.html` rewrite rules.
   - Backend API: Node.js Web Service (`https://residentialpdsschool.onrender.com`) running bundled `dist/server.cjs`.
 
 ```
@@ -482,7 +482,7 @@ Defined in `/.env.example` and configured in production:
 | `SMS_PROVIDER` | Backend | Active SMS provider gateway (`fast2sms` or `mock`) | Backend Config |
 | `FAST2SMS_API_KEY` | Backend | Fast2SMS / Gateway API Key | Backend Secret |
 | `SMS_SENDER_ID` | Backend | DLT registered sender ID (default `PDSSHR`) | Backend Config |
-| `FRONTEND_URL` | Backend | Canonical frontend URL (`https://residentialpdspublicschool.onrender.com`)| Backend Config |
+| `FRONTEND_URL` | Backend | Canonical frontend URL (`https://residentialpdsschool.in`)| Backend Config |
 | `APP_URL` | Backend | General application domain reference | Backend Config |
 | `VITE_API_URL` | Frontend | Remote backend API URL for static frontend builds | Public Config |
 | `GEMINI_API_KEY` | Backend | Server-side Gemini AI key (reserved for server capabilities) | Backend Secret |
@@ -495,7 +495,7 @@ The production environment on Render is configured via `/render.yaml`:
 
 #### 9.1 Frontend Service (Static Site)
 * **Service Name:** `residentialpdspublicschool`
-* **Live Domain:** `https://residentialpdspublicschool.onrender.com`
+* **Live Domain:** `https://residentialpdsschool.in`
 * **Type:** Static Site (`runtime: static`)
 * **Build Command:** `npm run build`
 * **Publish Directory:** `./dist`

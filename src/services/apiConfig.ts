@@ -77,7 +77,7 @@ export function getApiBaseUrl(): string {
   }
 
   // 2. Production Render Deployment Mapping:
-  // Frontend: https://residentialpdspublicschool.onrender.com
+  // Frontend: https://residentialpdsschool.in
   // Backend API: https://residentialpdsschool.onrender.com
   if (hostname.includes('residentialpdspublicschool.onrender.com') || hostname === 'residentialpdspublicschool.onrender.com') {
     return 'https://residentialpdsschool.onrender.com';
