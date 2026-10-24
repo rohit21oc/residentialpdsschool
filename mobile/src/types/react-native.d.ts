@@ -322,6 +322,7 @@ declare module 'react-native' {
     ease: (t: number) => number;
   };
 
+  export function useWindowDimensions(): { width: number; height: number; scale: number; fontScale: number };
   export const Dimensions: {
     get(dim: 'window' | 'screen'): { width: number; height: number; scale: number; fontScale: number };
   };

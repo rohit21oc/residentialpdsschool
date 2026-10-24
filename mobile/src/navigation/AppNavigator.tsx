@@ -33,6 +33,7 @@ import type { StudentRoute } from '../student/routes';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
+import { ExamScheduleScreen } from '../screens/ExamScheduleScreen';
 import { resolveBackAction, nextHistory, stepBack } from '../utils/backNavigation';
 import { SystemBars } from '../components/SystemBars';
 import { ScreenTransition } from '../components/ui/ScreenTransition';
@@ -446,6 +447,16 @@ export const AppNavigator: React.FC = () => {
           />
         );
 
+      case 'exam-schedule':
+        return (
+          <ExamScheduleScreen
+            user={authUser}
+            onBack={goBack}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => openScreen('profile')}
+          />
+        );
+
       case 'communication':
         // Staff get the full Notices & SMS screen; students and parents keep their notice list.
         if (authUser.role !== 'STUDENT' && authUser.role !== 'PARENT') {
@@ -460,7 +471,7 @@ export const AppNavigator: React.FC = () => {
           );
         }
       // falls through
-      case 'exam-schedule': {
+      {
         const mod = MOBILE_MODULES.find((m) => m.id === currentScreenId) || {
           id: currentScreenId,
           title: currentScreenId,

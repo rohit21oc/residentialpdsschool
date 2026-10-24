@@ -1412,6 +1412,8 @@ export interface AuditLog {
   entityId: string;
   ipAddress: string;
   details: string;
+  /** category, severity, actor id and redacted before/after values for sensitive changes */
+  metadata?: Record<string, any>;
 }
 
 export type StorageFolder =

@@ -15,6 +15,7 @@ import { ParentAttendanceScreen } from './screens/ParentAttendanceScreen';
 import { ParentFeesScreen } from './screens/ParentFeesScreen';
 import { ParentResultsScreen } from './screens/ParentResultsScreen';
 import { ParentTimetableScreen } from './screens/ParentTimetableScreen';
+import { ParentExamScheduleScreen } from './screens/ParentExamScheduleScreen';
 import { ParentHomeworkScreen } from './screens/ParentHomeworkScreen';
 import { ParentNoticesScreen } from './screens/ParentNoticesScreen';
 import { ParentDocumentsScreen } from './screens/ParentDocumentsScreen';
@@ -137,6 +138,8 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
         return <ParentChildrenScreen onBack={back} />;
       case 'timetable':
         return <ParentTimetableScreen onBack={back} onOpenChildren={openChildren} session={schoolSession} />;
+      case 'exams':
+        return <ParentExamScheduleScreen onBack={back} onOpenChildren={openChildren} session={schoolSession} />;
       case 'homework':
         return <ParentHomeworkScreen onBack={back} onOpenChildren={openChildren} />;
       case 'notices':

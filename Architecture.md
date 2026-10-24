@@ -718,3 +718,29 @@ The production environment on Render is configured via `/render.yaml`:
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
+
+---
+
+## 13. Login Rate Limiting, Audit Trail Policy & Exam Schedule (mobile)
+
+### 13.1 Login rate limiting (`server/services/loginThrottle.ts`)
+One endpoint serves the website and the mobile app: `POST /api/auth/login`. A middleware (`createLoginGuard`) runs before any password check.
+* Only **failed** sign-ins (HTTP 400/401/403/404 with an identifier) count; a correct sign-in clears that account's counter. 503 (database offline) and 429 are never counted, so legitimate users and a whole school behind one Wi-Fi are not locked out.
+* Limits (15-minute window): 5 failures per account+network → 1 min cooldown; 20 failures on one account from any network → 5 min; 30 failures from one network → 5 min; 120 requests/min from one network → 30 s. Cooldowns double on every repeat (caps 15 / 30 min).
+* Response: `429` with `Retry-After`, `{ code: 'LOGIN_RATE_LIMITED', retryAfterSeconds, error: "...Please wait N seconds..." }`; the mobile app already shows `error` text.
+* Network address = last `X-Forwarded-For` hop (the nearest proxy), so extra spoofed hops are ignored. State is in memory (resets on restart; with several server instances each keeps its own counters).
+* The older `forgot-password`, `change-password` and `reset-password` limiters (`AttemptLimiter`) are unchanged.
+
+### 13.2 Audit trail policy (`server/services/auditPolicy.ts`, `logAudit` / `audit(req, …)` in `server.ts`)
+* **Not recorded:** routine activity — `USER_LOGIN`, `USER_LOGOUT`, `SWITCH_CHILD`, `REPORT_VIEWED`, scan-based attendance, own-profile edits, draft marks saves, bootstrap events. Repeated `LOGIN_FAILED` / `LOGIN_BLOCKED` / `PASSWORD_CHANGE_FAILED` collapse to one entry per person per 10 minutes.
+* **Recorded (with actor = the signed-in user from the session, IP, timestamp, entity, entityId):** all deletions; fee structure/configuration create/update/delete; fee collection, refund, waiver, invoice edit and bill creation; exam create/update/delete, status/admit-card/results publishing, results approval; marks submitted or corrected; plus existing student/staff/user/settings/hostel/transport actions. Hard-coded actor names were replaced by the real session user.
+* `metadata` on every entry: `category` (`DATA_DELETION`, `FINANCE`, `EXAM`, `ACADEMIC`, `SECURITY`, `ADMINISTRATION`), `severity` (`critical` for deletion/finance/exam), `actorId`, and where relevant `before`, `after`, `changes { field: { from, to } }`. Exam snapshots hold name, type, dates, status and the timetable (subject, date, time, room).
+* **Secrets:** keys that look like password/token/secret/hash/otp/api key are replaced by `[redacted]` before storing and again when reading; `password=…` pairs in free text are masked.
+* `POST /api/audit-logs` (browser-reported) is kept for compatibility but uses the session identity, is stored with `metadata.source = 'client'`, and is ignored (`202`) when routine or when the server already logged the same record within 2 minutes.
+* **Read access:** `GET /api/audit-logs` needs `audit_logs.view` (Super Admin, School Admin, Principal); students/parents/teachers/accountants get 403. Entries are append-only; existing history is not deleted.
+
+### 13.3 Mobile exam schedule
+* Pure model `mobile/src/utils/examScheduleModel.ts` (class/section papers, drafts hidden, duplicates collapsed, type & month filters, day grouping, duration, today/upcoming/completed).
+* One shared view `components/exam/ExamScheduleBody.tsx` (summary card, filter chips, papers grouped by date, detail sheet, loading skeleton / empty / error with retry; wraps on narrow phones).
+* Staff & teachers: `screens/ExamScheduleScreen.tsx` (class + section picker; teachers see only their classes). Parents: `parent/screens/ParentExamScheduleScreen.tsx` (route `exams`, from Home "View all" and More). Students: the same screen via the menu and the Home "Next Exam" card. All use `GET /api/exams`; the server already hides drafts from students/parents.
+* Parent login no longer shows "Forgot password?" (mobile only); staff keeps it, the website is unchanged.

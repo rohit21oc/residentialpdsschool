@@ -56,6 +56,7 @@ export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
             onPress={() => onNavigate('children')}
           />
           <InfoRow icon="calendar" title="Timetable" subtitle="Weekly class periods" onPress={() => onNavigate('timetable')} />
+          <InfoRow icon="graduation-cap" title="Exam Schedule" subtitle="Dates, timings and venues" onPress={() => onNavigate('exams')} />
           <InfoRow icon="book-open" title="Homework" subtitle="Tasks and due dates" onPress={() => onNavigate('homework')} />
           <InfoRow icon="file-text" title="Report Card & Documents" subtitle="Results and student ID card" onPress={() => onNavigate('documents')} />
         </Card>

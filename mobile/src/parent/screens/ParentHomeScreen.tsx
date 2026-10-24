@@ -202,7 +202,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
 
       {/* Upcoming exams */}
       <View style={styles.section}>
-        <SectionHeading title="Upcoming exams" />
+        <SectionHeading title="Upcoming exams" action="View all" onActionPress={() => onNavigate('exams')} />
         <Card>
           {exams.state === 'loading' && !exams.data ? (
             <Skeleton height={48} />
@@ -217,6 +217,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
                 icon="graduation-cap"
                 title={e.name || e.title || 'Examination'}
                 subtitle={[formatDisplayDate(e.startDate), e.endDate && e.endDate !== e.startDate ? formatDisplayDate(e.endDate) : ''].filter(Boolean).join(' – ')}
+                onPress={() => onNavigate('exams')}
               />
             ))
           )}

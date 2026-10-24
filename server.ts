@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
@@ -83,6 +83,8 @@ import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
+import { LoginThrottle, createLoginGuard } from './server/services/loginThrottle.ts';
+import { shouldRecord, buildMetadata, redact, RecentEntry, AuditExtra } from './server/services/auditPolicy.ts';
 import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
 import * as filePolicy from './server/services/filePolicy';
 import { isSafePublicUrl, IMAGE_TYPES } from './server/services/urlSafety';
@@ -318,34 +320,8 @@ const INITIAL_ADMIN_PHONE = (process.env.INITIAL_ADMIN_PHONE || '').trim();
 const INITIAL_ADMIN_PASSWORD_HASH = INITIAL_ADMIN_PASSWORD ? bcrypt.hashSync(INITIAL_ADMIN_PASSWORD, 10) : unusablePasswordHash();
 const DEFAULT_STAFF_PASSWORD_HASH = DEFAULT_USER_PASSWORD ? bcrypt.hashSync(DEFAULT_USER_PASSWORD, 10) : unusablePasswordHash();
 
-// In-Memory Rate Limiting for Authentication Endpoints
-interface RateLimitRecord {
-  count: number;
-  firstAttemptTime: number;
-  blockedUntil?: number;
-}
-const loginRateLimitByIp = new Map<string, RateLimitRecord>();
-const loginRateLimitByIdentifier = new Map<string, RateLimitRecord>();
-
-const LOGIN_RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1-minute sliding window
-const LOGIN_RATE_LIMIT_MAX_PER_IP = 20; // Max 20 attempts per minute per IP
-const LOGIN_RATE_LIMIT_MAX_PER_IDENTIFIER = 8; // Max 8 attempts per minute per login identifier
-const LOGIN_RATE_LIMIT_BLOCK_DURATION_MS = 5 * 60 * 1000; // 5-minute cooldown when limit exceeded
-
-// Periodic cleanup of expired rate limit buckets every 5 minutes
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, record] of loginRateLimitByIp.entries()) {
-    if (now - record.firstAttemptTime > LOGIN_RATE_LIMIT_WINDOW_MS && (!record.blockedUntil || now > record.blockedUntil)) {
-      loginRateLimitByIp.delete(key);
-    }
-  }
-  for (const [key, record] of loginRateLimitByIdentifier.entries()) {
-    if (now - record.firstAttemptTime > LOGIN_RATE_LIMIT_WINDOW_MS && (!record.blockedUntil || now > record.blockedUntil)) {
-      loginRateLimitByIdentifier.delete(key);
-    }
-  }
-}, 5 * 60 * 1000);
+// Login brute-force protection lives in server/services/loginThrottle.ts (failed attempts only, escalating cooldowns).
+const loginThrottleGuard = createLoginGuard(new LoginThrottle());
 
 export function normalizePhone(p?: string): string {
   if (!p) return '';
@@ -1335,22 +1311,70 @@ function allocateReceiptNumber(): string {
   return candidate;
 }
 
-function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string, ipAddress?: string) {
+/** Who is acting on this request, taken from the signed-in session (never from the request body). */
+function auditActor(req: Request): { name: string; role: string; id?: string } {
+  const who: any = (req as any).currentUser || {};
+  return { name: who.name || who.id || 'Unknown', role: String(who.role || 'UNKNOWN'), id: who.id };
+}
+
+const recentAudit: RecentEntry[] = [];
+
+function requestIp(req: Request): string {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const raw = xff.length ? xff[xff.length - 1] : req.socket.remoteAddress || '127.0.0.1';
+  return raw === '::1' || raw === '::ffff:127.0.0.1' ? '127.0.0.1' : raw;
+}
+
+/** The exam fields worth comparing in the trail (dates, timetable, status), without notice text or other bulk. */
+function examSnapshot(e: any) {
+  return {
+    name: e.name || e.title,
+    type: e.type || e.examType,
+    startDate: e.startDate,
+    endDate: e.endDate,
+    classIds: e.classIds,
+    status: e.status,
+    admitCardStatus: e.admitCardStatus,
+    resultsStatus: e.resultsStatus,
+    schedule: Array.isArray(e.schedule) ? e.schedule.map((r: any) => ({ subject: r.subjectName || r.subject || r.subjectId, date: r.date, startTime: r.startTime, endTime: r.endTime, room: r.room || r.venue })) : e.schedule,
+  };
+}
+
+/** What leaves the server: older entries may carry fields written before redaction existed, so redact again. */
+function publicAuditLog(l: any) {
+  if (!l || !l.metadata) return l;
+  return { ...l, metadata: redact(l.metadata) };
+}
+
+/** Record a sensitive action for the signed-in person making this request. */
+function audit(req: Request, action: string, entity: string, entityId: string, details: string, extra?: AuditExtra) {
+  const actor = auditActor(req);
+  return logAudit(actor.name, actor.role, action, entity, entityId, details, requestIp(req), { actorId: actor.id, ...extra });
+}
+
+function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string, ipAddress?: string, extra?: AuditExtra, fromClient = false): AuditLog | null {
+  const now = Date.now();
+  if (!shouldRecord({ userName, action, entityId }, recentAudit, now, fromClient)) return null;
+  recentAudit.unshift({ userName, action, entityId, at: now });
+  if (recentAudit.length > 200) recentAudit.length = 200;
   const newLog: AuditLog = {
-    id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-    timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+    id: `log-${now}-${Math.random().toString(36).substring(7)}`,
+    timestamp: new Date(now).toISOString().replace('T', ' ').substring(0, 19),
     userName,
     role: role as any,
     action,
     entity,
     entityId,
     ipAddress: ipAddress || '127.0.0.1',
-    details,
+    // Free text can echo what was typed; keep it short and never let a secret-looking pair through.
+    details: String(details || '').replace(/(pass(word)?|token|secret)\s*[:=]\s*\S+/gi, '$1=[redacted]').slice(0, 1000),
+    metadata: buildMetadata(action, entity, extra),
   };
   auditLogs.unshift(newLog);
   // Preserving immutable audit records: historical records are never truncated
   persistentStorage.saveAuditLogsToDisk([newLog]);
   broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: details });
+  return newLog;
 }
 
 export async function reconcileStaffWithUserModel(): Promise<void> {
@@ -2424,7 +2448,7 @@ async function startServer() {
   // --- AUTHENTICATION ENDPOINTS ---
 
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
-  app.post('/api/auth/login', async (req: Request, res: Response) => {
+  app.post('/api/auth/login', loginThrottleGuard, async (req: Request, res: Response) => {
     try {
       // Fail securely if database is unavailable
       if (!mongoService.isConnected() || (mongoose.connection && mongoose.connection.readyState !== 1)) {
@@ -2433,37 +2457,6 @@ async function startServer() {
           error: 'Database unavailable. Authentication service is temporarily offline.',
         });
       }
-
-    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
-    const now = Date.now();
-
-    // 1. IP-level Rate Limiting
-    let ipRecord = loginRateLimitByIp.get(clientIp);
-    if (ipRecord) {
-      if (ipRecord.blockedUntil && now < ipRecord.blockedUntil) {
-        const secondsLeft = Math.ceil((ipRecord.blockedUntil - now) / 1000);
-        return res.status(429).json({
-          success: false,
-          error: `Too many login attempts. Please wait ${secondsLeft} second(s) before trying again.`,
-        });
-      }
-      if (now - ipRecord.firstAttemptTime < LOGIN_RATE_LIMIT_WINDOW_MS) {
-        ipRecord.count++;
-        if (ipRecord.count > LOGIN_RATE_LIMIT_MAX_PER_IP) {
-          ipRecord.blockedUntil = now + LOGIN_RATE_LIMIT_BLOCK_DURATION_MS;
-          return res.status(429).json({
-            success: false,
-            error: 'Too many login attempts from this location. Please wait 5 minutes before trying again.',
-          });
-        }
-      } else {
-        ipRecord.count = 1;
-        ipRecord.firstAttemptTime = now;
-        delete ipRecord.blockedUntil;
-      }
-    } else {
-      loginRateLimitByIp.set(clientIp, { count: 1, firstAttemptTime: now });
-    }
 
     const { password, dob, loginType, rememberMe } = req.body;
     const identifier = req.body.identifier || req.body.username || req.body.email || '';
@@ -2475,34 +2468,6 @@ async function startServer() {
     const rawId = String(identifier).trim();
     const cleanId = rawId.toLowerCase();
     const cleanPhone = normalizePhone(rawId);
-
-    // 2. Account Identifier Rate Limiting
-    let idRecord = loginRateLimitByIdentifier.get(cleanId);
-    if (idRecord) {
-      if (idRecord.blockedUntil && now < idRecord.blockedUntil) {
-        const secondsLeft = Math.ceil((idRecord.blockedUntil - now) / 1000);
-        return res.status(429).json({
-          success: false,
-          error: `Too many login attempts for this account. Please wait ${secondsLeft} second(s) before trying again.`,
-        });
-      }
-      if (now - idRecord.firstAttemptTime < LOGIN_RATE_LIMIT_WINDOW_MS) {
-        idRecord.count++;
-        if (idRecord.count > LOGIN_RATE_LIMIT_MAX_PER_IDENTIFIER) {
-          idRecord.blockedUntil = now + LOGIN_RATE_LIMIT_BLOCK_DURATION_MS;
-          return res.status(429).json({
-            success: false,
-            error: 'Too many login attempts for this account. Please wait 5 minutes before trying again.',
-          });
-        }
-      } else {
-        idRecord.count = 1;
-        idRecord.firstAttemptTime = now;
-        delete idRecord.blockedUntil;
-      }
-    } else {
-      loginRateLimitByIdentifier.set(cleanId, { count: 1, firstAttemptTime: now });
-    }
 
     // ==========================================
     // 1. STUDENT LOGIN
@@ -15665,6 +15630,7 @@ async function startServer() {
     };
     feeStructures.push(newFee);
     persistentStorage.saveFeeStructuresToDisk(feeStructures);
+    audit(req, 'FEE_STRUCTURE_CREATED', 'FeeStructure', newFee.id, `Created fee structure ${newFee.name || newFee.id}`, { after: newFee });
     broadcastRealtimeEvent('FEE_STRUCTURE', 'CREATE', newFee, { description: `Created fee structure ${newFee.name || newFee.id}` });
     res.status(201).json(newFee);
   });
@@ -15673,8 +15639,10 @@ async function startServer() {
     const { id } = req.params;
     const idx = feeStructures.findIndex((f) => f.id === id);
     if (idx !== -1) {
+      const before = feeStructures[idx];
       feeStructures[idx] = { ...feeStructures[idx], ...req.body };
       persistentStorage.saveFeeStructuresToDisk(feeStructures);
+      audit(req, 'FEE_STRUCTURE_UPDATED', 'FeeStructure', id, `Updated fee structure ${feeStructures[idx].name || id}`, { before, after: feeStructures[idx] });
       broadcastRealtimeEvent('FEE_STRUCTURE', 'UPDATE', feeStructures[idx], { description: `Updated fee structure ${feeStructures[idx].name || id}` });
       return res.json(feeStructures[idx]);
     }
@@ -15683,8 +15651,10 @@ async function startServer() {
 
   app.delete(['/api/fees/structures/:id', '/api/fee-structures/:id'], requirePermission('fees.structure'), (req: Request, res: Response) => {
     const { id } = req.params;
+    const removedStructure = feeStructures.find((f) => f.id === id);
     feeStructures = feeStructures.filter((f) => f.id !== id);
     persistentStorage.saveFeeStructuresToDisk(feeStructures);
+    audit(req, 'FEE_STRUCTURE_DELETED', 'FeeStructure', id, `Deleted fee structure ${removedStructure?.name || id}`, { before: removedStructure });
     broadcastRealtimeEvent('FEE_STRUCTURE', 'DELETE', { id }, { description: `Deleted fee structure ${id}` });
     res.json({ success: true, message: `Fee structure ${id} deleted` });
   });
@@ -15902,12 +15872,12 @@ async function startServer() {
       className: student ? student.className : paymentData.className,
       section: student ? student.section : paymentData.section,
       paymentDate: paymentData.paymentDate || new Date().toISOString().substring(0, 10),
-      collectedBy: paymentData.collectedBy || 'Vikram Sethi (Accounts)',
+      collectedBy: paymentData.collectedBy || auditActor(req).name,
     };
 
     feePayments.unshift(newPayment);
     persistentStorage.saveFeePaymentsToDisk(feePayments);
-    logAudit('Vikram Sethi', 'ACCOUNTANT', 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${newPayment.amount} (${receiptNumber})`);
+    audit(req, 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${newPayment.amount} from ${newPayment.studentName || newPayment.studentId} (${receiptNumber})`, { after: { receiptNumber, amount: newPayment.amount, studentId: newPayment.studentId, mode: newPayment.paymentMode || newPayment.mode } });
     broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', newPayment, {
       studentId: newPayment.studentId,
       classId: newPayment.classId,
@@ -15972,6 +15942,7 @@ async function startServer() {
     }
 
     if (idx !== -1) {
+      const beforeConfig = feeConfigurations[idx];
       feeConfigurations[idx] = {
         ...feeConfigurations[idx],
         ...updates,
@@ -15982,6 +15953,7 @@ async function startServer() {
       if (mongoService.isConnected()) {
         mongoService.saveFeeConfiguration(feeConfigurations[idx]).catch(() => {});
       }
+      audit(req, 'FEE_CONFIG_UPDATED', 'FeeConfiguration', feeConfigurations[idx].id, `Updated fee configuration for ${feeConfigurations[idx].className} ${feeConfigurations[idx].section || ''}`, { before: beforeConfig, after: feeConfigurations[idx] });
       broadcastRealtimeEvent('FEE_STRUCTURE', 'UPDATE', feeConfigurations[idx], {
         description: `Updated fee configuration for ${feeConfigurations[idx].className} ${feeConfigurations[idx].section || ''}`,
       });
@@ -15998,6 +15970,7 @@ async function startServer() {
     if (mongoService.isConnected()) {
       mongoService.saveFeeConfiguration(newConfig).catch(() => {});
     }
+    audit(req, 'FEE_CONFIG_CREATED', 'FeeConfiguration', newConfig.id, `Created fee configuration for ${newConfig.className} ${newConfig.section || ''}`, { after: newConfig });
     broadcastRealtimeEvent('FEE_STRUCTURE', 'CREATE', newConfig, {
       description: `Created fee configuration for ${newConfig.className} ${newConfig.section || ''}`,
     });
@@ -16020,11 +15993,13 @@ async function startServer() {
     );
 
     if (existingIdx !== -1) {
+      const beforeConfig = feeConfigurations[existingIdx];
       feeConfigurations[existingIdx] = {
         ...feeConfigurations[existingIdx],
         ...payload,
         updatedAt: new Date().toISOString(),
       };
+      audit(req, 'FEE_CONFIG_UPDATED', 'FeeConfiguration', beforeConfig.id, `Updated fee configuration for ${beforeConfig.className} ${beforeConfig.section || ''}`, { before: beforeConfig, after: feeConfigurations[existingIdx] });
       persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
       if (mongoService.isConnected()) {
         mongoService.saveFeeConfiguration(feeConfigurations[existingIdx]).catch(() => {});
@@ -16042,6 +16017,7 @@ async function startServer() {
     if (mongoService.isConnected()) {
       mongoService.saveFeeConfiguration(newConfig).catch(() => {});
     }
+    audit(req, 'FEE_CONFIG_CREATED', 'FeeConfiguration', newConfig.id, `Created fee configuration for ${newConfig.className} ${newConfig.section || ''}`, { after: newConfig });
     broadcastRealtimeEvent('FEE_STRUCTURE', 'CREATE', newConfig, {
       description: `Created fee configuration for ${newConfig.className} ${newConfig.section || ''}`,
     });
@@ -16059,6 +16035,7 @@ async function startServer() {
     if (mongoService.isConnected()) {
       mongoService.deleteFeeConfiguration(id).catch(() => {});
     }
+    audit(req, 'FEE_CONFIG_DELETED', 'FeeConfiguration', id, `Removed fee configuration for ${removed.className} ${removed.section || ''}`, { before: removed });
     broadcastRealtimeEvent('FEE_STRUCTURE', 'DELETE', removed, {
       description: `Removed fee configuration for ${removed.className} ${removed.section || ''}`,
     });
@@ -17436,14 +17413,9 @@ async function startServer() {
         persistentStorage.saveFeePaymentsToDisk(feePayments);
       }
 
-      logAudit(
-        collector,
-        'ACCOUNTANT',
-        'FEE_PAYMENT_COLLECTED',
-        'FeePayment',
-        receiptNumber,
-        `Collected ₹${actualPaid} from ${ledger.studentName} (${receiptNumber})`
-      );
+      audit(req, 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${actualPaid} from ${ledger.studentName} (${receiptNumber})`, {
+        after: { receiptNumber, amount: actualPaid, studentId: ledger.studentId, ledgerId: ledger.id, status: feeLedgers[ledgerIdx]?.status },
+      });
 
       broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
         studentId: ledger.studentId,
@@ -17531,7 +17503,9 @@ async function startServer() {
       'FEE_REFUND_PROCESSED',
       'FeeLedger',
       ledger.id,
-      `Refunded ₹${amt} for student ${ledger.studentName} (${ledger.invoiceNumber || ledger.feeMonth}). Paid before: ₹${beforePaid}, After: ₹${ledger.paidAmount}. Reason: ${reason || 'Administrative refund'}`
+      `Refunded ₹${amt} for student ${ledger.studentName} (${ledger.invoiceNumber || ledger.feeMonth}). Paid before: ₹${beforePaid}, After: ₹${ledger.paidAmount}. Reason: ${reason || 'Administrative refund'}`,
+      requestIp(req),
+      { actorId: currentUser.id, before: { paidAmount: beforePaid, pendingAmount: beforePending }, after: { paidAmount: ledger.paidAmount, pendingAmount: ledger.pendingAmount, refunded: amt }, reason }
     );
 
     broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
@@ -17584,7 +17558,9 @@ async function startServer() {
       'FEE_WAIVER_GRANTED',
       'FeeLedger',
       ledger.id,
-      `Granted waiver of ₹${amt} for student ${ledger.studentName}. Remaining balance before: ₹${beforePending}, After: ₹${ledger.pendingAmount}. Reason: ${reason || 'Authorized concession'}`
+      `Granted waiver of ₹${amt} for student ${ledger.studentName}. Remaining balance before: ₹${beforePending}, After: ₹${ledger.pendingAmount}. Reason: ${reason || 'Authorized concession'}`,
+      requestIp(req),
+      { actorId: currentUser.id, before: { pendingAmount: beforePending }, after: { pendingAmount: ledger.pendingAmount, waived: amt }, reason }
     );
 
     broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
@@ -17706,7 +17682,9 @@ async function startServer() {
       'FEE_INVOICE_EDITED',
       'FeeLedger',
       ledger.id,
-      `Edited invoice ${ledger.invoiceNumber || ledger.id} for ${ledger.studentName}: total ₹${before.total} → ₹${newTotal}, discount ₹${before.discount} → ₹${newDiscount}, late fee ₹${before.fine} → ₹${newFine}, due ${before.dueDate} → ${newDue}. Reason: ${why}`
+      `Edited invoice ${ledger.invoiceNumber || ledger.id} for ${ledger.studentName}: total ₹${before.total} → ₹${newTotal}, discount ₹${before.discount} → ₹${newDiscount}, late fee ₹${before.fine} → ₹${newFine}, due ${before.dueDate} → ${newDue}. Reason: ${why}`,
+      requestIp(req),
+      { actorId: currentUser.id, before, after: { total: newTotal, discount: newDiscount, fine: newFine, dueDate: newDue }, reason: why }
     );
     broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
       studentId: ledger.studentId,
@@ -17834,8 +17812,8 @@ async function startServer() {
     persistentStorage.saveFeeLedgersToDisk(feeLedgers);
 
     logAudit(
-      'Accountant',
-      'ACCOUNTANT',
+      auditActor(req).name,
+      auditActor(req).role,
       'FEE_BILL_CREATED',
       'FeeLedgerEntry',
       newLedger.id,
@@ -17940,8 +17918,8 @@ async function startServer() {
     }
 
     logAudit(
-      'Accountant',
-      'ACCOUNTANT',
+      auditActor(req).name,
+      auditActor(req).role,
       'FEE_BILL_CREATED',
       'FeeLedgerEntry',
       newLedger.id,
@@ -19728,6 +19706,7 @@ async function startServer() {
     exams.push(newExam);
     persistentStorage.saveExamsToDisk(exams);
     await syncExamNotice(newExam);
+    audit(req, 'EXAM_CREATED', 'Exam', newExam.id, `Scheduled exam ${newExam.title} (${newExam.startDate || '?'} to ${newExam.endDate || '?'})`, { after: examSnapshot(newExam) });
 
     broadcastRealtimeEvent('EXAM', 'CREATE', newExam, {
       academicSession: newExam.academicSession,
@@ -19748,6 +19727,7 @@ async function startServer() {
         if (scheduleErrors.length > 0) return res.status(400).json({ error: scheduleErrors.slice(0, 5).join(' ') });
       }
       const examName = req.body.name || req.body.title || exams[idx].name || exams[idx].title;
+      const examBefore = examSnapshot(exams[idx]);
       exams[idx] = {
         ...exams[idx],
         ...req.body,
@@ -19756,6 +19736,7 @@ async function startServer() {
       };
       persistentStorage.saveExamsToDisk(exams);
       await syncExamNotice(exams[idx]);
+      audit(req, 'EXAM_UPDATED', 'Exam', id, `Updated exam ${exams[idx].title}`, { before: examBefore, after: examSnapshot(exams[idx]) });
 
       broadcastRealtimeEvent('EXAM', 'UPDATE', exams[idx], {
         academicSession: exams[idx].academicSession,
@@ -19792,8 +19773,7 @@ async function startServer() {
     await persistentStorage.deleteNotice(`notice-result-${id}`).catch(() => {});
     await persistentStorage.deleteNotice(`notice-admitcard-${id}`).catch(() => {});
 
-    const currentUser = (req as any).currentUser;
-    logAudit(currentUser?.name || 'Administrator', currentUser?.role || 'SUPER_ADMIN', 'EXAM_DELETED', 'Exam', id, `Deleted exam ${targetExam.name || targetExam.title || id}`);
+    audit(req, 'EXAM_DELETED', 'Exam', id, `Deleted exam ${targetExam.name || targetExam.title || id}`, { before: examSnapshot(targetExam) });
 
     broadcastRealtimeEvent('EXAM', 'DELETE', { id }, { description: `Deleted exam ${targetExam.title || id}` });
     broadcastRealtimeEvent('EXAM_MARK', 'DELETE', { examId: id });
@@ -19806,7 +19786,9 @@ async function startServer() {
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    const prevValue = exam.status;
     exam.status = targetStatus;
+    audit(req, 'EXAM_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} status changed to ${targetStatus}`, { changes: { status: { from: prevValue, to: targetStatus } } });
     persistentStorage.saveExamsToDisk(exams);
     await syncExamNotice(exam);
     broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} status changed to ${targetStatus}` });
@@ -19818,7 +19800,9 @@ async function startServer() {
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    const prevValue = exam.admitCardStatus;
     exam.admitCardStatus = targetStatus;
+    audit(req, 'EXAM_ADMIT_CARD_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} admit card status changed to ${targetStatus}`, { changes: { admitCardStatus: { from: prevValue, to: targetStatus } } });
     persistentStorage.saveExamsToDisk(exams);
     await syncExamNotice(exam);
     broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} admit card status changed to ${targetStatus}` });
@@ -19830,7 +19814,9 @@ async function startServer() {
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    const prevValue = exam.resultsStatus;
     exam.resultsStatus = targetStatus;
+    audit(req, 'EXAM_RESULTS_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} results status changed to ${targetStatus}`, { changes: { resultsStatus: { from: prevValue, to: targetStatus } } });
     persistentStorage.saveExamsToDisk(exams);
     await syncExamNotice(exam);
     broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} results status changed to ${targetStatus}` });
@@ -19845,7 +19831,7 @@ async function startServer() {
       exam.resultsStatus = 'PUBLISHED';
       persistentStorage.saveExamsToDisk(exams);
       await syncExamNotice(exam);
-      logAudit('Dr. Rajeshwar Sharma', 'PRINCIPAL', 'EXAM_RESULTS_APPROVED', 'Exam', id, `Approved official results for ${exam.title}`);
+      audit(req, 'EXAM_RESULTS_APPROVED', 'Exam', id, `Approved official results for ${exam.title}`);
       broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Principal approved results for ${exam.title}` });
     }
     res.json(exam);
@@ -20122,6 +20108,9 @@ async function startServer() {
       }
     }
 
+    const markKey = (e: string, st: string, su: string) => `${e}|${st}|${su}`;
+    const marksBefore = new Map<string, { marksObtained: number; isAbsent: boolean }>();
+    for (const m of examMarks) marksBefore.set(markKey(m.examId, m.studentId, m.subjectId), { marksObtained: Number(m.marksObtained), isAbsent: !!m.isAbsent });
     marksList.forEach((item: any) => {
       const eId = item.examId || examId;
       const sId = item.subjectId || subjectId;
@@ -20293,13 +20282,26 @@ async function startServer() {
       }
     }
     const isDraft = submissionStatus === 'DRAFT';
-    logAudit(
-      user?.name || (session as any).name || 'Subject Teacher',
-      session.role as UserRole,
-      isDraft ? 'MARKS_DRAFT_SAVED' : 'MARKS_SUBMITTED',
+    // Draft saves are routine and not recorded. A final submission records who, and which existing marks changed.
+    const markChanges: Record<string, { from: any; to: any }> = {};
+    for (const m of marksList) {
+      const key = markKey(m.examId || examId, m.studentId, m.subjectId || subjectId);
+      const prev = marksBefore.get(key);
+      const now = examMarks.find((x) => x.examId === (m.examId || examId) && x.studentId === m.studentId && x.subjectId === (m.subjectId || subjectId));
+      if (prev && now && (prev.marksObtained !== Number(now.marksObtained) || prev.isAbsent !== !!now.isAbsent) && Object.keys(markChanges).length < 25) {
+        markChanges[`${m.studentName || m.studentId} · ${m.subjectName || m.subjectId || subjectId}`] = {
+          from: prev.isAbsent ? 'Absent' : prev.marksObtained,
+          to: now.isAbsent ? 'Absent' : now.marksObtained,
+        };
+      }
+    }
+    audit(
+      req,
+      isDraft ? 'MARKS_DRAFT_SAVED' : Object.keys(markChanges).length ? 'MARKS_CORRECTED' : 'MARKS_SUBMITTED',
       'ExamMark',
       examId || 'batch',
-      `${isDraft ? 'Saved draft marks' : 'Submitted final marks'} for ${marksList.length} students`
+      `${isDraft ? 'Saved draft marks' : Object.keys(markChanges).length ? `Corrected ${Object.keys(markChanges).length} existing mark(s)` : 'Submitted final marks'} for ${marksList.length} students`,
+      { changes: markChanges, subjectId, studentCount: marksList.length }
     );
     broadcastRealtimeEvent('EXAM', 'UPDATE', { count: marksList.length, examId, subjectId, submissionStatus }, { description: `${isDraft ? 'Draft' : 'Submitted'} marks for ${marksList.length} students` });
     broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: marksList.length, examId, subjectId, submissionStatus }, { description: `${isDraft ? 'Draft' : 'Submitted'} marks for ${marksList.length} students` });
@@ -20972,7 +20974,7 @@ async function startServer() {
     }
 
     persistentStorage.saveHostelsToDisk(hostels);
-    logAudit(getAuthContext(req).user?.name || 'Hostel Office', getAuthContext(req).user?.role || 'HOSTEL_WARDEN', 'HOSTEL_UPDATED', 'Hostel', id, `Updated hostel ${updatedHostel.name}`);
+    audit(req, 'HOSTEL_UPDATED', 'Hostel', id, `Updated hostel ${updatedHostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', updatedHostel, { description: `Updated hostel ${updatedHostel.name}` });
     res.json(updatedHostel);
   });
@@ -21001,7 +21003,7 @@ async function startServer() {
     persistentStorage.saveHostelsToDisk(hostels);
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
 
-    logAudit('Admin', 'HOSTEL_WARDEN', 'HOSTEL_DELETED', 'Hostel', id, `Deleted hostel ${hostel.name}`);
+    audit(req, 'HOSTEL_DELETED', 'Hostel', id, `Deleted hostel ${hostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'DELETE', { id }, { description: `Deleted hostel ${hostel.name}` });
 
     res.json({ success: true, message: `Hostel ${hostel.name} deleted successfully.` });
@@ -21038,7 +21040,7 @@ async function startServer() {
     await persistentStorage.saveHostels(hostels);
     persistentStorage.saveHostelsToDisk(hostels);
 
-    logAudit('Admin', 'HOSTEL_WARDEN', 'HOSTEL_FLOOR_ADDED', 'Hostel', hostel.id, `Added Floor ${floorNum} to ${hostel.name}`);
+    audit(req, 'HOSTEL_FLOOR_ADDED', 'Hostel', hostel.id, `Added Floor ${floorNum} to ${hostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', hostel, { description: `Added Floor ${floorNum} to ${hostel.name}` });
 
     res.status(201).json(hostel);
@@ -21139,7 +21141,7 @@ async function startServer() {
     persistentStorage.saveHostelsToDisk(hostels);
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
 
-    logAudit('Admin', 'HOSTEL_WARDEN', 'HOSTEL_ROOM_CREATED', 'HostelRoom', newRoom.id, `Created Room ${newRoom.roomNumber} in ${hostel.name}`);
+    audit(req, 'HOSTEL_ROOM_CREATED', 'HostelRoom', newRoom.id, `Created Room ${newRoom.roomNumber} in ${hostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { room: newRoom }, { description: `Created Room ${newRoom.roomNumber} in ${hostel.name}` });
 
     res.status(201).json(newRoom);
@@ -21273,7 +21275,7 @@ async function startServer() {
       persistentStorage.saveStudentsToDisk(students);
     }
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-    logAudit(getAuthContext(req).user?.name || 'Hostel Office', getAuthContext(req).user?.role || 'HOSTEL_WARDEN', 'HOSTEL_ROOM_UPDATED', 'HostelRoom', id, `Updated Room ${updatedRoom.roomNumber}`);
+    audit(req, 'HOSTEL_ROOM_UPDATED', 'HostelRoom', id, `Updated Room ${updatedRoom.roomNumber}`);
 
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { room: updatedRoom }, { description: `Updated Room ${updatedRoom.roomNumber}` });
     res.json(updatedRoom);
@@ -21447,7 +21449,7 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
 
-    logAudit('Hostel Office', 'HOSTEL_WARDEN', 'HOSTEL_BED_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
+    audit(req, 'HOSTEL_BED_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { roomId, bedNumber, studentId }, {
       studentId,
       description: `Allocated Bed ${bedNumber} in Room ${room.roomNumber} to ${student.name}`,
@@ -21548,7 +21550,7 @@ async function startServer() {
     student.hostelBedNumber = undefined;
     persistentStorage.saveStudentsToDisk(students);
 
-    logAudit('Hostel Office', 'HOSTEL_WARDEN', 'HOSTEL_BED_VACATED', 'Student', student.id, `Vacated student ${student.name} from Room ${vacatedRoomNumber} (${vacatedBedNumber})`);
+    audit(req, 'HOSTEL_BED_VACATED', 'Student', student.id, `Vacated student ${student.name} from Room ${vacatedRoomNumber} (${vacatedBedNumber})`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { studentId, vacatedRoomNumber, vacatedBedNumber }, {
       studentId: student.id,
       description: `Student ${student.name} vacated hostel bed ${vacatedBedNumber}`,
@@ -21702,7 +21704,7 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
 
-    logAudit('Hostel Office', 'HOSTEL_WARDEN', 'HOSTEL_BED_CHANGED', 'Student', student.id, `Transferred ${student.name} to Room ${targetRoom.roomNumber} (${targetBedNumber})`);
+    audit(req, 'HOSTEL_BED_CHANGED', 'Student', student.id, `Transferred ${student.name} to Room ${targetRoom.roomNumber} (${targetBedNumber})`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { studentId, targetRoomId, targetBedNumber }, {
       studentId: student.id,
       description: `Student ${student.name} changed bed to Room ${targetRoom.roomNumber} (${targetBedNumber})`,
@@ -21907,7 +21909,7 @@ async function startServer() {
     await persistentStorage.saveVehicle(newVehicle);
     persistentStorage.saveVehiclesToDisk(transportVehicles);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'VEHICLE_CREATED', 'TransportVehicle', newVehicle.id, `Created vehicle ${cleanNum} (${newVehicle.capacity} seats)`);
+    audit(req, 'VEHICLE_CREATED', 'TransportVehicle', newVehicle.id, `Created vehicle ${cleanNum} (${newVehicle.capacity} seats)`);
     broadcastRealtimeEvent('TRANSPORT_VEHICLE', 'CREATE', newVehicle, {
       description: `New vehicle ${cleanNum} added to fleet`,
     });
@@ -21995,7 +21997,7 @@ async function startServer() {
       persistentStorage.saveRoutesToDisk(transportRoutes);
     }
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'VEHICLE_UPDATED', 'TransportVehicle', id, `Updated vehicle ${vehicle.vehicleNumber}`);
+    audit(req, 'VEHICLE_UPDATED', 'TransportVehicle', id, `Updated vehicle ${vehicle.vehicleNumber}`);
     broadcastRealtimeEvent('TRANSPORT_VEHICLE', 'UPDATE', vehicle, {
       description: `Vehicle ${vehicle.vehicleNumber} updated`,
     });
@@ -22035,7 +22037,7 @@ async function startServer() {
     persistentStorage.saveVehiclesToDisk(transportVehicles);
     persistentStorage.saveRoutesToDisk(transportRoutes);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'VEHICLE_DELETED', 'TransportVehicle', id, `Deleted vehicle ${removed.vehicleNumber}`);
+    audit(req, 'VEHICLE_DELETED', 'TransportVehicle', id, `Deleted vehicle ${removed.vehicleNumber}`);
     broadcastRealtimeEvent('TRANSPORT_VEHICLE', 'DELETE', { id }, {
       description: `Vehicle ${removed.vehicleNumber} removed from fleet`,
     });
@@ -22105,7 +22107,7 @@ async function startServer() {
     await persistentStorage.saveRoute(newRoute);
     persistentStorage.saveRoutesToDisk(transportRoutes);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_CREATED', 'TransportRoute', newRoute.id, `Created route ${newRoute.routeName}`);
+    audit(req, 'ROUTE_CREATED', 'TransportRoute', newRoute.id, `Created route ${newRoute.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'CREATE', newRoute, {
       description: `New route ${newRoute.routeName} added`,
     });
@@ -22180,7 +22182,7 @@ async function startServer() {
     await persistentStorage.saveRoute(route);
     if (syncRouteStudents(route)) persistentStorage.saveStudentsToDisk(students);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_UPDATED', 'TransportRoute', id, `Updated route ${route.routeName}`);
+    audit(req, 'ROUTE_UPDATED', 'TransportRoute', id, `Updated route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
       description: `Route ${route.routeName} updated`,
     });
@@ -22225,7 +22227,7 @@ async function startServer() {
       persistentStorage.saveStudentsToDisk(students);
     }
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_DELETED', 'TransportRoute', id, `Deleted route ${removed.routeName}`);
+    audit(req, 'ROUTE_DELETED', 'TransportRoute', id, `Deleted route ${removed.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'DELETE', { id }, {
       description: `Route ${removed.routeName} deleted`,
     });
@@ -22294,7 +22296,7 @@ async function startServer() {
 
     await persistentStorage.saveRoute(route);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_ADDED', 'TransportRoute', route.id, `Added stop ${newStop.stopName} (₹${effectiveFare}) to route ${route.routeName}`);
+    audit(req, 'STOP_ADDED', 'TransportRoute', route.id, `Added stop ${newStop.stopName} (₹${effectiveFare}) to route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
       description: `Added stop ${newStop.stopName} to route ${route.routeName}`,
     });
@@ -22377,7 +22379,7 @@ async function startServer() {
       persistentStorage.saveStudentsToDisk(students);
     }
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_UPDATED', 'TransportRoute', route.id, `Updated stop ${stop.stopName} on route ${route.routeName}`);
+    audit(req, 'STOP_UPDATED', 'TransportRoute', route.id, `Updated stop ${stop.stopName} on route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
       description: `Updated stop ${stop.stopName} on route ${route.routeName}`,
     });
@@ -22415,7 +22417,7 @@ async function startServer() {
 
     await persistentStorage.saveRoute(route);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_DELETED', 'TransportRoute', route.id, `Deleted stop ${removedStop.stopName} from route ${route.routeName}`);
+    audit(req, 'STOP_DELETED', 'TransportRoute', route.id, `Deleted stop ${removedStop.stopName} from route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
       description: `Deleted stop ${removedStop.stopName} from route ${route.routeName}`,
     });
@@ -22458,7 +22460,7 @@ async function startServer() {
 
     await persistentStorage.saveRoute(route);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOPS_REORDERED', 'TransportRoute', route.id, `Reordered stops on route ${route.routeName}`);
+    audit(req, 'STOPS_REORDERED', 'TransportRoute', route.id, `Reordered stops on route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
       description: `Reordered stops on route ${route.routeName}`,
     });
@@ -22588,7 +22590,7 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveRoutesToDisk(transportRoutes);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'TRANSPORT_ALLOCATED', 'TransportRoute', route.id, `Allocated ${student.name} to Route ${route.routeName} at ${stop.stopName} (₹${monthlyFare}/mo)`);
+    audit(req, 'TRANSPORT_ALLOCATED', 'TransportRoute', route.id, `Allocated ${student.name} to Route ${route.routeName} at ${stop.stopName} (₹${monthlyFare}/mo)`);
     broadcastRealtimeEvent('TRANSPORT', 'ALLOCATE', {
       studentId: student.id,
       routeId: route.id,
@@ -22658,7 +22660,7 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveRoutesToDisk(transportRoutes);
 
-    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'TRANSPORT_DEALLOCATED', 'Student', student.id, `Deallocated transport for ${student.name} (Previously: ${prevRouteId} - ${prevStop})`);
+    audit(req, 'TRANSPORT_DEALLOCATED', 'Student', student.id, `Deallocated transport for ${student.name} (Previously: ${prevRouteId} - ${prevStop})`);
     broadcastRealtimeEvent('TRANSPORT', 'DEALLOCATE', { studentId: student.id }, {
       studentId: student.id,
       description: `Transport removed for ${student.name}`,
@@ -24322,10 +24324,11 @@ async function startServer() {
           sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
         });
 
+        const safe = result.data.map(publicAuditLog);
         return res.json({
           success: true,
-          data: result.data,
-          logs: result.data,
+          data: safe,
+          logs: safe,
           pagination: result.pagination,
         });
       }
@@ -24347,7 +24350,7 @@ async function startServer() {
         );
       }
       const maxLimit = limit ? Math.min(Number(limit), 2000) : 500;
-      res.json(result.slice(0, maxLimit));
+      res.json(result.slice(0, maxLimit).map(publicAuditLog));
     } catch (err: any) {
       console.error('[AuditLog] Error querying audit logs:', err);
       res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve audit logs' });
@@ -24369,22 +24372,21 @@ async function startServer() {
       '127.0.0.1';
     const clientIp = rawIp === '::1' || rawIp === '::ffff:127.0.0.1' ? '127.0.0.1' : rawIp;
 
-    const newLog: AuditLog = {
-      id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      // Who did it is taken from the session; the request body cannot name another user or role.
-      userName: me.name || me.id,
-      role: me.role,
-      action: String(logData.action).slice(0, 80),
-      entity: String(logData.entity).slice(0, 80),
-      entityId: String(logData.entityId || 'general').slice(0, 120),
-      ipAddress: clientIp,
-      details: String(logData.details || '').slice(0, 1000),
-    };
-    auditLogs.unshift(newLog);
-    // Preserving immutable historical audit trail without truncation
-    persistentStorage.saveAuditLogsToDisk([newLog]);
-    broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: newLog.details });
+    // Who did it is taken from the session; the request body cannot name another user or role, and routine or
+    // repeated entries (and anything the server already recorded itself) are not stored.
+    const actor = auditActor(req);
+    const newLog = logAudit(
+      actor.name,
+      actor.role,
+      String(logData.action).slice(0, 80),
+      String(logData.entity).slice(0, 80),
+      String(logData.entityId || 'general').slice(0, 120),
+      String(logData.details || '').slice(0, 1000),
+      clientIp,
+      { actorId: actor.id, source: 'client' },
+      true
+    );
+    if (!newLog) return res.status(202).json({ success: true, ignored: true });
     res.status(201).json({ success: true, log: newLog });
   });
 
