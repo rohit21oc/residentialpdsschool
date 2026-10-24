@@ -38,7 +38,7 @@ export const SCHOOL_INFO = {
 /**
  * Resolves a cloud storage file key or URL to a full image URL
  */
-let fileBaseUrl = 'https://residentialpdsschool.onrender.com';
+let fileBaseUrl = 'https://residentialpdsschool.in';
 
 /** Keeps photo and logo links on the same server the app talks to (set by apiService). */
 export function setFileBaseUrl(url: string): void {
