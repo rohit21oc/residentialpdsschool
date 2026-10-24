@@ -3,7 +3,7 @@
  * RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
  *
  * Genuine Live-Backend End-to-End Tests:
- * 1. Backend Connectivity & Health Check (Render https://residentialpdsschool.onrender.com)
+ * 1. Backend Connectivity & Health Check (Render https://residentialpdsschool.in)
  * 2. Admin & Staff Common Login (no role dropdown, backend RBAC resolution)
  * 3. Student Portal Login (Admission No + DOB)
  * 4. Parent Portal Login (Registered Mobile + Child DOB + Multi-Child Switcher)
@@ -44,7 +44,7 @@ async function runMobileSuite() {
 
   // 1. Backend Health & Connectivity
   console.log('--- 1. Backend Connectivity ---');
-  await assert('Production Backend Connectivity (Render https://residentialpdsschool.onrender.com)', async () => {
+  await assert('Production Backend Connectivity (Render https://residentialpdsschool.in)', async () => {
     const res = await apiService.request('/api/health');
     if (!res.ok || !res.data) {
       throw new Error(`Health check failed: ${res.error || res.status}`);

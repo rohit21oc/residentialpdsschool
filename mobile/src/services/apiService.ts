@@ -18,7 +18,7 @@ import { authStorage } from './authStorage';
 import { setFileBaseUrl } from '../utils/branding';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 
-export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.onrender.com';
+export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.in';
 
 export interface ApiRequestOptions {
   timeoutMs?: number;
