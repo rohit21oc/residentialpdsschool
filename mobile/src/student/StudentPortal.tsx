@@ -12,6 +12,7 @@ import { User } from '../types';
 import { apiService } from '../services/apiService';
 import { PortalChromeContext } from '../parent/ui';
 import { ParentFeesScreen } from '../parent/screens/ParentFeesScreen';
+import { ParentExamScheduleScreen } from '../parent/screens/ParentExamScheduleScreen';
 import { ParentHomeworkScreen } from '../parent/screens/ParentHomeworkScreen';
 import { StudentRoute, StudentStackRoute, StudentTab, isStudentTab, studentBackAction } from './routes';
 import { StudentPortalContext, StudentSelfProvider } from './StudentContext';
@@ -135,6 +136,8 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
     switch (top) {
       case 'marks':
         return <MyMarks onBack={back} />;
+      case 'exams':
+        return <ParentExamScheduleScreen onBack={back} session={schoolSession} />;
       case 'fees':
         return <ParentFeesScreen onOpenChildren={openChildrenNoop} onBack={back} />;
       case 'homework':

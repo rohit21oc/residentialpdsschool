@@ -1,6 +1,6 @@
 /** Student portal destinations. Three tabs sit in the bottom bar; everything else opens on top of them. */
 export type StudentTab = 'home' | 'attendance' | 'timetable';
-export type StudentStackRoute = 'marks' | 'fees' | 'homework' | 'documents' | 'notices' | 'events' | 'profile' | 'settings';
+export type StudentStackRoute = 'marks' | 'exams' | 'fees' | 'homework' | 'documents' | 'notices' | 'events' | 'profile' | 'settings';
 export type StudentRoute = StudentTab | StudentStackRoute;
 
 export const STUDENT_TABS: StudentTab[] = ['home', 'attendance', 'timetable'];

@@ -104,7 +104,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               {activeTab === 'student' && <StudentLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
               {activeTab === 'parent' && <ParentLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
             </Animated.View>
-            {activeTab !== 'student' && (
+            {/* Parents and students have no "Forgot password" here: parents sign in with mobile + child's date of birth. */}
+            {activeTab === 'staff' && (
               <Pressable onPress={() => setForgotOpen(true)} style={styles.forgot} accessibilityRole="button">
                 <Text style={styles.forgotText}>Forgot password?</Text>
               </Pressable>
@@ -129,7 +130,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       <ForgotPasswordModal
         visible={forgotOpen}
         onClose={() => setForgotOpen(false)}
-        hint={activeTab === 'parent' ? 'Enter the email saved on your parent account. We will email you a link to set a new password.' : 'Enter your registered email or login ID. We will email you a link to set a new password.'}
+        hint="Enter your registered email or login ID. We will email you a link to set a new password."
       />
     </SafeAreaView>
   );

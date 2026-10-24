@@ -14,6 +14,7 @@ export const DRAWER_ITEMS: Array<{ route: StudentRoute; label: string; icon: Ico
   { route: 'home', label: 'Dashboard', icon: 'house' },
   { route: 'attendance', label: 'Attendance', icon: 'clipboard' },
   { route: 'timetable', label: 'Timetable', icon: 'calendar' },
+  { route: 'exams', label: 'Exam Schedule', icon: 'calendar' },
   { route: 'marks', label: 'Marks & Results', icon: 'graduation-cap' },
   { route: 'fees', label: 'Fees & Account', icon: 'wallet' },
   { route: 'homework', label: 'Homework', icon: 'book-open' },

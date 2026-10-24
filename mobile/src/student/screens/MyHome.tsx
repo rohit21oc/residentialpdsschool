@@ -127,7 +127,7 @@ export const MyHome: React.FC = () => {
             </View>
           </TouchableOpacity>
           <View style={styles.hlDivider} />
-          <TouchableOpacity style={styles.hl} onPress={() => navigate('marks')} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel="Open exams">
+          <TouchableOpacity style={styles.hl} onPress={() => navigate('exams')} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel="Open exam schedule">
             <View style={[styles.hlIcon, { backgroundColor: '#E1ECFF' }]}>
               <Icon name="graduation-cap" size={20} color={TH.royal} />
             </View>
