@@ -14,6 +14,14 @@ class RealtimeService {
 
   private reconnectAttempts = 0;
   private maxReconnectDelay = 10000;
+  // Some hosts' proxies (e.g. MilesWeb over HTTP/3) cut long-lived event streams. Each failed attempt shows a red
+  // "Failed to load resource" line in the browser console, so after a few quick failures the app stays on
+  // polling and only tries the live stream again every few minutes.
+  private quickFailures = 0;
+  private readonly maxQuickFailures = 3;
+  private readonly sseRetryAfterGiveUpMs = 5 * 60 * 1000;
+  private sseOpenedAt = 0;
+  private warnedFallback = false;
   private reconnectTimer: any = null;
   private pollingTimer: any = null;
 
@@ -111,6 +119,7 @@ class RealtimeService {
       this.eventSource = new EventSource(sseUrl);
 
       this.eventSource.onopen = () => {
+        this.sseOpenedAt = Date.now();
         this.reconnectAttempts = 0;
         this.setStatus('CONNECTED');
         this.stopPolling();
@@ -126,14 +135,24 @@ class RealtimeService {
         }
       };
 
-      this.eventSource.onerror = (err) => {
-        console.warn('[RealtimeService] SSE connection error or closed, switching to fallback polling:', err);
+      this.eventSource.onerror = () => {
+        // A stream that stayed open for a while and was then closed by the proxy is normal: reconnect quietly.
+        const livedLong = this.sseOpenedAt > 0 && Date.now() - this.sseOpenedAt > 30_000;
+        this.sseOpenedAt = 0;
+        this.quickFailures = livedLong ? 0 : this.quickFailures + 1;
         this.closeEventSource();
 
-        // Immediately start fallback polling to maintain seamless live sync without interrupting user
+        // Polling keeps data live while the stream is down.
         this.startFallbackPolling();
 
-        // Schedule SSE reconnect attempt with exponential backoff
+        if (this.quickFailures >= this.maxQuickFailures) {
+          if (!this.warnedFallback) {
+            this.warnedFallback = true;
+            console.info('[RealtimeService] Live stream is not available on this network; using polling for updates.');
+          }
+          this.scheduleSseReconnect(this.sseRetryAfterGiveUpMs);
+          return;
+        }
         this.scheduleSseReconnect();
       };
     } catch (err) {
@@ -150,13 +169,14 @@ class RealtimeService {
     }
   }
 
-  private scheduleSseReconnect(): void {
+  private scheduleSseReconnect(delayOverride?: number): void {
     if (!this.isStarted || this.reconnectTimer) return;
     this.reconnectAttempts++;
-    const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), this.maxReconnectDelay);
+    const delay = delayOverride ?? Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), this.maxReconnectDelay);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.isStarted && this.status !== 'CONNECTED') {
+        if (delayOverride) this.quickFailures = this.maxQuickFailures - 1; // one fresh try; a quick failure gives up again
         this.connectSSE();
       }
     }, delay);
