@@ -1,55 +1,93 @@
-# Android Studio release guide (Play Console)
+# Build the app bundle (.aab) and APK with Android Studio
 
-The native `android/` folder is generated from `app.json` and is not committed. Regenerate it whenever `app.json`, plugins or native dependencies change.
+The native `android/` folder is generated from `app.json` and the plugins, and is not committed. Generate it again whenever `app.json`, a plugin or a native dependency changes.
 
-## 1. One-time setup on your PC
-- Android Studio (latest stable) with Android SDK 36 and a JDK 17 (bundled with Studio).
-- Set `ANDROID_HOME` to the SDK folder.
-- `cd mobile && npm install`
+## A. One-time setup on your PC
+1. Install **Node.js 20 or 22 LTS** and check `node -v` in a terminal.
+2. Install **Android Studio** (latest stable). On first start accept the SDK install, then open **More Actions > SDK Manager** and make sure these are installed:
+   - SDK Platforms: **Android 16 (API 36)**
+   - SDK Tools: Android SDK Build-Tools, Platform-Tools, **NDK (Side by side)**, CMake
+3. Java: Android Studio ships JDK 17. You do not need to install Java separately.
+4. Set `ANDROID_HOME` (Windows: `%LOCALAPPDATA%\Android\Sdk`, macOS: `~/Library/Android/sdk`, Linux: `~/Android/Sdk`) and add `platform-tools` to PATH.
+5. `cd mobile && npm install`
 
-## 2. Generate the Android project
+## B. Generate the Android project
 ```
 cd mobile
-npm run android:prebuild         # or android:prebuild:clean to rebuild from scratch
+npm run android:prebuild
 ```
-Open `mobile/android` in Android Studio and let Gradle sync finish.
+This creates `mobile/android/`. Add `mobile/android/local.properties` only if Android Studio says "SDK location not found":
+```
+sdk.dir=C\:\\Users\\YOU\\AppData\\Local\\Android\\Sdk
+```
+Open Android Studio > **Open** > choose the folder `mobile/android` (not `mobile`). Wait until the Gradle sync at the bottom finishes (first time: 5 to 15 minutes, it downloads Gradle and libraries).
 
-## 3. Create the upload key (once, keep it safe)
+Start Android Studio from a terminal opened inside `mobile` if it cannot find `node` ("A problem occurred evaluating project ':app'" with `node` errors): the build calls Node.
+
+## C. Create the upload key (once; keep it forever)
 ```
-keytool -genkeypair -v -storetype PKCS12 -keystore pds-upload.keystore \
-  -alias pds-upload -keyalg RSA -keysize 2048 -validity 10000
+keytool -genkeypair -v -storetype PKCS12 -keystore pds-upload.keystore -alias pds-upload -keyalg RSA -keysize 2048 -validity 10000
 ```
-Back the keystore and passwords up outside the repo. Losing them blocks future updates (Play App Signing lets Google reset an upload key, but avoid needing that). Never commit the file; `.gitignore` already blocks `*.keystore`, `*.jks` and `keystore.properties`.
+Use a strong password and answer the name questions. Move `pds-upload.keystore` to a safe folder, for example `mobile/android/keys/`, and **back it up (pen drive and cloud) with the passwords**. Never put it in Git (already ignored).
 
 Create `mobile/android/keystore.properties`:
 ```
-storeFile=../../pds-upload.keystore
+storeFile=../keys/pds-upload.keystore
 storePassword=YOUR_STORE_PASSWORD
 keyAlias=pds-upload
 keyPassword=YOUR_KEY_PASSWORD
 ```
-`storeFile` is relative to `mobile/android/app`. Alternatively set the environment variables `PDS_KEYSTORE_FILE`, `PDS_KEYSTORE_PASSWORD`, `PDS_KEY_ALIAS`, `PDS_KEY_PASSWORD`. Without either, the release build falls back to the debug key, which Play will reject.
+`storeFile` is relative to `mobile/android/app`, so `../keys/...` means `mobile/android/keys/...`.
 
-## 4. Build the bundle (AAB)
-- Android Studio: Build > Generate Signed App Bundle / APK > Android App Bundle, or
-- Terminal: `cd mobile/android && ./gradlew bundleRelease`
+## D. Build the AAB (for Play Console)
+**Android Studio:** menu **Build > Generate Signed App Bundle / APK > Android App Bundle > Next**. Choose the keystore file, enter the passwords, alias `pds-upload`, tick Remember, **Next**, choose **release**, **Create**. When the event log says "generated successfully", click **locate**.
 
+**Terminal (same result):**
+```
+cd mobile/android
+./gradlew bundleRelease          # Windows: gradlew.bat bundleRelease
+```
 Output: `mobile/android/app/build/outputs/bundle/release/app-release.aab`
 
-## 5. Every release
-- Increase `android.versionCode` in `app.json` (must be higher than the last upload) and update `version`.
-- Run `npm run android:prebuild`, then build again.
+If `keystore.properties` is missing, `bundleRelease` stops with a clear message instead of making a debug-signed file that Play would reject.
 
-## 6. Play Console checklist
-- **App access**: provide test logins (staff, parent, student) for the reviewer.
-- **Privacy policy URL**: `https://<your-domain>/privacy-policy`
-- **Data safety**: collects name, email, phone, address, photos (student photo), user IDs, payment info handled by Razorpay (not stored by the app), app activity, device ID for push token. Data is encrypted in transit; users can request deletion (see Privacy Policy section 9). No data sold, no ads. Data is shared with service providers only.
-- **Permissions**: CAMERA (scan ID cards for attendance) and POST_NOTIFICATIONS (alerts). Storage, overlay and microphone permissions are blocked.
-- **Account deletion**: provide the web URL or contact for deletion requests (the Privacy Policy describes the process).
-- **Content rating and target audience**: school app used by parents and staff; declare children are covered by a parent-managed account, no ads.
-- **Target API**: Expo SDK 54 targets API 36, which satisfies the current Play requirement.
-- **Push notifications**: keep `google-services.json` in `mobile/` so FCM works in the release build.
-- Use an internal testing track first, then promote to production.
+## E. Build the APK (to install on a phone or share for testing)
+**Android Studio:** **Build > Generate Signed App Bundle / APK > APK**, same keystore, **release**.
+**Terminal:**
+```
+cd mobile/android
+./gradlew assembleRelease        # Windows: gradlew.bat assembleRelease
+```
+Output: `mobile/android/app/build/outputs/apk/release/app-release.apk`. Copy it to the phone (WhatsApp or cable), allow "Install unknown apps" once, and install. Play Console wants the AAB, not the APK.
 
-## Expo Go note
-Remote push notifications do not work in Expo Go on Android. For local testing use a development build: `cd mobile && npx expo run:android`.
+## F. Every new release
+1. In `app.json` increase `android.versionCode` by 1 (must be higher than the last upload) and change `version` if needed.
+2. `npm run android:prebuild` again (keeps `android/keystore.properties`; use `android:prebuild:clean` only after native dependency changes, then recreate `keystore.properties` and `keys/`).
+3. Build the AAB again and upload.
+
+## G. Upload to Play Console
+1. Play Console > **Create app** (name, language, App, Free, accept policies).
+2. Finish the **Set up your app** tasks: privacy policy URL `https://<your-domain>/privacy-policy`, App access (give reviewer test logins for staff, parent and student), Ads (none), Content rating questionnaire, Target audience, **Data safety** (below), Government/Financial features (none), Account deletion (link or contact from the Privacy Policy, section "Account and data deletion").
+3. **Testing > Internal testing > Create release**, accept **Play App Signing**, upload the `.aab`, add release notes, Save, Review, **Start rollout**. Add testers by email and install from the opt-in link.
+4. After testing: **Production > Create release** (or promote from testing). New personal developer accounts must first run a closed test with at least 12 testers for 14 days before production access; organisation accounts do not.
+
+**Data safety answers:** collects name, email, phone, address, photos (student photo), user IDs, payment info (handled by Razorpay, not stored by the app), app activity, device ID (push token). Encrypted in transit: yes. Users can request deletion: yes. Data shared: with service providers only. Data sold: no. Ads: none.
+**Permissions to declare:** CAMERA (scan ID cards for attendance) and POST_NOTIFICATIONS (school alerts). Storage, overlay and microphone are blocked in `app.json`.
+
+## H. Problems and fixes
+| Message | Fix |
+|---|---|
+| `SDK location not found` | Create `mobile/android/local.properties` with `sdk.dir=...` (section B). |
+| `node: command not found` / error evaluating `:app` | Start Android Studio from a terminal where `node -v` works; restart Studio. |
+| `Java heap space` / `OutOfMemoryError` | Already set to 4 GB in `gradle.properties` by the plugin. Close other apps; on a 4 GB PC use `-Xmx3072m`. |
+| `NDK not configured` / `ndkVersion ... not found` | SDK Manager > SDK Tools > NDK (Side by side) > install the version shown in the error. |
+| `Unsupported class file major version` | Use Studio's JDK 17: Settings > Build Tools > Gradle > Gradle JDK = `jbr-17` / "Embedded JDK". |
+| `google-services.json is missing` or wrong package | The file must be at `mobile/google-services.json` with package `com.pds.schoolerp`; run prebuild again. |
+| `bundleRelease needs your upload key` | Create `keystore.properties` (section C). |
+| `Keystore file not found` | Fix `storeFile` (relative to `mobile/android/app`). |
+| Play: "Version code 1 has already been used" | Increase `android.versionCode` (section F). |
+| Play: "You uploaded a debug-signed bundle" | Build was made without `keystore.properties`. Recreate it and rebuild. |
+| Build is very slow first time | Normal (Gradle and NDK downloads). Next builds take 1 to 3 minutes. |
+
+## I. Expo Go note
+Remote push notifications do not work in Expo Go on Android. For local testing use a development build: `cd mobile && npx expo run:android` (phone with USB debugging, or an emulator).

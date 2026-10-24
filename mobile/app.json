@@ -92,7 +92,10 @@
     },
     "updates": {
       "url": "https://u.expo.dev/57c1b58e-2ffd-4a9b-9f51-0e118957f254",
-      "fallbackToCacheTimeout": 3000
+      "fallbackToCacheTimeout": 3000,
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
     }
   }
 }
