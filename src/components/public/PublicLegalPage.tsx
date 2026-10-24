@@ -17,13 +17,8 @@ export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({ doc, settings,
   const logo = getSchoolLogoSrc(settings.schoolLogo);
 
   React.useEffect(() => {
-    const previous = window.document.title;
-    window.document.title = `${document_.title} | ${settings.schoolName}`;
     window.scrollTo({ top: 0 });
-    return () => {
-      window.document.title = previous;
-    };
-  }, [document_.title, settings.schoolName]);
+  }, [doc]);
 
   const link = (path: string, label: string) => (
     <a

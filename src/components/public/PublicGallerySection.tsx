@@ -118,7 +118,7 @@ export const PublicGallerySection: React.FC = () => {
                   className="group relative rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 aspect-4/3 cursor-pointer shadow-xs hover:shadow-lg transition-all duration-200"
                 >
                   {!isError ? (
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={imgSrc}
                       alt={item.title ? `${item.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR` : 'Campus photo - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

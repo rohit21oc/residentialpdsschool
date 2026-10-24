@@ -123,7 +123,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
                 <div>
                   <div className="relative h-48 overflow-hidden bg-slate-100">
                     {!isError ? (
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={imgSrc}
                         alt={`${fac.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -214,7 +214,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
             <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col">
               <div className="relative h-60 bg-slate-100 shrink-0">
                 {!isModalImgError ? (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={modalImgSrc}
                     alt={`${activeFacility.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                     className="w-full h-full object-cover"

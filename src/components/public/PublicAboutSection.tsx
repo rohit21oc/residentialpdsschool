@@ -146,7 +146,7 @@ export const PublicAboutSection: React.FC = () => {
             <div className="lg:col-span-5">
               <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-xl bg-white p-2">
                 {!imageError ? (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src="https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?w=800&auto=format&fit=crop&q=80"
                     alt="School Campus"
                     className="rounded-xl w-full h-80 object-cover"
@@ -265,7 +265,7 @@ export const PublicAboutSection: React.FC = () => {
                       <div className="flex items-center gap-3">
                         <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-100 border-2 border-blue-200 shrink-0 relative flex items-center justify-center">
                           {photoSrc ? (
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={photoSrc}
                               alt={prof.name}
                               className="w-full h-full object-cover"

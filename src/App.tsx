@@ -43,6 +43,7 @@ import {
 } from './services/routerService';
 import { SchoolSettings, User, hasPermission } from './types';
 import { PublicLegalPage } from './components/public/PublicLegalPage';
+import { applySeoToDocument, pageSeo } from './utils/seo';
 import { applySchoolFavicon } from './utils/favicon';
 import { UserRolePermissionsView } from './components/views/UserRolePermissionsView';
 
@@ -217,6 +218,14 @@ export default function App() {
     }
     return currentUser;
   }, [currentUser, currentRoute.module, isProfileModalOpen]);
+
+  // Page title, description and canonical follow navigation (the server already sends the right tags on first load).
+  useEffect(() => {
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    let base = '';
+    try { base = canonical?.href ? new URL(canonical.href).origin : ''; } catch { base = ''; }
+    applySeoToDocument(pageSeo(currentRoute.pathname, settings as any), base);
+  }, [currentRoute.pathname, settings.schoolName, settings.schoolAddress, settings.currentAcademicSession]);
 
   const activeModule = currentRoute.module;
 
