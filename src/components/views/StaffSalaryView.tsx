@@ -275,59 +275,74 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
     );
   };
 
-  // History list for single staff modal
-  const staffHistoryRecords = useMemo(() => {
-    if (!showHistoryStaffId) return [];
-    return payrollRecords
-      .filter((p) => p.staffId === showHistoryStaffId || p.employeeId === showHistoryStaffId)
-      .sort((a, b) => (b.salaryPeriodEnd || b.month).localeCompare(a.salaryPeriodEnd || a.month));
-  }, [payrollRecords, showHistoryStaffId]);
+  // History of one person across all months (the register above holds only the selected month).
+  const [historyRecords, setHistoryRecords] = useState<StaffPayrollRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showHistoryStaffId) return;
+    let alive = true;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    setHistoryRecords([]);
+    api.fetchStaffPayrollHistory(showHistoryStaffId).then((res) => {
+      if (!alive) return;
+      setHistoryLoading(false);
+      if (res.ok) setHistoryRecords(res.records);
+      else setHistoryError(res.error || 'Could not load the salary history.');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [showHistoryStaffId]);
 
   if (!canViewPayroll) {
     return (
-      <div className="p-8 text-center max-w-lg mx-auto my-12 bg-white rounded-3xl border border-rose-200 shadow-sm">
-        <div className="w-14 h-14 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
-          <AlertCircle className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-bold text-slate-900 mb-2">Payroll Access Restricted</h2>
-        <p className="text-sm text-slate-600">
-          Staff salary and payroll records are strictly confidential. You do not have permissions to access the Institutional Payroll Module.
-        </p>
+      <div className="max-w-lg mx-auto my-12 p-8 text-center bg-white rounded-xl border border-slate-200">
+        <AlertCircle className="w-8 h-8 text-slate-400 mx-auto mb-3" aria-hidden />
+        <h2 className="text-lg font-semibold text-slate-900">No access to staff salaries</h2>
+        <p className="mt-1 text-sm text-slate-600">Salary records are visible to payroll staff only. Your own payslips are under My Profile.</p>
       </div>
     );
   }
 
-  return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* 1. Module Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
-              <Banknote className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                Staff Salary & Payroll Management
-              </h1>
-              <p className="text-xs text-slate-500">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Automated monthly calculations, attendance deductions & pay slips
-              </p>
-            </div>
-          </div>
-        </div>
+  const monthLabel = `${MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name} ${selectedYear}`;
+  const yearOptions = [currentYear - 1, currentYear, currentYear + 1];
+  const departments: string[] = Array.from(new Set<string>(payrollRecords.map((r) => String(r.department || '').toUpperCase()).filter(Boolean))).sort();
+  const inr = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const fmtDate = (v?: string) => {
+    if (!v) return '';
+    const d = new Date(`${String(v).substring(0, 10)}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+  const selectCls = 'h-10 w-full px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/30';
+  const StatusPill = ({ paid }: { paid: boolean }) => (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-xs font-medium ${paid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+      {paid ? 'Paid' : 'Not paid'}
+    </span>
+  );
+  const deductionOf = (rec: StaffPayrollRecord) =>
+    Number(rec.totalDeductions) ||
+    (rec.lateDeduction || 0) + (rec.unpaidLeaveDeduction || 0) + (rec.notEmployedDeduction || 0) + (rec.otherDeductions || 0);
 
-        <div className="flex items-center gap-2.5 flex-wrap">
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white px-5 py-4 rounded-xl border border-slate-200">
+        <div>
+          <h1 className="text-lg font-semibold text-slate-900">Staff Salary</h1>
+          <p className="text-sm text-slate-600">Salaries are calculated from attendance after each month ends.</p>
+        </div>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={loadPayrollData}
             disabled={isLoading}
-            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs"
+            aria-label="Refresh"
+            title="Refresh"
+            className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} aria-hidden />
           </button>
-
           {canManagePayroll && (
             <button
               type="button"
@@ -336,725 +351,301 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                 setGenYear(selectedYear);
                 setShowGenerateModal(true);
               }}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all"
+              className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold"
             >
-              <Sparkles className="w-4 h-4 text-emerald-200" />
-              <span>Generate Payroll</span>
+              <Calendar className="w-4 h-4" aria-hidden />
+              Calculate salary
             </button>
           )}
         </div>
       </div>
 
-      {/* Action Notification Alert */}
       {actionMessage && (
         <div
-          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs animate-in fade-in ${
-            actionMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
+          role="status"
+          className={`flex items-start justify-between gap-3 px-4 py-3 rounded-lg border text-sm ${
+            actionMessage.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            {actionMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
-            <span className="font-medium">{actionMessage.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActionMessage(null)}
-            className="text-slate-400 hover:text-slate-600 font-bold px-2"
-          >
-            ✕
+          <span className="flex gap-2">
+            {actionMessage.type === 'success' ? <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" aria-hidden /> : <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden />}
+            {actionMessage.text}
+          </span>
+          <button type="button" onClick={() => setActionMessage(null)} className="font-medium hover:underline shrink-0">
+            Dismiss
           </button>
         </div>
       )}
 
-      {/* 2. Payroll Dashboard Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* Total Monthly Payroll */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] uppercase font-bold tracking-wider">Gross Payroll</span>
-            <Building2 className="w-4 h-4 text-blue-500" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: 'Gross salary', value: inr(metrics.totalMonthlyGross), note: `${metrics.recordCount} staff` },
+          { label: 'Deductions', value: inr(metrics.totalDeductions), note: `Late ${inr(metrics.totalLateDeductions)} · Leave ${inr(metrics.totalLeaveDeductions)}` },
+          { label: 'Paid', value: inr(metrics.paidAmount), note: `${metrics.paidCount} staff` },
+          { label: 'Still to pay', value: inr(metrics.pendingAmount), note: `${metrics.pendingCount} staff`, warn: metrics.pendingAmount > 0 },
+        ].map((c) => (
+          <div key={c.label} className="bg-white rounded-xl border border-slate-200 px-4 py-3">
+            <p className="text-sm text-slate-600">{c.label}</p>
+            <p className={`text-xl font-semibold tabular-nums ${c.warn ? 'text-amber-700' : 'text-slate-900'}`}>{c.value}</p>
+            <p className="text-xs text-slate-500">{c.note}</p>
           </div>
-          <div className="text-lg sm:text-xl font-black text-slate-900 font-mono">
-            ₹{metrics.totalMonthlyGross.toLocaleString('en-IN')}
-          </div>
-          <p className="text-[10px] text-slate-400">
-            {metrics.recordCount} staff members active
-          </p>
-        </div>
-
-        {/* Total Deductions */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] uppercase font-bold tracking-wider">Total Deductions</span>
-            <TrendingDown className="w-4 h-4 text-rose-500" />
-          </div>
-          <div className="text-lg sm:text-xl font-black text-rose-700 font-mono">
-            ₹{metrics.totalDeductions.toLocaleString('en-IN')}
-          </div>
-          <p className="text-[10px] text-slate-400">
-            Late: ₹{metrics.totalLateDeductions.toLocaleString('en-IN')} • Leave: ₹{metrics.totalLeaveDeductions.toLocaleString('en-IN')}
-          </p>
-        </div>
-
-        {/* Net Disbursable */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] uppercase font-bold tracking-wider">Net Payable</span>
-            <Banknote className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-lg sm:text-xl font-black text-emerald-700 font-mono">
-            ₹{metrics.totalNetPayable.toLocaleString('en-IN')}
-          </div>
-          <p className="text-[10px] text-slate-400">
-            Post attendance deductions
-          </p>
-        </div>
-
-        {/* Paid Salaries */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] uppercase font-bold tracking-wider">Paid Salaries</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-lg sm:text-xl font-black text-slate-900 font-mono">
-            {metrics.paidCount}{' '}
-            <span className="text-xs font-semibold text-slate-400">
-              (₹{metrics.paidAmount.toLocaleString('en-IN')})
-            </span>
-          </div>
-          <p className="text-[10px] text-emerald-600 font-medium">Disbursed successfully</p>
-        </div>
-
-        {/* Pending Salaries */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-1 col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[10px] uppercase font-bold tracking-wider">Pending Salaries</span>
-            <Clock className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-lg sm:text-xl font-black text-amber-700 font-mono">
-            {metrics.pendingCount}{' '}
-            <span className="text-xs font-semibold text-slate-400">
-              (₹{metrics.pendingAmount.toLocaleString('en-IN')})
-            </span>
-          </div>
-          <p className="text-[10px] text-amber-600 font-medium">Awaiting disbursement</p>
-        </div>
+        ))}
       </div>
 
-      {/* 3. Controls & Filter Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* Month Selector */}
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Payroll Month
-            </label>
-            <div className="relative">
-              <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
-              >
-                {MONTH_OPTIONS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Year Selector */}
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Year
-            </label>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
-            >
-              <option value={2026}>2026</option>
-              <option value={2025}>2025</option>
-              <option value={2027}>2027</option>
-            </select>
-          </div>
-
-          {/* Department Filter */}
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Department
-            </label>
-            <select
-              value={departmentFilter}
-              onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
-            >
-              <option value="ALL">All Departments</option>
-              <option value="ACADEMICS">Academics</option>
-              <option value="ADMINISTRATION">Administration</option>
-              <option value="SCIENCE">Science</option>
-              <option value="MATHEMATICS">Mathematics</option>
-              <option value="LANGUAGES">Languages</option>
-              <option value="SPORTS">Sports & Physical Ed.</option>
-              <option value="HOSTEL">Hostel Management</option>
-              <option value="TRANSPORT">Transport</option>
-            </select>
-          </div>
-
-          {/* Payment Status Filter */}
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Payment Status
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="PAID">Paid Only</option>
-              <option value="PENDING">Pending Only</option>
-            </select>
-          </div>
-
-          {/* Search Query: Name, Emp ID, UAN */}
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Search Staff
-            </label>
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Name, ID or UAN..."
-                className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Salary Table with one staff member per row */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-xs text-slate-900">
-              Salary Register for {MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name} {selectedYear}
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
-              {filteredRecords.length} records
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 text-[11px] text-slate-500">
-            <span>Daily Salary = Monthly / 30</span>
-            <span>•</span>
-            <span>Late = 25% of 1 Day</span>
-            <span>•</span>
-            <span>Unpaid Leave = 1 Day</span>
+      <div className="bg-white rounded-xl border border-slate-200">
+        <div className="px-4 py-3 border-b border-slate-200 grid grid-cols-2 lg:grid-cols-5 gap-2">
+          <select value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} aria-label="Month" className={selectCls}>
+            {MONTH_OPTIONS.map((m) => (
+              <option key={m.value} value={m.value}>{m.name}</option>
+            ))}
+          </select>
+          <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))} aria-label="Year" className={selectCls}>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+          <select value={departmentFilter} onChange={(e) => setDepartmentFilter(e.target.value)} aria-label="Department" className={selectCls}>
+            <option value="ALL">All depts</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>{d.charAt(0) + d.slice(1).toLowerCase()}</option>
+            ))}
+          </select>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} aria-label="Payment status" className={selectCls}>
+            <option value="ALL">All status</option>
+            <option value="PAID">Paid</option>
+            <option value="PENDING">Not paid</option>
+          </select>
+          <div className="relative col-span-2 lg:col-span-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Name, employee ID or UAN"
+              aria-label="Search staff"
+              className="h-10 w-full pl-9 pr-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
+            />
           </div>
         </div>
 
-        {/* Phone layout: one card per salary record (the table below is used on tablets and desktops) */}
-        <ul className="md:hidden divide-y divide-slate-100" aria-label="Salary register">
-          {isLoading ? (
-            <li className="py-10 text-center text-slate-500 text-xs" role="status">Loading payroll register…</li>
-          ) : filteredRecords.length === 0 ? (
-            <li className="py-10 px-4 text-center text-slate-500 text-xs">
-              No payroll records for {MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name} {selectedYear}.
-            </li>
-          ) : (
-            filteredRecords.map((rec) => {
-              const isPaid = rec.paymentStatus === 'PAID';
-              const totalDed = (rec.lateDeduction || 0) + (rec.unpaidLeaveDeduction || 0) + (rec.otherDeductions || 0);
-              return (
-                <li key={`card-${rec.id}`} className="p-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 break-words">{rec.staffName}</div>
-                      <div className="text-xs text-slate-500">
-                        <span className="font-mono">{rec.employeeId}</span>
-                        {rec.designation ? ` • ${rec.designation}` : ''}
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {isPaid ? 'PAID' : 'PENDING'}
-                    </span>
-                  </div>
-                  <dl className="grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <dt className="text-slate-500">Monthly</dt>
-                      <dd className="font-mono font-semibold">₹{(rec.monthlySalary || rec.grossSalary || 0).toLocaleString('en-IN')}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500">Deductions</dt>
-                      <dd className="font-mono font-semibold text-rose-700">{totalDed > 0 ? `-₹${totalDed.toLocaleString('en-IN')}` : '₹0'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500">Net</dt>
-                      <dd className="font-mono font-bold text-emerald-800">₹{(rec.netSalary || 0).toLocaleString('en-IN')}</dd>
-                    </div>
-                  </dl>
-                  {isPaid && (
-                    <p className="text-[11px] text-slate-500">
-                      Paid {rec.paymentDate || ''}{rec.paymentMethod ? ` • ${formatPaymentMethod(rec.paymentMethod)}` : ''}
-                      {rec.transactionReference ? ` • Ref ${rec.transactionReference}` : ''}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setSelectedDetailRecord(rec)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-slate-100 text-slate-800 text-xs font-semibold">
-                      <Eye className="w-4 h-4" /> Details
-                    </button>
-                    <button type="button" onClick={() => setSelectedPrintRecord(rec)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-blue-50 text-blue-800 text-xs font-semibold">
-                      <Printer className="w-4 h-4" /> Slip
-                    </button>
-                    {canManagePayroll && !isPaid && (
-                      <button type="button" onClick={() => setSelectedPayRecord(rec)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold">
-                        <CreditCard className="w-4 h-4" /> Mark paid
-                      </button>
-                    )}
-                    <button type="button" onClick={() => setShowHistoryStaffId(rec.staffId)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-purple-50 text-purple-800 text-xs font-semibold">
-                      <History className="w-4 h-4" /> History
-                    </button>
-                  </div>
-                </li>
-              );
-            })
-          )}
-        </ul>
-
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-100/70 text-slate-600 font-bold border-b border-slate-200 uppercase text-[10px] tracking-wider">
-              <tr>
-                <th className="py-3 px-4">Staff Member & ID</th>
-                <th className="py-3 px-3">Designation</th>
-                <th className="py-3 px-3">Monthly Salary</th>
-                <th className="py-3 px-3 text-rose-700">Late Ded.</th>
-                <th className="py-3 px-3 text-rose-700">Leave Ded.</th>
-                <th className="py-3 px-3 text-slate-600">Other Ded.</th>
-                <th className="py-3 px-3 text-emerald-800">Net Payable</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3">Payment Date</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
-                    <span>Loading payroll register...</span>
-                  </td>
-                </tr>
-              ) : filteredRecords.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400 space-y-2">
-                    <Info className="w-8 h-8 mx-auto text-slate-300" />
-                    <p className="font-semibold text-slate-600 text-sm">
-                      No payroll records found for {MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name} {selectedYear}
-                    </p>
-                    <p className="text-xs text-slate-400 max-w-md mx-auto">
-                      Salaries for completed months are calculated from attendance when this page loads. Use "Generate Payroll" to calculate a completed month or recalculate unpaid salaries.
-                    </p>
-                    {canManagePayroll && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGenMonth(selectedMonth);
-                          setGenYear(selectedYear);
-                          setShowGenerateModal(true);
-                        }}
-                        className="mt-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Generate for {MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name}</span>
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                filteredRecords.map((rec) => {
-                  const monthlySalary = rec.monthlySalary || rec.grossSalary || 0;
-                  const lateDeduction = rec.lateDeduction || 0;
-                  const unpaidDeduction = rec.unpaidLeaveDeduction || 0;
-                  const otherDeductions = rec.otherDeductions || 0;
-                  const netSalary = rec.netSalary || 0;
-                  const isPaid = rec.paymentStatus === 'PAID';
-
-                  return (
-                    <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
-                      {/* 1. Staff Name / Employee ID / UAN */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 font-black text-xs flex items-center justify-center shrink-0 border border-slate-200">
-                            {rec.staffName.charAt(0)}
-                          </div>
-                          <div>
-                            <span className="font-bold text-slate-900 block leading-tight">
-                              {rec.staffName}
-                            </span>
-                            <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mt-0.5">
-                              <span className="font-mono font-semibold">{rec.employeeId}</span>
-                              {rec.uanNumber && (
-                                <span className="font-mono text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200">
-                                  UAN: {rec.uanNumber}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* 2. Designation */}
-                      <td className="py-3 px-3">
-                        <span className="font-semibold text-slate-800 block leading-tight">
-                          {rec.designation}
-                        </span>
-                        <span className="text-[10px] text-slate-400 capitalize">
-                          {rec.department || 'Academics'}
-                        </span>
-                      </td>
-
-                      {/* 3. Monthly Salary */}
-                      <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                        ₹{monthlySalary.toLocaleString('en-IN')}
-                      </td>
-
-                      {/* 4. Late Deduction */}
-                      <td className="py-3 px-3 font-mono text-rose-700 font-semibold">
-                        {lateDeduction > 0 ? (
-                          <div>
-                            <span>-₹{lateDeduction.toLocaleString('en-IN')}</span>
-                            <span className="block text-[10px] text-rose-500 font-normal">
-                              ({rec.lateDays || 0} late)
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 font-normal">₹0</span>
-                        )}
-                      </td>
-
-                      {/* 5. Unpaid Leave Deduction */}
-                      <td className="py-3 px-3 font-mono text-rose-700 font-semibold">
-                        {unpaidDeduction > 0 ? (
-                          <div>
-                            <span>-₹{unpaidDeduction.toLocaleString('en-IN')}</span>
-                            <span className="block text-[10px] text-rose-500 font-normal">
-                              ({rec.unpaidLeaveDays || 0} days)
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 font-normal">₹0</span>
-                        )}
-                      </td>
-
-                      {/* 6. Other Deductions */}
-                      <td className="py-3 px-3 font-mono text-slate-600">
-                        {otherDeductions > 0 ? (
-                          `-₹${otherDeductions.toLocaleString('en-IN')}`
-                        ) : (
-                          <span className="text-slate-400">₹0</span>
-                        )}
-                      </td>
-
-                      {/* 7. Net Payable */}
-                      <td className="py-3 px-3 font-mono font-black text-emerald-800 text-sm">
-                        ₹{netSalary.toLocaleString('en-IN')}
-                      </td>
-
-                      {/* 8. Payment Status */}
-                      <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                            isPaid
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                              : 'bg-amber-100 text-amber-800 border border-amber-200'
-                          }`}
-                        >
-                          {isPaid ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>PAID</span>
-                            </>
-                          ) : (
-                            <>
-                              <Clock className="w-3 h-3 text-amber-600" />
-                              <span>PENDING</span>
-                            </>
-                          )}
-                        </span>
-                      </td>
-
-                      {/* 9. Payment Date */}
-                      <td className="py-3 px-3 font-mono text-[11px] text-slate-600">
-                        {isPaid && rec.paymentDate ? (
-                          <div>
-                            <span className="font-semibold text-slate-800">{rec.paymentDate}</span>
-                            <span className="block text-[10px] text-slate-400">
-                              {rec.paymentMethod ? formatPaymentMethod(rec.paymentMethod) : '—'}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic">Unpaid</span>
-                        )}
-                      </td>
-
-                      {/* 10. Actions */}
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* View Salary Details */}
-                          <button
-                            type="button"
-                            title="View Salary Calculation Breakdown"
-                            aria-label="View Salary Calculation Breakdown"
-                            onClick={() => setSelectedDetailRecord(rec)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Print Salary Slip */}
-                          <button
-                            type="button"
-                            title="Download / Print Salary Slip"
-                            aria-label="Download / Print Salary Slip"
-                            onClick={() => setSelectedPrintRecord(rec)}
-                            className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Mark as Paid (Only for authorized roles when pending) */}
-                          {canManagePayroll && !isPaid && (
-                            <button
-                              type="button"
-                              title="Mark Salary as Paid"
-                              onClick={() => setSelectedPayRecord(rec)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 transition-colors shadow-2xs"
-                            >
-                              <CreditCard className="w-3 h-3" />
-                              <span>Pay</span>
-                            </button>
-                          )}
-
-                          {/* View Payment History for this staff */}
-                          <button
-                            type="button"
-                            title="View Staff Payment History"
-                            aria-label="View Staff Payment History"
-                            onClick={() => setShowHistoryStaffId(rec.staffId)}
-                            className="p-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 transition-colors"
-                          >
-                            <History className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">
+            {monthLabel} · {filteredRecords.length} staff
+          </h2>
+          <p className="text-xs text-slate-500">Day's pay = monthly ÷ 30 · Late = 25% of a day · Unpaid leave = 1 day</p>
         </div>
-      </div>
 
-      {/* 5. Generate Payroll Modal */}
-      {showGenerateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden p-6 space-y-5 animate-in fade-in">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Automated Payroll Engine</h3>
-                  <p className="text-[11px] text-slate-500">Calculate monthly salaries and attendance deductions</p>
-                </div>
-              </div>
+        {isLoading ? (
+          <p className="px-5 py-12 text-center text-sm text-slate-600" role="status">Loading salaries…</p>
+        ) : filteredRecords.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <p className="text-sm text-slate-700">No salary records for {monthLabel}.</p>
+            <p className="mt-1 text-sm text-slate-500">
+              Salaries appear after the month ends, for staff whose "Salary from" date is on or before it and who have a monthly salary set.
+            </p>
+            {canManagePayroll && (
               <button
                 type="button"
-                onClick={() => setShowGenerateModal(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                onClick={() => {
+                  setGenMonth(selectedMonth);
+                  setGenYear(selectedYear);
+                  setShowGenerateModal(true);
+                }}
+                className="mt-4 h-10 px-4 rounded-lg border border-slate-300 text-sm font-medium text-slate-800 hover:bg-slate-50"
               >
-                ✕
+                Calculate {monthLabel}
               </button>
-            </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Phones: one card per person */}
+            <ul className="md:hidden divide-y divide-slate-200" aria-label="Salaries">
+              {filteredRecords.map((rec) => {
+                const paid = rec.paymentStatus === 'PAID';
+                return (
+                  <li key={`card-${rec.id}`} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 break-words">{rec.staffName}</p>
+                        <p className="text-xs text-slate-500">{[rec.employeeId, rec.designation].filter(Boolean).join(' · ')}</p>
+                      </div>
+                      <StatusPill paid={paid} />
+                    </div>
+                    <dl className="grid grid-cols-3 gap-2 text-sm">
+                      <div><dt className="text-xs text-slate-500">Monthly</dt><dd className="tabular-nums">{inr(rec.monthlySalary || rec.grossSalary || 0)}</dd></div>
+                      <div><dt className="text-xs text-slate-500">Deductions</dt><dd className="tabular-nums">{inr(deductionOf(rec))}</dd></div>
+                      <div><dt className="text-xs text-slate-500">Net</dt><dd className="font-semibold tabular-nums">{inr(rec.netSalary)}</dd></div>
+                    </dl>
+                    {paid && <p className="text-xs text-slate-500">Paid {fmtDate(rec.paymentDate)} · {formatPaymentMethod(rec.paymentMethod)}{rec.transactionReference ? ` · ${rec.transactionReference}` : ''}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => setSelectedDetailRecord(rec)} className="h-10 px-3 rounded-lg border border-slate-300 text-sm">Details</button>
+                      <button type="button" onClick={() => setSelectedPrintRecord(rec)} className="h-10 px-3 rounded-lg border border-slate-300 text-sm">Payslip</button>
+                      <button type="button" onClick={() => setShowHistoryStaffId(rec.staffId)} className="h-10 px-3 rounded-lg border border-slate-300 text-sm">History</button>
+                      {canManagePayroll && !paid && (
+                        <button type="button" onClick={() => setSelectedPayRecord(rec)} className="h-10 px-3 rounded-lg bg-emerald-700 text-white text-sm font-semibold">Mark paid</button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
 
-            <div className="space-y-4 text-xs">
+            {/* Tablets and desktops */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-left text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Staff</th>
+                    <th className="px-4 py-3 font-medium text-right">Monthly</th>
+                    <th className="px-4 py-3 font-medium text-right">Late</th>
+                    <th className="px-4 py-3 font-medium text-right">Leave</th>
+                    <th className="px-4 py-3 font-medium text-right">Other</th>
+                    <th className="px-4 py-3 font-medium text-right">Net pay</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredRecords.map((rec) => {
+                    const paid = rec.paymentStatus === 'PAID';
+                    const other = (rec.notEmployedDeduction || 0) + (rec.otherDeductions || 0);
+                    return (
+                      <tr key={rec.id} className="hover:bg-slate-50 align-middle">
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-slate-900">{rec.staffName}</p>
+                          <p className="text-xs text-slate-500">{[rec.employeeId, rec.designation].filter(Boolean).join(' · ')}</p>
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">{inr(rec.monthlySalary || rec.grossSalary || 0)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {rec.lateDeduction ? <>{inr(rec.lateDeduction)}<span className="block text-xs text-slate-500">{rec.lateDays} day{rec.lateDays === 1 ? '' : 's'}</span></> : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {rec.unpaidLeaveDeduction ? <>{inr(rec.unpaidLeaveDeduction)}<span className="block text-xs text-slate-500">{rec.unpaidLeaveDays} day{rec.unpaidLeaveDays === 1 ? '' : 's'}</span></> : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {other ? <>{inr(other)}{rec.notEmployedDays ? <span className="block text-xs text-slate-500">{rec.notEmployedDays} day{rec.notEmployedDays === 1 ? '' : 's'} before start</span> : null}</> : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900">{inr(rec.netSalary)}</td>
+                        <td className="px-4 py-3">
+                          <StatusPill paid={paid} />
+                          {paid && <span className="block mt-1 text-xs text-slate-500">{fmtDate(rec.paymentDate)} · {formatPaymentMethod(rec.paymentMethod)}</span>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1">
+                            <button type="button" onClick={() => setSelectedDetailRecord(rec)} title="Calculation" aria-label={`Calculation for ${rec.staffName}`} className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100">
+                              <Eye className="w-4 h-4" aria-hidden />
+                            </button>
+                            <button type="button" onClick={() => setSelectedPrintRecord(rec)} title="Payslip" aria-label={`Payslip for ${rec.staffName}`} className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100">
+                              <Printer className="w-4 h-4" aria-hidden />
+                            </button>
+                            <button type="button" onClick={() => setShowHistoryStaffId(rec.staffId)} title="History" aria-label={`Salary history of ${rec.staffName}`} className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100">
+                              <History className="w-4 h-4" aria-hidden />
+                            </button>
+                            {canManagePayroll && !paid && (
+                              <button type="button" onClick={() => setSelectedPayRecord(rec)} className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium">
+                                Mark paid
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+
+      {showGenerateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50" role="dialog" aria-modal="true" aria-labelledby="gen-salary-title">
+          <div className="bg-white rounded-xl border border-slate-200 max-w-md w-full">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 id="gen-salary-title" className="text-base font-semibold text-slate-900">Calculate salary</h3>
+              <button type="button" onClick={() => setShowGenerateModal(false)} aria-label="Close" className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <div className="p-5 space-y-4 text-sm">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Target Month</label>
-                  <select
-                    value={genMonth}
-                    onChange={(e) => setGenMonth(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-slate-50"
-                  >
+                  <label htmlFor="gen-m" className="block font-medium text-slate-700 mb-1.5">Month</label>
+                  <select id="gen-m" value={genMonth} onChange={(e) => setGenMonth(e.target.value)} className={selectCls}>
                     {MONTH_OPTIONS.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.name}
-                      </option>
+                      <option key={m.value} value={m.value}>{m.name}</option>
                     ))}
                   </select>
                 </div>
-
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Target Year</label>
-                  <select
-                    value={genYear}
-                    onChange={(e) => setGenYear(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-slate-50"
-                  >
-                    <option value={2026}>2026</option>
-                    <option value={2025}>2025</option>
-                    <option value={2027}>2027</option>
+                  <label htmlFor="gen-y" className="block font-medium text-slate-700 mb-1.5">Year</label>
+                  <select id="gen-y" value={genYear} onChange={(e) => setGenYear(Number(e.target.value))} className={selectCls}>
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
                   </select>
                 </div>
               </div>
-
-              {/* Deduction Rules Explanatory Box */}
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5 text-[11px] text-slate-600">
-                <div className="font-bold text-slate-800 flex items-center gap-1">
-                  <Info className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Institutional Attendance Deduction Policy</span>
-                </div>
-                <ul className="list-disc list-inside space-y-0.5 text-slate-500">
-                  <li><strong>Daily Salary Rate:</strong> Monthly Salary / 30</li>
-                  <li><strong>Late Arrival:</strong> 25% of one day's salary per qualifying late day</li>
-                  <li><strong>Unpaid Leave:</strong> 1 full day's salary per qualifying unpaid absence day</li>
-                  <li>Approved paid leaves, holidays, and weekly offs are excluded</li>
-                  <li>Days with no attendance marked are not deducted</li>
-                  <li>Only completed months can be generated; paid salaries are never changed</li>
-                </ul>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="genForceCheck"
-                  checked={genForce}
-                  onChange={(e) => setGenForce(e.target.checked)}
-                  className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300"
-                />
-                <label htmlFor="genForceCheck" className="text-slate-700 cursor-pointer font-medium">
-                  Re-calculate existing unpaid records for this month
-                </label>
-              </div>
+              <ul className="list-disc pl-5 space-y-1 text-slate-600">
+                <li>Only a month that has ended can be calculated.</li>
+                <li>Staff are included from their "Salary from" date; a mid-month start pays only the days from that date.</li>
+                <li>Late: 25% of a day's pay. Unpaid leave or absence: one day's pay. One leave day a month is forgiven.</li>
+                <li>Days with no attendance marked are not deducted. Paid salaries are never changed.</li>
+              </ul>
+              <label className="flex items-center gap-2 text-slate-700">
+                <input type="checkbox" checked={genForce} onChange={(e) => setGenForce(e.target.checked)} className="w-4 h-4 rounded border-slate-300" />
+                Recalculate salaries of this month that are not paid yet
+              </label>
             </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowGenerateModal(false)}
-                className="px-4 py-2 border border-slate-200 rounded-xl text-slate-700 text-xs font-semibold hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isGenerating}
-                onClick={handleGeneratePayroll}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm disabled:opacity-60"
-              >
-                {isGenerating ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Processing...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-200" />
-                    <span>Generate Payroll</span>
-                  </>
-                )}
+            <div className="px-5 py-4 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setShowGenerateModal(false)} className="h-10 px-4 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+              <button type="button" disabled={isGenerating} onClick={handleGeneratePayroll} className="h-10 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white text-sm font-semibold">
+                {isGenerating ? 'Calculating…' : 'Calculate'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 6. Staff Payment History Drawer / Modal */}
       {showHistoryStaffId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in">
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-purple-400" />
-                <div>
-                  <h3 className="font-bold text-sm">Historical Payroll Records</h3>
-                  <p className="text-[11px] text-slate-400">
-                    {staffHistoryRecords[0]?.staffName || 'Staff Member'} ({staffHistoryRecords[0]?.employeeId})
-                  </p>
-                </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50" role="dialog" aria-modal="true" aria-labelledby="hist-title">
+          <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 id="hist-title" className="text-base font-semibold text-slate-900">Salary history</h3>
+                <p className="text-sm text-slate-500">{historyRecords[0]?.staffName || ''}{historyRecords[0]?.employeeId ? ` · ${historyRecords[0].employeeId}` : ''}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowHistoryStaffId(null)}
-                className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700"
-              >
-                ✕
-              </button>
+              <button type="button" onClick={() => setShowHistoryStaffId(null)} aria-label="Close" className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">✕</button>
             </div>
-
-            <div className="p-4 overflow-y-auto flex-1">
-              {staffHistoryRecords.length === 0 ? (
-                <div className="py-8 text-center text-slate-400 text-xs">
-                  No previous salary slips generated for this staff member.
-                </div>
+            <div className="overflow-y-auto flex-1">
+              {historyLoading ? (
+                <p className="px-5 py-10 text-center text-sm text-slate-600">Loading…</p>
+              ) : historyError ? (
+                <p className="px-5 py-10 text-center text-sm text-rose-700">{historyError}</p>
+              ) : historyRecords.length === 0 ? (
+                <p className="px-5 py-10 text-center text-sm text-slate-600">No salary records yet.</p>
               ) : (
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-slate-600">
                     <tr>
-                      <th className="py-2.5 px-3">Month</th>
-                      <th className="py-2.5 px-3">Gross</th>
-                      <th className="py-2.5 px-3">Deductions</th>
-                      <th className="py-2.5 px-3">Net Disbursed</th>
-                      <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3 text-right">Slip</th>
+                      <th className="px-4 py-2.5 font-medium">Month</th>
+                      <th className="px-4 py-2.5 font-medium text-right">Gross</th>
+                      <th className="px-4 py-2.5 font-medium text-right">Deductions</th>
+                      <th className="px-4 py-2.5 font-medium text-right">Net</th>
+                      <th className="px-4 py-2.5 font-medium">Status</th>
+                      <th className="px-4 py-2.5"><span className="sr-only">Payslip</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {staffHistoryRecords.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 font-bold text-slate-900">{item.month}</td>
-                        <td className="py-2.5 px-3 font-mono">₹{(item.monthlySalary || item.grossSalary || 0).toLocaleString('en-IN')}</td>
-                        <td className="py-2.5 px-3 font-mono text-rose-600">-₹{(item.totalDeductions || 0).toLocaleString('en-IN')}</td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-emerald-700">₹{(item.netSalary || 0).toLocaleString('en-IN')}</td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              item.paymentStatus === 'PAID'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {item.paymentStatus}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedPrintRecord(item);
-                            }}
-                            className="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
-                            title="Print Slip"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
+                    {historyRecords.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-4 py-2.5 text-slate-900">{item.month}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{inr(item.monthlySalary || item.grossSalary || 0)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{inr(deductionOf(item))}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{inr(item.netSalary)}</td>
+                        <td className="px-4 py-2.5"><StatusPill paid={item.paymentStatus === 'PAID'} /></td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button type="button" onClick={() => setSelectedPrintRecord(item)} aria-label={`Payslip for ${item.month}`} title="Payslip" className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100">
+                            <Printer className="w-4 h-4" aria-hidden />
                           </button>
                         </td>
                       </tr>
@@ -1062,16 +653,6 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                   </tbody>
                 </table>
               )}
-            </div>
-
-            <div className="p-3 bg-slate-50 border-t border-slate-200 text-right">
-              <button
-                type="button"
-                onClick={() => setShowHistoryStaffId(null)}
-                className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-semibold"
-              >
-                Close
-              </button>
             </div>
           </div>
         </div>
@@ -1117,7 +698,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
             setPayrollRecords((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
             setActionMessage({
               type: 'success',
-              text: `Payment successfully marked for ${updated.staffName} (${updated.month}).`,
+              text: `Salary of ${updated.staffName} for ${updated.month} recorded as paid.`,
             });
           }}
         />

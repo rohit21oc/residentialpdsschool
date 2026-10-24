@@ -306,6 +306,9 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         : Number(staff.salary) || '';
   const [monthlySalary, setMonthlySalary] = useState<number | ''>(initialMonthlySalary);
   const salaryChanged = monthlySalary !== initialMonthlySalary;
+  const initialSalaryStartDate = String(staff.salaryStartDate || '').substring(0, 10);
+  const [salaryStartDate, setSalaryStartDate] = useState(initialSalaryStartDate);
+  const salaryStartChanged = salaryStartDate !== initialSalaryStartDate;
   const [bankAccountNo, setBankAccountNo] = useState(staff.bankAccountNo || '');
   const [ifscCode, setIfscCode] = useState(staff.ifscCode || '');
   const [bankName, setBankName] = useState(staff.bankName || '');
@@ -580,14 +583,10 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         ...(salaryChanged && Number(monthlySalary) > 0
           ? {
               monthlySalary: Number(monthlySalary),
-              salary: {
-                basic: Math.round(Number(monthlySalary) * 0.6),
-                allowances: Math.round(Number(monthlySalary) * 0.4),
-                deductions: 0,
-                net: Number(monthlySalary),
-              },
+              salary: { basic: Number(monthlySalary), allowances: 0, deductions: 0, net: Number(monthlySalary) },
             }
           : {}),
+        ...(salaryStartChanged && salaryStartDate ? { salaryStartDate } : {}),
         bankAccountNo: bankAccountNo.trim() || undefined,
         ifscCode: ifscCode.trim() || undefined,
         bankName: bankName.trim() || undefined,
@@ -1255,6 +1254,22 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label htmlFor="edit-salary-from" className="block text-xs font-bold text-slate-700 mb-1">Salary from</label>
+              <input
+                id="edit-salary-from"
+                type="date"
+                min={dateOfJoining || undefined}
+                value={salaryStartDate}
+                onChange={(e) => setSalaryStartDate(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                {salaryStartDate
+                  ? 'Salary is created in the ERP from this date. Unpaid salary for earlier months is removed.'
+                  : 'Not set: salary starts from the month this person was added to the ERP.'}
+              </p>
+            </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Monthly Gross Salary (₹)</label>
               <input

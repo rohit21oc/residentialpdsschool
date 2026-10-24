@@ -126,6 +126,8 @@ import {
   calculateUnpaidLeaveDeduction,
   getConfiguredMonthlySalary,
   isStaffInactive,
+  getSalaryStartDate,
+  defaultSalaryStartDate,
   MONTH_NAMES,
 } from './server/services/payrollService.ts';
 import { smsService } from './server/services/smsService.ts';
@@ -2392,7 +2394,7 @@ async function startServer() {
     'passwordResetExpires', 'passwordResetEmail', 'lockoutUntil', 'failedLoginAttempts', '__v',
   ];
   const STAFF_FINANCIAL_FIELDS = [
-    'salary', 'monthlySalary', 'payrollHistory', 'bankAccountNo', 'bankName', 'bankBranch',
+    'salary', 'monthlySalary', 'salaryStartDate', 'payrollHistory', 'bankAccountNo', 'bankName', 'bankBranch',
     'ifscCode', 'panNumber', 'uanNumber',
   ];
   const STAFF_DIRECTORY_FIELDS = [
@@ -10570,6 +10572,17 @@ async function startServer() {
     !!u && (u.id === s.id || (!!u.employeeId && !!s.employeeId && u.employeeId.toUpperCase() === s.employeeId.toUpperCase()));
   const currentStaffRole = (s: TeacherStaff): UserRole => (s.systemRole || s.portalRole || s.role || 'TEACHER') as UserRole;
 
+  /** Staff log in with their mobile number, so two staff records may not share one. */
+  function staffPhoneTakenBy(phone: unknown, exceptStaffId?: string): string | null {
+    const p = normalizePhone(String(phone ?? ""));
+    if (p.length < 10) return null;
+    const other = staff.find((s) => s.id !== exceptStaffId && normalizePhone(s.phone) === p);
+    if (other) return `Mobile number ${p} is already used by ${other.name}${other.employeeId ? ` (${other.employeeId})` : ''}.`;
+    const admin = adminAccounts.find((a) => normalizePhone((a as any).phone) === p);
+    if (admin) return `Mobile number ${p} is already used by an administrator account.`;
+    return null;
+  }
+
   function validateStaffFields(data: any, opts: { isCreate: boolean; existing?: TeacherStaff }): string | null {
     const changed = (f: string) => opts.isCreate ? data[f] !== undefined && data[f] !== '' : data[f] !== undefined && data[f] !== (opts.existing as any)?.[f];
     if (opts.isCreate || data.name !== undefined) {
@@ -10586,6 +10599,12 @@ async function startServer() {
     }
     for (const f of ['joiningDate', 'dob']) {
       if (changed(f) && data[f] && !/^\d{4}-\d{2}-\d{2}/.test(String(data[f]))) return `${f === 'dob' ? 'Date of birth' : 'Joining date'} is not a valid date.`;
+    }
+    if (changed('salaryStartDate') && data.salaryStartDate) {
+      const sd = String(data.salaryStartDate).substring(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sd) || Number.isNaN(Date.parse(`${sd}T00:00:00Z`))) return '"Salary from" is not a valid date.';
+      const jd = String(data.joiningDate ?? opts.existing?.joiningDate ?? '').substring(0, 10);
+      if (jd && sd < jd) return '"Salary from" cannot be before the joining date.';
     }
     return null;
   }
@@ -10646,6 +10665,10 @@ async function startServer() {
       if (fieldError) {
         return res.status(400).json({ success: false, error: fieldError });
       }
+      const phoneTaken = staffPhoneTakenBy(req.body?.phone);
+      if (phoneTaken) {
+        return res.status(409).json({ success: false, error: phoneTaken, code: 'PHONE_IN_USE' });
+      }
       const inchargeError = validateClassIncharge(req.body || {});
       if (inchargeError) {
         return res.status(400).json({ success: false, error: inchargeError });
@@ -10685,6 +10708,16 @@ async function startServer() {
 
       const cleanBody: Record<string, any> = { ...req.body };
       for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete cleanBody[key];
+      // Salary and bank details are set only by payroll roles (same rule as editing a staff record).
+      const creatorCanSetPay = isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(rankRole(actor?.role));
+      if (!creatorCanSetPay) {
+        for (const key of [...STAFF_FINANCIAL_FIELDS, 'payrollInformation']) delete cleanBody[key];
+      }
+      const addedOn = getNowInAsiaKolkata().isoDate;
+      cleanBody.salaryStartDate = cleanBody.salaryStartDate
+        ? String(cleanBody.salaryStartDate).substring(0, 10)
+        : defaultSalaryStartDate(cleanBody.joiningDate, addedOn);
+      cleanBody.createdAt = new Date().toISOString();
 
       // Sanitize and ensure permanent photo URL and photoFileKey
       let photoFileKey = req.body.photoFileKey ? String(req.body.photoFileKey).trim().replace(/^\/+/, '') : undefined;
@@ -10906,6 +10939,10 @@ async function startServer() {
     const fieldError = validateStaffFields(payload, { isCreate: false, existing: currentStaff });
     if (fieldError) {
       return res.status(400).json({ success: false, error: fieldError });
+    }
+    if (payload.phone !== undefined && normalizePhone(payload.phone) !== normalizePhone(currentStaff.phone)) {
+      const phoneTaken = staffPhoneTakenBy(payload.phone, currentStaff.id);
+      if (phoneTaken) return res.status(409).json({ success: false, error: phoneTaken, code: 'PHONE_IN_USE' });
     }
 
     // Security-sensitive changes: role, account status, portal access, login ID and email (credential channel).
@@ -14909,6 +14946,39 @@ async function startServer() {
         }
       }
 
+      // Unpaid records for months before a person's "Salary from" date were paid outside the ERP (or made
+      // before the date was set): remove them. Paid records are never touched.
+      const staffById = new Map(staff.map((st) => [st.id, st] as const));
+      const staffByEmp = new Map(staff.filter((st) => st.employeeId).map((st) => [String(st.employeeId).toUpperCase(), st] as const));
+      const prunedIds: string[] = [];
+      staffPayroll = staffPayroll.filter((p) => {
+        if (p.paymentStatus === 'PAID') return true;
+        const owner = staffById.get(p.staffId) || (p.employeeId ? staffByEmp.get(String(p.employeeId).toUpperCase()) : undefined);
+        const start = owner ? getSalaryStartDate(owner) : '';
+        const recordMonth = p.payrollMonth || String(p.salaryPeriodStart || '').substring(0, 7);
+        if (start && recordMonth && recordMonth < start.substring(0, 7)) {
+          prunedIds.push(p.id);
+          return false;
+        }
+        return true;
+      });
+      if (prunedIds.length > 0) {
+        persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
+        if (mongoService.isConnected()) {
+          await StaffPayrollModel.deleteMany({ id: { $in: prunedIds }, paymentStatus: { $ne: 'PAID' } }).catch((e: any) =>
+            console.warn('[Payroll Engine] Could not remove records before salary start:', e?.message || e)
+          );
+        }
+        logAudit(
+          options?.generatedBy || 'SYSTEM_SCHEDULER',
+          'SUPER_ADMIN',
+          'PAYROLL_BEFORE_SALARY_START_REMOVED',
+          'StaffPayroll',
+          `prune-${Date.now()}`,
+          `Removed ${prunedIds.length} unpaid salary record(s) dated before the staff member's "Salary from" date: ${prunedIds.join(', ')}`
+        );
+      }
+
       if (monthsToProcess.length === 0) {
         return { newlyGenerated: [], updated: 0, skipped: 0, paidLocked: 0, notConfigured: [], changedRecords: [] };
       }
@@ -14917,7 +14987,7 @@ async function startServer() {
         const { monthName, payrollMonth, endDate } = getMonthPeriodMeta(target.year, target.monthIndex);
 
         for (const st of staff) {
-          const joining = st.joiningDate ? String(st.joiningDate).split('T')[0] : '';
+          const joining = getSalaryStartDate(st);
           if (joining && joining > endDate) {
             skipped++;
             continue;

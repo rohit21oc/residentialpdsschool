@@ -451,6 +451,9 @@ export interface StaffPayrollRecord {
   weeklyOffDays?: number;
   lateDeduction?: number;
   unpaidLeaveDeduction?: number;
+  /** Calendar days of the month before the person's salary start date (joined mid-month). */
+  notEmployedDays?: number;
+  notEmployedDeduction?: number;
   otherDeductions?: number;
   basicSalary: number;
   allowances: {
@@ -525,6 +528,8 @@ export interface TeacherStaff {
   experienceYears?: number;
   totalExperience?: string;
   joiningDate: string;
+  /** First day the ERP pays salary for (YYYY-MM-DD). Earlier months were paid outside the ERP. */
+  salaryStartDate?: string;
   designation: string;
   department?: 'ACADEMICS' | 'ADMINISTRATION' | 'ACCOUNTS' | 'SPORTS' | 'HOSTEL' | 'TRANSPORT' | string;
   customDepartment?: string;

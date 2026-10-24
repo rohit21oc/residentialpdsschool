@@ -3988,7 +3988,12 @@ class SchoolApiService {
         if (data && data.records && Array.isArray(data.records)) {
           // Update local cache
           const incomingIds = new Set(data.records.map((r: any) => r.id));
-          const kept = (this.cache.staffPayroll || []).filter((r) => !incomingIds.has(r.id));
+          // For a month query the server's list is the whole truth for that month: drop cached records of
+          // that month it no longer returns (e.g. removed because they were before a "Salary from" date).
+          const monthKey = /^\d{4}-\d{2}$/.test(String(params?.month || '')) ? String(params?.month) : '';
+          const kept = (this.cache.staffPayroll || []).filter(
+            (r) => !incomingIds.has(r.id) && !(monthKey && r.payrollMonth === monthKey)
+          );
           this.cache.staffPayroll = [...data.records, ...kept];
           this.persist();
           return { records: data.records, summary: data.summary };
@@ -4003,6 +4008,18 @@ class SchoolApiService {
     }
     const fallback = this.getStaffPayroll();
     return { records: fallback };
+  }
+
+  /** Every salary record of one staff member (all months), newest first. */
+  async fetchStaffPayrollHistory(staffId: string): Promise<{ ok: boolean; records: StaffPayrollRecord[]; error?: string }> {
+    try {
+      const res = await apiFetch(`/api/staff-payroll/history/${encodeURIComponent(staffId)}`);
+      const data = await res.json().catch(() => null);
+      if (res.ok && Array.isArray(data)) return { ok: true, records: data };
+      return { ok: false, records: [], error: data?.error || 'Could not load the salary history.' };
+    } catch {
+      return { ok: false, records: [], error: 'Could not reach the server.' };
+    }
   }
 
   async generateStaffPayrollAsync(month?: string, year?: number, force = false): Promise<{
