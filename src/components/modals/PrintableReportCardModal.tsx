@@ -504,8 +504,17 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
         {/* Signatures */}
         <div className="grid grid-cols-3 gap-3 text-center text-xs font-sans pt-3 border-t border-slate-400">
           <div>
-            <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6"></div>
-            <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Class Teacher</span>
+            <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6 flex items-center justify-center">
+              {activeSettings.examControllerSignature ? (
+                <img
+                  src={fileUploadService.getFileUrl(activeSettings.examControllerSignature)}
+                  alt="Controller of Examinations signature"
+                  className="max-h-7 max-w-[110px] object-contain"
+                />
+              ) : null}
+            </div>
+            <span className="font-bold block mt-1 text-slate-900 text-[11px]">{activeSettings.examControllerName || 'Controller of Examinations'}</span>
+            {activeSettings.examControllerName && <span className="text-[9.5px] text-slate-500 block">Controller of Examinations</span>}
           </div>
           <div className="flex flex-col items-center">
             {qrMap.get(st.id) ? (

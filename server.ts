@@ -7186,7 +7186,7 @@ async function startServer() {
   app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
     // Public visitors get the school profile; the principal's signature image is for signed-in staff only.
     if (getAuthContext(req).user) return res.json(schoolSettings);
-    const { principalSignature, principalSignatureFileKey, ...publicSettings } = schoolSettings as any;
+    const { principalSignature, principalSignatureFileKey, examControllerSignature, examControllerSignatureFileKey, ...publicSettings } = schoolSettings as any;
     res.json(publicSettings);
   });
 
@@ -23092,24 +23092,43 @@ async function startServer() {
       student.parentName = (match as any).parentName;
     }
 
-    const marks = examMarks
-      .filter((m) => m.examId === examId && m.studentId === match.id)
-      .map((m: any) => ({
-        id: m.id,
-        examId: m.examId,
-        subjectId: m.subjectId,
-        subjectName: (subjects.find((x) => x.id === m.subjectId) as any)?.name || m.subjectName,
-        subjectCode: (subjects.find((x) => x.id === m.subjectId) as any)?.code,
-        maxMarks: m.maxMarks,
-        passMarks: m.passMarks,
-        marksObtained: m.marksObtained,
-        grade: m.grade,
-        status: m.status,
-        remark: m.remark ?? m.remarks,
-        isAbsent: m.isAbsent,
-      }));
+    // Only the subjects of the student's own class, one row each. Stray or repeated mark rows
+    // (other classes' subjects, duplicates from re-entry) never reach the marksheet.
+    const classSubjects = subjects.filter(
+      (sb: any) => (sb.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(sb.classIds) && sb.classIds.includes(match.classId)
+    );
+    const allowed = new Set(classSubjects.map((sb: any) => sb.id));
+    const latest = new Map<string, any>();
+    for (const m of examMarks as any[]) {
+      if (m.examId !== examId || m.studentId !== match.id || !m.subjectId) continue;
+      if (allowed.size > 0 && !allowed.has(m.subjectId)) continue;
+      const prev = latest.get(m.subjectId);
+      const t = String(m.updatedAt || m.createdAt || '');
+      // Prefer a row that has real marks over an absence, then the most recently saved one.
+      const better =
+        !prev ||
+        (prev.isAbsent && !m.isAbsent) ||
+        (!!prev.isAbsent === !!m.isAbsent && t >= String(prev.updatedAt || prev.createdAt || ''));
+      if (better) latest.set(m.subjectId, m);
+    }
+    const marks = Array.from(latest.values()).map((m: any) => ({
+      id: m.id,
+      examId: m.examId,
+      subjectId: m.subjectId,
+      maxMarks: m.maxMarks,
+      passMarks: m.passMarks,
+      marksObtained: m.marksObtained,
+      grade: m.grade,
+      status: m.status,
+      remark: m.remark ?? m.remarks,
+      isAbsent: m.isAbsent,
+    }));
+    const subjectList = (classSubjects.length
+      ? classSubjects
+      : marks.map((m: any) => subjects.find((x: any) => x.id === m.subjectId)).filter(Boolean)
+    ).map((sb: any) => ({ id: sb.id, name: sb.name, code: sb.code, type: sb.type, classIds: sb.classIds, maxMarks: sb.maxMarks, passMarks: sb.passMarks }));
 
-    res.json({ success: true, student, marks, dobVerified });
+    res.json({ success: true, student, marks, subjects: subjectList, dobVerified });
   });
 
   app.get(['/api/notices/public', '/api/public/notices'], async (req: Request, res: Response) => {
@@ -25415,6 +25434,17 @@ async function startServer() {
         mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
       }
       broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated principal signature' });
+    }
+
+    // If linked to the Controller of Examinations signature
+    if (associatedEntity?.type === 'EXAM_CONTROLLER_SIGNATURE') {
+      (schoolSettings as any).examControllerSignature = cleanKey;
+      (schoolSettings as any).examControllerSignatureFileKey = cleanKey;
+      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+      if (mongoService.isConnected()) {
+        mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
+      }
+      broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated exam controller signature' });
     }
 
     broadcastRealtimeEvent('DOCUMENT', 'CREATE', record, { description: `Uploaded file ${record.originalFileName}` });

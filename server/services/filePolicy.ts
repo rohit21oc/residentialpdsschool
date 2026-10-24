@@ -64,7 +64,7 @@ export function canAttach(actor: Actor, entity: { type?: string; id?: string } |
   if (!own && !RECORDS_ROLES.includes(r)) return false;
   const t = up(entity?.type);
   if (!t) return true;
-  if (t === 'SCHOOL_LOGO' || t === 'PRINCIPAL_SIGNATURE') return SETTINGS_ROLES.includes(r);
+  if (t === 'SCHOOL_LOGO' || t === 'PRINCIPAL_SIGNATURE' || t === 'EXAM_CONTROLLER_SIGNATURE') return SETTINGS_ROLES.includes(r);
   if (t.startsWith('STUDENT')) return isStaffRole(r);
   if (t === 'STAFF' || t === 'STAFF_DOCUMENT') return RECORDS_ROLES.includes(r) || (!!actor.staffId && actor.staffId === entity?.id);
   return isStaffRole(r);

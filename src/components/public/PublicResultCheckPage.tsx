@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, CheckCircle2, Download, GraduationCap, Loader2, Printer, Search, RotateCcw } from 'lucide-react';
-import { ExamMark, SchoolSettings, Student } from '../../types';
+import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
-import { calculateEvaluation, getGradeRemark, getPromotionalStatus } from '../../utils/grading';
+import { getGradeRemark } from '../../utils/grading';
+import { buildMarksheet } from '../../utils/marksheetModel';
+import { exportReportCardToPdf } from '../../utils/reportCardPdfExporter';
 import { schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicResultCheckPageProps {
@@ -14,7 +16,6 @@ interface PublicResultCheckPageProps {
 }
 
 type PublicExam = { id: string; name: string; examType: string; academicSession: string; classIds: string[] };
-type PublicMark = ExamMark & { subjectCode?: string };
 
 const inputCls =
   'w-full min-h-11 px-3 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20';
@@ -23,7 +24,6 @@ const labelCls = 'block text-[13px] font-medium text-slate-700 mb-1.5';
 export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ settings, onBackToHome }) => {
   const sid = schoolIdentity(settings);
   const logo = getSchoolLogoSrc(settings.schoolLogo);
-  const sheetRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
 
   const [optionsState, setOptionsState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -36,7 +36,8 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
   const [error, setError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [student, setStudent] = useState<Student | null>(null);
-  const [marks, setMarks] = useState<PublicMark[]>([]);
+  const [marks, setMarks] = useState<ExamMark[]>([]);
+  const [subjectList, setSubjectList] = useState<Subject[]>([]);
   const [exporting, setExporting] = useState(false);
 
   const loadOptions = async () => {
@@ -82,6 +83,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
     if (!res.ok) {
       setStudent(null);
       setMarks([]);
+      setSubjectList([]);
       setError(
         res.status === 404
           ? 'No result found for these details. Check the number and date of birth, and that the class and exam are correct.'
@@ -90,7 +92,8 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
       return;
     }
     setStudent(res.student as Student);
-    setMarks(res.marks as PublicMark[]);
+    setMarks(res.marks);
+    setSubjectList(res.subjects);
   };
 
   // Bring the marksheet into view once it has loaded (phones show the form first).
@@ -107,57 +110,25 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const stats = useMemo(() => {
-    const total = marks.reduce((a, m) => a + (m.isAbsent ? 0 : m.marksObtained || 0), 0);
-    const max = marks.reduce((a, m) => a + (m.maxMarks || 0), 0);
-    const ev = calculateEvaluation(total, max);
-    // A failed or absent subject must not read as an overall pass just because the total is high.
-    const subjectNotCleared = marks.some((m) => m.isAbsent || m.status === 'FAIL');
-    const isPass = ev.status === 'PASS' && !subjectNotCleared;
-    return {
-      total,
-      max,
-      pct: ev.percentage,
-      grade: ev.grade,
-      status: isPass ? 'PASS' : 'FAIL',
-      badge: subjectNotCleared ? 'Subject not cleared' : getPromotionalStatus(total, max).badgeText,
-      isPass,
-    };
-  }, [marks]);
-
-  const fileName = `Marksheet_${(student?.name || 'student').replace(/[^A-Za-z0-9]+/g, '_')}_${(activeExam?.name || 'exam').replace(/[^A-Za-z0-9]+/g, '_')}.pdf`;
+  // The same model the school's own marksheet uses: one row per subject of the student's class.
+  const sheet = useMemo(() => buildMarksheet(subjectList, marks), [subjectList, marks]);
+  const isPass = sheet.result === 'PASS';
+  const resultText = sheet.result === 'NO MARKS' ? 'Not available' : sheet.result === 'INCOMPLETE' ? 'Incomplete' : sheet.result;
 
   const downloadPdf = async () => {
-    if (!sheetRef.current || exporting) return;
+    if (!student || !activeExam || exporting) return;
     setExporting(true);
     try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
-      const canvas = await html2canvas(sheetRef.current, {
-        scale: 2,
-        backgroundColor: '#ffffff',
-        useCORS: true,
-        windowWidth: 1024,
-        onclone: (doc) => {
-          const el = doc.getElementById('marksheet-sheet');
-          if (el) {
-            el.style.width = '794px';
-            el.style.maxWidth = 'none';
-            el.style.border = 'none';
-          }
-        },
+      // A text-based A4 PDF (sharp at any zoom, small file) with no signatures.
+      const ok = await exportReportCardToPdf({
+        variant: 'public',
+        settings,
+        student: { ...student, id: 'public-result' } as Student,
+        exam: { id: activeExam.id, title: activeExam.name, name: activeExam.name, academicSession: activeExam.academicSession } as unknown as Exam,
+        subjects: subjectList,
+        marksList: marks.map((m) => ({ ...m, studentId: 'public-result' })),
       });
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const margin = 8;
-      let w = pageW - margin * 2;
-      let h = (canvas.height * w) / canvas.width;
-      if (h > pageH - margin * 2) {
-        h = pageH - margin * 2;
-        w = (canvas.width * h) / canvas.height;
-      }
-      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - w) / 2, margin, w, h);
-      pdf.save(fileName);
+      if (!ok) throw new Error('export failed');
     } catch {
       setError('Could not create the PDF. Use Print and choose "Save as PDF" instead.');
     } finally {
@@ -276,7 +247,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 <span>Result found</span>
               </p>
-              {marks.length > 0 && (
+              {sheet.result !== 'NO MARKS' && (
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={downloadPdf} disabled={exporting} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-blue-900 px-4 text-[13px] font-semibold text-white hover:bg-blue-950 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
                     {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
@@ -294,14 +265,14 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
               )}
             </div>
 
-            {marks.length === 0 ? (
+            {sheet.result === 'NO MARKS' ? (
               <div className="rounded-xl border border-slate-200 bg-white p-6 text-center">
                 <p className="text-sm font-medium text-slate-900">{student.name}</p>
                 <p className="mt-1 text-sm text-slate-600">Marks for this examination have not been entered yet. Please check again later or contact the school office.</p>
                 <button type="button" onClick={reset} className="mt-4 min-h-10 rounded-lg border border-slate-300 px-4 text-[13px] font-semibold text-slate-800 hover:bg-slate-50">Check another</button>
               </div>
             ) : (
-              <div id="marksheet-sheet" ref={sheetRef} className="rounded-xl border border-slate-300 bg-white p-5 sm:p-8 print:border-none print:p-0">
+              <div className="rounded-xl border border-slate-300 bg-white p-5 sm:p-8 print:border-none print:p-0">
                 <div className="border-b-2 border-slate-900 pb-4 text-center">
                   {logo ? (
                     <img src={logo} onError={handleLogoError} alt={settings.schoolName} className="mx-auto h-20 w-20 object-contain" crossOrigin="anonymous" />
@@ -355,47 +326,45 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
                       </tr>
                     </thead>
                     <tbody>
-                      {marks.map((m, i) => (
-                        <tr key={m.id || i}>
-                          <td className={`${cell} font-semibold text-slate-900`}>{m.subjectName || `Subject ${i + 1}`}{m.subjectCode ? <span className="ml-1.5 font-mono font-normal text-slate-500">{m.subjectCode}</span> : null}</td>
-                          <td className={`${cell} text-center tabular-nums`}>{m.maxMarks}</td>
-                          <td className={`${cell} text-center font-semibold tabular-nums text-slate-900`}>{m.isAbsent ? 'AB' : m.marksObtained}</td>
-                          <td className={`${cell} text-center font-semibold ${m.status === 'FAIL' ? 'text-red-700' : 'text-slate-900'}`}>{m.isAbsent ? '-' : m.grade}</td>
-                          <td className={`${cell} text-slate-600`}>{m.isAbsent ? 'Absent' : m.remark || getGradeRemark(m.grade)}</td>
-                        </tr>
-                      ))}
+                      {sheet.rows.map((r) => {
+                        const sub = subjectList.find((x) => x.id === r.subjectId);
+                        return (
+                          <tr key={r.subjectId}>
+                            <td className={`${cell} font-semibold text-slate-900`}>{r.subjectName}{sub?.code ? <span className="ml-1.5 font-mono font-normal text-slate-500">{sub.code}</span> : null}</td>
+                            <td className={`${cell} text-center tabular-nums`}>{r.maxMarks}</td>
+                            <td className={`${cell} text-center font-semibold tabular-nums text-slate-900`}>{r.result === 'PENDING' ? '-' : r.isAbsent ? 'AB' : r.obtained}</td>
+                            <td className={`${cell} text-center font-semibold ${r.result === 'FAIL' ? 'text-red-700' : 'text-slate-900'}`}>{r.result === 'PENDING' || r.isAbsent ? '-' : r.grade}</td>
+                            <td className={`${cell} ${r.result === 'FAIL' || r.isAbsent ? 'text-red-700' : 'text-slate-600'}`}>{r.result === 'PENDING' ? 'Pending' : r.isAbsent ? 'Absent' : r.result === 'FAIL' ? 'Not cleared' : getGradeRemark(r.grade)}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                     <tfoot className="bg-slate-100 font-semibold text-slate-900">
                       <tr>
                         <td className={`${cell} text-right`}>Grand Total</td>
-                        <td className={`${cell} text-center tabular-nums`}>{stats.max}</td>
-                        <td className={`${cell} text-center tabular-nums`}>{stats.total}</td>
-                        <td className={`${cell} text-center ${stats.isPass ? '' : 'text-red-700'}`}>{stats.grade}</td>
-                        <td className={`${cell} uppercase ${stats.isPass ? 'text-emerald-700' : 'text-red-700'}`}>{stats.badge}</td>
+                        <td className={`${cell} text-center tabular-nums`}>{sheet.totalMax}</td>
+                        <td className={`${cell} text-center tabular-nums`}>{sheet.totalObtained}</td>
+                        <td className={`${cell} text-center ${isPass ? '' : 'text-red-700'}`}>{sheet.grade}</td>
+                        <td className={`${cell} uppercase ${isPass ? 'text-emerald-700' : 'text-red-700'}`}>{resultText}</td>
                       </tr>
                     </tfoot>
                   </table>
                 </div>
 
+                {sheet.pendingCount > 0 && (
+                  <p className="mt-3 text-xs text-slate-600">Marks for {sheet.pendingCount} subject{sheet.pendingCount > 1 ? 's' : ''} have not been entered yet, so the result is incomplete.</p>
+                )}
+
                 <div className="mt-5 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
                   {[
-                    ['Total Marks', `${stats.total} / ${stats.max}`, ''],
-                    ['Percentage', `${stats.pct}%`, stats.isPass ? '' : 'text-red-700'],
-                    ['Overall Grade', stats.grade, stats.isPass ? '' : 'text-red-700'],
-                    ['Result', stats.status, stats.isPass ? 'text-emerald-700' : 'text-red-700'],
+                    ['Total Marks', `${sheet.totalObtained} / ${sheet.totalMax}`, ''],
+                    ['Percentage', `${sheet.percentage.toFixed(1)}%`, isPass ? '' : 'text-red-700'],
+                    ['Overall Grade', sheet.grade, isPass ? '' : 'text-red-700'],
+                    ['Result', resultText, isPass ? 'text-emerald-700' : 'text-red-700'],
                   ].map(([k, v, c]) => (
                     <div key={k} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                       <p className="text-[11px] text-slate-500">{k}</p>
                       <p className={`mt-0.5 text-base font-bold tabular-nums text-slate-900 ${c}`}>{v}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-10 grid grid-cols-3 gap-4 text-center text-xs text-slate-700">
-                  {['Class Teacher', 'Exam In-charge', sid.principalName ? `Principal (${sid.principalName})` : 'Principal'].map((r) => (
-                    <div key={r}>
-                      <div className="mx-auto h-10 w-full max-w-[9rem] border-b border-slate-400" />
-                      <p className="mt-1.5 font-semibold">{r}</p>
                     </div>
                   ))}
                 </div>
