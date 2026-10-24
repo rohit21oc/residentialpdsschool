@@ -33,7 +33,7 @@
         "CAMERA",
         "POST_NOTIFICATIONS"
       ],
-      "versionCode": 1,
+      "versionCode": 6,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -46,7 +46,7 @@
       "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
       "cbseAffiliation": "10030206405",
       "schoolCode": "PDS-7821",
-      "productionApiUrl": "https://residentialpdsschool.onrender.com",
+      "productionApiUrl": "https://residentialpdsschool.in",
       "eas": {
         "projectId": "57c1b58e-2ffd-4a9b-9f51-0e118957f254"
       }
