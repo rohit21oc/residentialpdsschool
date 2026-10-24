@@ -28,6 +28,14 @@ t('every public page has a different title', () => {
 });
 t('login, portal and reset pages are noindex', () => {
   for (const p of ['/login', '/dashboard', '/students/12', '/reset-password']) assert.equal(pageSeo(p, s).robots, 'noindex,nofollow', p);
+  // Logged in: private pages show only the school name; sign-in pages and anonymous visitors keep "Sign in | ..."
+  for (const p of ['/dashboard', '/students', '/students/12']) {
+    assert.equal(pageSeo(p, s, { signedIn: true }).title, pageSeo('/x', s).title.replace(/^Sign in \| /, ''), p);
+    assert.equal(pageSeo(p, s, { signedIn: true }).robots, 'noindex,nofollow', p);
+    assert.ok(pageSeo(p, s).title.startsWith('Sign in | '), p);
+  }
+  for (const p of ['/login', '/reset-password']) assert.ok(pageSeo(p, s, { signedIn: true }).title.startsWith('Sign in | '), p);
+  assert.ok(pageSeo('/about', s, { signedIn: true }).title.startsWith('About Us | '));
 });
 t('site base url: env, then saved website, then request; bad values ignored', () => {
   assert.equal(siteBaseUrl(s, 'http://localhost:3000', ''), 'https://school.example.in');
