@@ -1,6 +1,7 @@
 // Authoritative School Management System API - Dynamic MongoDB Architecture
 // All production data is synchronized with MongoDB Atlas endpoints.
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
+import { clearAllStaffDrafts } from '../utils/staffDraftStorage';
 import { isMonthOnOrAfterEnrollmentDate } from '../utils/feeDateHelper';
 
 // Shown only until the saved School Settings arrive from the server. No contact,
@@ -1524,6 +1525,7 @@ class SchoolApiService {
   }
 
   logout() {
+    clearAllStaffDrafts();
     this.addAudit('USER_LOGOUT', 'User', this.cache.currentUser.id, 'User logged out');
     const defaultUser: User = {
       id: this.cache.adminAccounts?.[0]?.id || 'admin-1',

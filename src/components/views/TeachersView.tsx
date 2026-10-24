@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Download,
   AlertCircle,
@@ -66,6 +66,17 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   // Staff List State
   const [staffList, setStaffList] = useState<TeacherStaff[]>(() => api.getStaff());
+
+  // After a page reload the list is built before the server data arrives: fetch it and show it.
+  useEffect(() => {
+    let cancelled = false;
+    api.syncStaff().then((fresh) => {
+      if (!cancelled && Array.isArray(fresh)) setStaffList([...fresh]);
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Real-time synchronization listener for Staff/Teachers
   useRealtimeListener(['TEACHER', 'SESSION'], () => {
@@ -543,11 +554,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 font-mono font-semibold">
-            ID: <span className="text-blue-900">PDS + 4 Digits</span>
-          </div>
-
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => { void downloadBlankForm('staff', settings); }}

@@ -10895,6 +10895,8 @@ async function startServer() {
     const payload: Record<string, any> = { ...req.body };
     for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete payload[key];
     delete payload.id;
+    const applySalaryToUnpaid = payload.applySalaryToUnpaid === true;
+    delete payload.applySalaryToUnpaid;
     const inchargeErr = validateClassIncharge(payload, currentStaff as any);
     if (inchargeErr) {
       res.status(400).json({ success: false, error: inchargeErr });
@@ -10921,6 +10923,22 @@ async function startServer() {
     const canEditFinancial = isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(actorRole);
     if (!canEditFinancial) {
       for (const key of [...STAFF_FINANCIAL_FIELDS, 'payrollInformation']) delete payload[key];
+    }
+    // Bank and tax details are plain text: clean them so a stray space or lower-case letter is not saved.
+    for (const key of ['bankAccountNo', 'ifscCode', 'bankName', 'bankBranch', 'panNumber', 'uanNumber']) {
+      if (typeof payload[key] === 'string') payload[key] = payload[key].trim().slice(0, 60);
+    }
+    if (typeof payload.ifscCode === 'string') payload.ifscCode = payload.ifscCode.toUpperCase();
+    if (typeof payload.panNumber === 'string') payload.panNumber = payload.panNumber.toUpperCase();
+    const bankValueChanged = (k: string) => payload[k] !== undefined && String(payload[k] || '') !== String((currentStaff as any)[k] || '');
+    if (payload.panNumber && bankValueChanged('panNumber') && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(payload.panNumber)) {
+      return res.status(400).json({ success: false, error: 'PAN number is not valid (it looks like ABCDE1234F).' });
+    }
+    if (payload.ifscCode && bankValueChanged('ifscCode') && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(payload.ifscCode)) {
+      return res.status(400).json({ success: false, error: 'IFSC code is not valid (it looks like SBIN0001234).' });
+    }
+    if (payload.uanNumber && bankValueChanged('uanNumber') && !/^\d{12}$/.test(payload.uanNumber)) {
+      return res.status(400).json({ success: false, error: 'UAN must be 12 digits.' });
     }
 
     // An older form may still send Additional Subjects: fold them into Subject Expertise instead of storing a second list.
@@ -11067,7 +11085,35 @@ async function startServer() {
     // Synchronize class teacher assignment with classes collection
     await syncTeacherClassAssignment(staff[index]);
 
+    // Salary change: record it, and (when asked) recalculate months already calculated but not yet paid.
+    const salaryBefore = getConfiguredMonthlySalary(previousRecord);
+    const salaryAfter = getConfiguredMonthlySalary(staff[index]);
+    const salaryChangedNow = canEditFinancial && salaryAfter !== salaryBefore;
+    let unpaidRecalculated = 0;
+    if (salaryChangedNow && applySalaryToUnpaid && salaryAfter > 0) {
+      const unpaidMonths = Array.from(new Set(
+        staffPayroll
+          .filter((p) => p.paymentStatus !== 'PAID' && (p.staffId === id || (p.employeeId && staff[index].employeeId && String(p.employeeId).toUpperCase() === String(staff[index].employeeId).toUpperCase())))
+          .map((p) => p.payrollMonth || String(p.salaryPeriodStart || '').substring(0, 7))
+          .filter((m): m is string => /^\d{4}-\d{2}$/.test(String(m)))
+      ));
+      const touched: StaffPayrollRecord[] = [];
+      for (const m of unpaidMonths) {
+        const out = await runAutomatedMonthlySalaryGeneration({
+          targetYear: Number(m.slice(0, 4)),
+          targetMonthIndex: Number(m.slice(5, 7)),
+          force: true,
+          onlyStaffId: id,
+          generatedBy: actor?.name || actor?.id,
+        });
+        touched.push(...out.changedRecords);
+      }
+      unpaidRecalculated = touched.length;
+      if (touched.length > 0) await persistPayrollRecords(touched);
+    }
+
     const changeNotes = [
+      salaryChangedNow ? `salary ₹${salaryBefore.toLocaleString('en-IN')} → ₹${salaryAfter.toLocaleString('en-IN')}${applySalaryToUnpaid ? ` (${unpaidRecalculated} unpaid month${unpaidRecalculated === 1 ? '' : 's'} recalculated)` : ''}` : '',
       roleChanging ? `role ${targetRoleNow} → ${newRole}` : '',
       statusChanging ? `access ${accountBlocked ? 'disabled' : 'enabled'}` : '',
       employeeIdChanging ? `employee ID ${previousRecord.employeeId} → ${staff[index].employeeId}` : '',
@@ -14908,6 +14954,8 @@ async function startServer() {
     targetMonthIndex?: number;
     force?: boolean;
     generatedBy?: string;
+    /** Only recalculate this one staff member (used when their salary is changed). */
+    onlyStaffId?: string;
   }): Promise<{
     newlyGenerated: StaffPayrollRecord[];
     updated: number;
@@ -14987,6 +15035,7 @@ async function startServer() {
         const { monthName, payrollMonth, endDate } = getMonthPeriodMeta(target.year, target.monthIndex);
 
         for (const st of staff) {
+          if (options?.onlyStaffId && st.id !== options.onlyStaffId) continue;
           const joining = getSalaryStartDate(st);
           if (joining && joining > endDate) {
             skipped++;

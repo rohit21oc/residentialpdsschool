@@ -1,4 +1,5 @@
 import { unregisterWebPush } from './webPush';
+import { clearAllStaffDrafts } from '../utils/staffDraftStorage';
 import {
   User,
   UserRole,
@@ -222,7 +223,8 @@ class AuthService {
     }
   }
 
-  public async logout(): Promise<void> {
+  /** `keepDrafts`: the session simply ran out, so a half-filled form is kept for when the person signs in again. */
+  public async logout(options?: { keepDrafts?: boolean }): Promise<void> {
     const token = this.getToken();
     // While the session is still valid: this browser stops receiving this person's notifications.
     await unregisterWebPush();
@@ -244,6 +246,8 @@ class AuthService {
       localStorage.removeItem(STORAGE_TYPE_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(USER_KEY);
+      // A half-filled staff form (it can hold bank details) must not stay on a shared computer.
+      if (!options?.keepDrafts) clearAllStaffDrafts();
     }
   }
 
@@ -450,7 +454,7 @@ class AuthService {
         }
       }
       if (res.status === 401) {
-        await this.logout();
+        await this.logout({ keepDrafts: true });
         return { success: false };
       }
     } catch (e) {
