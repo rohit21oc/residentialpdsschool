@@ -30,7 +30,16 @@
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",
-        "CAMERA"
+        "CAMERA",
+        "POST_NOTIFICATIONS"
+      ],
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "extra": {
@@ -72,10 +81,11 @@
         "expo-image-picker",
         {
           "photosPermission": "Choose a photo from your gallery to use as your profile picture.",
-          "cameraPermission": false,
+          "cameraPermission": "The camera is used to scan student and staff ID cards to mark attendance.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/withReleaseSigning"
     ],
     "runtimeVersion": {
       "policy": "fingerprint"

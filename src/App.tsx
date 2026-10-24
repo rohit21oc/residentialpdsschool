@@ -42,6 +42,7 @@ import {
   ParsedRoute,
 } from './services/routerService';
 import { SchoolSettings, User, hasPermission } from './types';
+import { PublicLegalPage } from './components/public/PublicLegalPage';
 import { applySchoolFavicon } from './utils/favicon';
 import { UserRolePermissionsView } from './components/views/UserRolePermissionsView';
 
@@ -333,6 +334,18 @@ export default function App() {
           setOpenForgotInLogin(false);
           navigate('/');
         }}
+      />
+    );
+  }
+
+  // 2.6. Legal pages (/privacy-policy, /cookie-policy)
+  if (currentRoute.view === 'privacy' || currentRoute.view === 'cookies') {
+    return (
+      <PublicLegalPage
+        doc={currentRoute.view === 'cookies' ? 'cookies' : 'privacy'}
+        settings={settings}
+        onBackToHome={() => navigate('/')}
+        onNavigate={(path) => navigate(path)}
       />
     );
   }

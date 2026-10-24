@@ -12,6 +12,7 @@ import {
   Headphones,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
+import { useConsent, openCookieSettings } from '../../utils/cookieConsent';
 import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicContactSectionProps {
@@ -19,6 +20,7 @@ interface PublicContactSectionProps {
 }
 
 export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ settings }) => {
+  const { embeds: embedsAllowed } = useConsent();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
@@ -187,16 +189,26 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
                 </a>
               </div>
 
-              {/* Satellite view map iframe with t=k parameter */}
-              <div className="w-full h-72 sm:h-80 bg-slate-200">
-                <iframe
-                  title="Residential PDS Public School Sheohar Satellite Map"
-                  src="https://maps.google.com/maps?q=26.5125425,85.2891106&t=k&z=17&ie=UTF8&iwloc=&output=embed"
-                  width="100%"
-                  height="100%"
-                  style={{ border: 0 }}
-                  loading="lazy"
-                />
+              {/* Map: loads Google content only after the visitor allows embedded content */}
+              <div className="w-full h-72 sm:h-80 bg-slate-100">
+                {embedsAllowed ? (
+                  <iframe
+                    title="Residential PDS Public School Sheohar Satellite Map"
+                    src="https://maps.google.com/maps?q=26.5125425,85.2891106&t=k&z=17&ie=UTF8&iwloc=&output=embed"
+                    width="100%"
+                    height="100%"
+                    style={{ border: 0 }}
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+                    <MapPin className="h-6 w-6 text-slate-400" aria-hidden="true" />
+                    <p className="max-w-xs text-sm text-slate-600">The map is provided by Google and is hidden because embedded content is turned off.</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button type="button" onClick={openCookieSettings} className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-800 hover:bg-slate-50">Change cookie settings</button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Location Bar without displaying raw numeric coordinates */}
