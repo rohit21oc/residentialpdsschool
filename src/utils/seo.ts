@@ -73,7 +73,12 @@ const firstPhone = (s: S): string => {
 
 const clip = (t: string, n = 158) => (t.length <= n ? t : `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}…`);
 
-export function pageSeo(pathname: string, settings: S = {}): PageSeo {
+/**
+ * SEO data for a path. `opts.signedIn`: the visitor is logged in, so a private (staff / account) page shows just the
+ * school name in the tab instead of "Sign in | ...". Server-rendered HTML never passes it, so first loads and crawlers
+ * still get the sign-in title, and every private page stays noindex either way.
+ */
+export function pageSeo(pathname: string, settings: S = {}, opts: { signedIn?: boolean } = {}): PageSeo {
   const path = normalizeSeoPath(pathname);
   const name = str(settings.schoolName) || 'School';
   const place = placeText(settings);
@@ -111,7 +116,13 @@ export function pageSeo(pathname: string, settings: S = {}): PageSeo {
     return { title: clip(`Management & Leadership | ${name}`, 62), description: clip(`Meet the management and leadership team of ${name}${inPlace}.`), canonicalPath: '/management', robots: 'index,follow', crumb: 'Management' };
   }
   // Sign-in, reset links and every staff / account page
-  return { title: `Sign in | ${name}`, description: `Sign in to the ${name} school portal.`, canonicalPath: path, robots: 'noindex,nofollow' };
+  const title = opts.signedIn && !isSignInPath(path) ? name : `Sign in | ${name}`;
+  return { title, description: `Sign in to the ${name} school portal.`, canonicalPath: path, robots: 'noindex,nofollow' };
+}
+
+/** Pages that are about signing in, so they keep the "Sign in" title even for a logged-in visitor. */
+function isSignInPath(path: string): boolean {
+  return /^\/(login|signin|sign-in|reset-password|forgot-password)(\/|$)/i.test(path);
 }
 
 /** https://host without a trailing slash. A saved website that is not a real https/http URL is ignored. */

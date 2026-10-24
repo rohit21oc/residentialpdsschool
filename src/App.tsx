@@ -224,8 +224,8 @@ export default function App() {
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     let base = '';
     try { base = canonical?.href ? new URL(canonical.href).origin : ''; } catch { base = ''; }
-    applySeoToDocument(pageSeo(currentRoute.pathname, settings as any), base);
-  }, [currentRoute.pathname, settings.schoolName, settings.schoolAddress, settings.currentAcademicSession]);
+    applySeoToDocument(pageSeo(currentRoute.pathname, settings as any, { signedIn: Boolean(currentUser) }), base);
+  }, [currentRoute.pathname, settings.schoolName, settings.schoolAddress, settings.currentAcademicSession, Boolean(currentUser)]);
 
   const activeModule = currentRoute.module;
 
