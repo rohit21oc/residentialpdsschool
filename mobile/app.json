@@ -2,7 +2,6 @@
   "expo": {
     "name": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
     "slug": "residentialpdsschool",
-    "owner": "decodewithrohits-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "platforms": [
@@ -46,10 +45,7 @@
       "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
       "cbseAffiliation": "10030206405",
       "schoolCode": "PDS-7821",
-      "productionApiUrl": "https://residentialpdsschool.in",
-      "eas": {
-        "projectId": "57c1b58e-2ffd-4a9b-9f51-0e118957f254"
-      }
+      "productionApiUrl": "https://residentialpdsschool.in"
     },
     "plugins": [
       [
@@ -87,15 +83,9 @@
       ],
       "./plugins/withReleaseSigning"
     ],
-    "runtimeVersion": {
-      "policy": "fingerprint"
-    },
+    "runtimeVersion": "1.0.0",
     "updates": {
-      "url": "https://u.expo.dev/57c1b58e-2ffd-4a9b-9f51-0e118957f254",
-      "fallbackToCacheTimeout": 3000,
-      "requestHeaders": {
-        "expo-channel-name": "production"
-      }
+      "enabled": false
     }
   }
 }

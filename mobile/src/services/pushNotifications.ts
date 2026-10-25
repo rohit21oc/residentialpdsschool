@@ -67,7 +67,7 @@ export async function getPushPermission(): Promise<PushPermission> {
 
 async function currentToken(): Promise<{ token?: string; error?: PushSetupResult }> {
   const projectId = (Constants as any)?.expoConfig?.extra?.eas?.projectId || (Constants as any)?.easConfig?.projectId;
-  if (!projectId) return { error: { ok: false, reason: 'NO_PROJECT_ID', message: 'This build has no notification project id.' } };
+  if (!projectId) return { error: { ok: false, reason: 'NO_PROJECT_ID', message: 'Phone notifications are not switched on in this version of the app. Messages and notices still show inside the app.' } };
   try {
     const t = await Notifications.getExpoPushTokenAsync({ projectId });
     return { token: t.data };
