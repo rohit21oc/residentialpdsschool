@@ -176,8 +176,6 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
   const [payrollHistory, setPayrollHistory] = useState<StaffPayrollRecord[]>(() =>
     api.getStaffPayroll(staff.id)
   );
-  const [isDisburseSalaryOpen, setIsDisburseSalaryOpen] = useState(false);
-  const [disburseMonth, setDisburseMonth] = useState('March 2026');
   const [selectedDetailRecord, setSelectedDetailRecord] = useState<StaffPayrollRecord | null>(null);
   const [selectedPrintRecord, setSelectedPrintRecord] = useState<StaffPayrollRecord | null>(null);
   const [selectedPayRecord, setSelectedPayRecord] = useState<StaffPayrollRecord | null>(null);
@@ -379,41 +377,6 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     }
     api.updateStaffLeaveStatus(leaveId, status, 'Principal Office', 'Approved via Staff Registry');
     setLeaves(api.getStaffLeaves(staff.id));
-  };
-
-  const handleRecordPayment = () => {
-    const basic = typeof staff.salary === 'number' ? staff.salary : (staff.salary?.basic || 50000);
-    const allowancesVal = Math.round(basic * 0.2);
-    const deductionsVal = Math.round(basic * 0.08);
-    const net = basic + allowancesVal - deductionsVal;
-
-    api.recordStaffSalaryPayment({
-      staffId: staff.id,
-      staffName: staff.name,
-      employeeId: staff.employeeId,
-      month: disburseMonth,
-      year: 2026,
-      basicSalary: basic,
-      allowances: {
-        hra: Math.round(basic * 0.1),
-        da: Math.round(basic * 0.1),
-      },
-      deductions: {
-        pf: Math.round(basic * 0.05),
-        tds: Math.round(basic * 0.03),
-      },
-      totalAllowances: allowancesVal,
-      totalDeductions: deductionsVal,
-      netSalary: net,
-      paymentStatus: 'PAID',
-      paymentDate: new Date().toISOString().substring(0, 10),
-      paymentMethod: 'BANK_TRANSFER',
-      transactionReference: `CMS-SAL-${Date.now().toString().slice(-6)}`,
-      remarks: 'Automated monthly bank transfer',
-    });
-
-    setPayrollHistory(api.getStaffPayroll(staff.id));
-    setIsDisburseSalaryOpen(false);
   };
 
   return (
@@ -1486,16 +1449,6 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 </p>
               </div>
 
-              {(isSuperAdmin || currentUserRole === 'ACCOUNTANT' || currentUserRole === 'PRINCIPAL') && (
-                <button
-                  type="button"
-                  onClick={() => setIsDisburseSalaryOpen(true)}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors shadow-2xs flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Record Salary Disbursement</span>
-                </button>
-              )}
             </div>
 
             {/* Top Cards: Configured Salary and UAN Number only */}
@@ -1507,7 +1460,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                   ? staff.salary
                   : typeof staff.salary === 'object' && (staff.salary.net || staff.salary.basic || staff.salary.monthly)
                   ? Number(staff.salary.net || staff.salary.basic || staff.salary.monthly)
-                  : 30000;
+                  : 0;
               const latestSlip = payrollHistory[0] || null;
 
               return (
@@ -1518,7 +1471,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                         Configured Monthly Salary
                       </span>
                       <div className="text-2xl font-black text-slate-900 font-mono mt-1">
-                        ₹{configuredSalary.toLocaleString('en-IN')}
+                        {configuredSalary > 0 ? `₹${configuredSalary.toLocaleString('en-IN')}` : 'Not set'}
                       </div>
                       <span className="text-[10px] text-slate-500">
                         Full institutional monthly compensation
@@ -1544,7 +1497,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                           Current Month's Payroll Status
                         </span>
                         <h4 className="text-base font-bold text-slate-900">
-                          {latestSlip ? latestSlip.month : 'Current Month (October 2026)'}
+                          {latestSlip ? latestSlip.month : 'No salary calculated yet'}
                         </h4>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1788,53 +1741,6 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               </div>
             </div>
 
-            {/* Disburse Modal */}
-            {isDisburseSalaryOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-                <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                    <h4 className="font-bold text-slate-900">Record Salary for {staff.name}</h4>
-                    <button
-                      type="button"
-                      onClick={() => setIsDisburseSalaryOpen(false)}
-                      className="text-slate-400 hover:text-slate-600"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-slate-700 font-medium mb-1">Salary Month</label>
-                      <input
-                        type="text"
-                        value={disburseMonth}
-                        onChange={(e) => setDisburseMonth(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                      />
-                    </div>
-                    <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200 text-emerald-900 text-xs">
-                      Amount: <strong>₹{formatSalary(staff.salary)}</strong> via Bank Direct Deposit.
-                    </div>
-                    <div className="flex justify-end gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setIsDisburseSalaryOpen(false)}
-                        className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRecordPayment}
-                        className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold"
-                      >
-                        Confirm Disbursement
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
