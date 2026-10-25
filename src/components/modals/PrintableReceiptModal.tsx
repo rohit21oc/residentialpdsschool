@@ -190,11 +190,13 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 gap-1.5 sm:gap-2 p-2 sm:p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[9.5px] sm:text-[9px] print:text-[9px] mb-1.5">
           {/* Row 1 */}
           <div>
-            <span className="text-slate-500 block text-[8px] leading-tight">Receipt / Invoice No</span>
-            <strong className="text-blue-950 font-mono font-bold text-[9.5px] truncate block" title={`${payment.receiptNumber || 'REC-N/A'} • ${invoiceNumStr}`}>
+            <span className="text-slate-500 block text-[8px] leading-tight">Receipt No.</span>
+            <strong className="text-blue-950 font-mono font-bold text-[9.5px] break-all block">
               {payment.receiptNumber || 'REC-N/A'}
-              <span className="text-slate-500 font-normal text-[8px] ml-1">({invoiceNumStr})</span>
             </strong>
+            {invoiceNumStr && invoiceNumStr !== 'INV-AUTO' && (
+              <span className="text-slate-600 font-mono text-[8px] break-all block leading-tight mt-0.5">Invoice {invoiceNumStr}</span>
+            )}
           </div>
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Date of Deposit</span>
