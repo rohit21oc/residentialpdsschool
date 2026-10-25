@@ -100,6 +100,19 @@ export async function getLogoBase64Async(settings?: SchoolSettings): Promise<str
   return null;
 }
 
+/** Prints text in the cell width: shrinks the font down to `minSize`, and only shortens with ".." if it still does not fit. */
+function fitText(doc: jsPDF, text: string, x: number, y: number, maxWidth: number, size: number, minSize = 5) {
+  let fs = size;
+  doc.setFontSize(fs);
+  while (fs > minSize && doc.getTextWidth(text) > maxWidth) {
+    fs -= 0.2;
+    doc.setFontSize(fs);
+  }
+  let out = text;
+  while (out.length > 4 && doc.getTextWidth(out) > maxWidth) out = out.slice(0, -1);
+  doc.text(out === text ? text : `${out.trimEnd()}..`, x, y);
+}
+
 /**
  * Draws a single receipt slip (either SCHOOL COPY or STUDENT COPY)
  * strictly within the assigned vertical bounds (startY to startY + 132mm).
@@ -290,7 +303,9 @@ function drawReceiptSlip(
 
   // 6. Meta Grid: 5 Columns x 2 Rows
   const metaY = startY + 19;
-  const metaHeight = 17;
+  // Row 2 sits a little lower so the invoice number can have its own line under the receipt number.
+  const rowGap = 3;
+  const metaHeight = 17 + rowGap;
   doc.setFillColor(248, 250, 252); // slate-50
   doc.setDrawColor(226, 232, 240); // slate-200
   doc.setLineWidth(0.2);
@@ -310,12 +325,25 @@ function drawReceiptSlip(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(5.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Receipt / Inv No.`, col1X, r1LabelY);
+  doc.text('Receipt No.', col1X, r1LabelY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.0);
+  doc.setFontSize(7.5);
   doc.setTextColor(15, 23, 42);
-  const rcptInvStr = `${payment.receiptNumber || 'REC-N/A'}${invoiceNumStr ? ` (${invoiceNumStr})` : ''}`;
-  doc.text(rcptInvStr.length > 24 ? rcptInvStr.substring(0, 22) + '..' : rcptInvStr, col1X, r1ValueY);
+  doc.text(String(payment.receiptNumber || 'REC-N/A'), col1X, r1ValueY);
+  // The invoice number is printed in full on its own line, shrinking a little if it is long.
+  const invoiceLine = invoiceNumStr && invoiceNumStr !== 'INV-AUTO' ? `Invoice ${invoiceNumStr}` : '';
+  if (invoiceLine) {
+    const roomMm = col2X - col1X - 2;
+    let invSize = 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(invSize);
+    while (invSize > 4.4 && doc.getTextWidth(invoiceLine) > roomMm) {
+      invSize -= 0.2;
+      doc.setFontSize(invSize);
+    }
+    doc.setTextColor(71, 85, 105);
+    doc.text(invoiceLine, col1X, r1ValueY + 3);
+  }
 
   // Col 2: Date of Deposit
   doc.setFont('helvetica', 'normal');
@@ -346,7 +374,7 @@ function drawReceiptSlip(
   doc.setFontSize(7.5);
   doc.setTextColor(11, 31, 75);
   const studentNameStr = student?.name || payment.studentName || 'Student';
-  doc.text(studentNameStr.length > 19 ? studentNameStr.substring(0, 17) + '...' : studentNameStr, col4X, r1ValueY);
+  fitText(doc, studentNameStr, col4X, r1ValueY, col5X - col4X - 2, 7.5);
 
   // Col 5: Class & Section
   doc.setFont('helvetica', 'normal');
@@ -360,8 +388,8 @@ function drawReceiptSlip(
   doc.text(classSecStr, col5X, r1ValueY);
 
   // Row 2
-  const r2LabelY = metaY + 11.5;
-  const r2ValueY = metaY + 15.2;
+  const r2LabelY = metaY + 11.5 + rowGap;
+  const r2ValueY = metaY + 15.2 + rowGap;
 
   // Col 1: Payment Mode
   doc.setFont('helvetica', 'normal');
@@ -379,9 +407,8 @@ function drawReceiptSlip(
   doc.setTextColor(100, 116, 139);
   doc.text('Transaction Ref / No.', col2X, r2LabelY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(transactionRef.length > 22 ? 5.8 : transactionRef.length > 17 ? 6.4 : 7.0);
   doc.setTextColor(15, 23, 42);
-  doc.text(transactionRef.length > 28 ? transactionRef.substring(0, 26) + '...' : transactionRef, col2X, r2ValueY);
+  fitText(doc, transactionRef, col2X, r2ValueY, col3X - col2X - 2, 7.0);
 
   // Col 3: Period / Fee Month
   doc.setFont('helvetica', 'normal');
@@ -389,9 +416,8 @@ function drawReceiptSlip(
   doc.setTextColor(100, 116, 139);
   doc.text('Period / Fee Month', col3X, r2LabelY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(periodLabel.length > 20 ? 6.2 : 7.2);
   doc.setTextColor(15, 23, 42);
-  doc.text(periodLabel.length > 26 ? periodLabel.substring(0, 24) + '...' : periodLabel, col3X, r2ValueY);
+  fitText(doc, periodLabel, col3X, r2ValueY, col4X - col3X - 2, 7.2);
 
   // Col 4: Parent / Guardian
   doc.setFont('helvetica', 'normal');
@@ -402,7 +428,7 @@ function drawReceiptSlip(
   doc.setFontSize(7.0);
   doc.setTextColor(15, 23, 42);
   const parentNameStr = student?.fatherName || student?.guardianName || student?.parentName || 'Parent / Guardian';
-  doc.text(parentNameStr.length > 19 ? parentNameStr.substring(0, 17) + '...' : parentNameStr, col4X, r2ValueY);
+  fitText(doc, parentNameStr, col4X, r2ValueY, col5X - col4X - 2, 7.0);
 
   // Col 5: Payment Status
   doc.setFont('helvetica', 'normal');
