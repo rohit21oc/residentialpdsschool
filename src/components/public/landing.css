@@ -131,7 +131,8 @@
 /* ---------------- Hero ---------------- */
 .lp-hero {
   background: var(--lp-navy);
-  margin-top: calc(var(--lp-nav-h, 88px) * -1); /* runs under the floating navigation, never over the top strip */
+  /* The floating navigation sits over the top of the hero (it takes no space itself), so the hero only
+     keeps room for it and can never run up over the contact strip. */
   padding-top: var(--lp-nav-h, 88px);
 }
 .lp-hero__photo {

@@ -80,17 +80,23 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
 
   // The hero is pulled up under this floating bar. Measure the bar so the pull-up equals its real height
   // (a fixed value overlapped the top contact strip and clipped it on phones, where the strip wraps).
-  const navRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
     const measure = () => {
-      const el = navRef.current;
-      if (!el) return;
+      // The bar gets slimmer after scrolling; only the resting size decides how much room the hero keeps.
       if (window.scrollY > 8 && document.documentElement.style.getPropertyValue('--lp-nav-h')) return;
       document.documentElement.style.setProperty('--lp-nav-h', `${el.offsetHeight}px`);
     };
     measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   const handleLinkClick = (id: string) => {
@@ -104,10 +110,10 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
 
   return (
     <>
-      <header
-        ref={navRef}
-        className="lp-nav sticky top-0 z-40 w-full px-2 sm:px-4 pt-2 sm:pt-3"
-      >
+      {/* The header takes no space of its own (h-0): the bar floats over the top of the hero and can never
+          cover the contact strip above it. The measured wrapper below tells the hero how much room to leave. */}
+      <header className="lp-nav sticky top-0 z-40 w-full h-0">
+        <div ref={navRef} className="px-2 sm:px-4 pt-2 sm:pt-3">
         <div
           className={`lp-nav__bar max-w-7xl mx-auto px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 rounded-[28px] border transition-all duration-300 ease-in-out ${
             isScrolled ? 'is-scrolled py-1.5' : 'py-2'
@@ -465,6 +471,7 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
               <Menu className="w-5 h-5 text-[#0B1F4B]" />
             </button>
           </div>
+        </div>
         </div>
       </header>
 
