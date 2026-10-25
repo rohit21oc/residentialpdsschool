@@ -82,7 +82,7 @@ Output: `mobile/android/app/build/outputs/apk/release/app-release.apk`. Copy it 
 | `Java heap space` / `OutOfMemoryError` | Already set to 4 GB in `gradle.properties` by the plugin. Close other apps; on a 4 GB PC use `-Xmx3072m`. |
 | `NDK not configured` / `ndkVersion ... not found` | SDK Manager > SDK Tools > NDK (Side by side) > install the version shown in the error. |
 | `Unsupported class file major version` | Use Studio's JDK 17: Settings > Build Tools > Gradle > Gradle JDK = `jbr-17` / "Embedded JDK". |
-| `google-services.json is missing` or wrong package | The file must be at `mobile/google-services.json` with package `com.pds.schoolerp`; run prebuild again. |
+| `google-services.json is missing` or wrong package | The file must be at `mobile/google-services.json` with the package set in `app.json` (`in.residentialpdsschool.app`); run prebuild again. If it is for another package it is skipped and the app builds without push. |
 | `bundleRelease needs your upload key` | Create `keystore.properties` (section C). |
 | `Keystore file not found` | Fix `storeFile` (relative to `mobile/android/app`). |
 | Play: "Version code 1 has already been used" | Increase `android.versionCode` (section F). |
