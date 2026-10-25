@@ -1,5 +1,10 @@
 # Build the app bundle (.aab) and APK with Android Studio
 
+**No Expo or EAS account is needed.** `app.json` has no Expo `owner`, `projectId` or update URL, so the build never talks to Expo's servers. Everything below runs on your PC. Consequences:
+- Phone push notifications are off in this build (they need an Expo project id or a Firebase setup). Messages, notices and the bell inside the app still work.
+- OTA updates are off (`updates.enabled: false`): every change goes out as a new `.aab` with a higher `android.versionCode`.
+- To go back to EAS cloud builds later, run `npx eas-cli init` in `mobile/` (it adds `owner` and `projectId` again).
+
 The native `android/` folder is generated from `app.json` and the plugins, and is not committed. Generate it again whenever `app.json`, a plugin or a native dependency changes.
 
 ## A. One-time setup on your PC
