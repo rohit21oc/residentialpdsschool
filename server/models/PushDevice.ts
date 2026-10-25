@@ -4,7 +4,7 @@ import mongoose, { Schema } from 'mongoose';
 const PushDeviceSchema = new Schema(
   {
     key: { type: String, required: true, unique: true, index: true },
-    kind: { type: String, enum: ['EXPO', 'WEB'], required: true },
+    kind: { type: String, enum: ['EXPO', 'FCM', 'WEB'], required: true },
     userId: { type: String, required: true, index: true },
     role: { type: String },
     studentIds: { type: [String], default: [] },

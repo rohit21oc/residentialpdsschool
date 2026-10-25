@@ -1,7 +1,7 @@
 # Build the app bundle (.aab) and APK with Android Studio
 
 **No Expo or EAS account is needed.** `app.json` has no Expo `owner`, `projectId` or update URL, so the build never talks to Expo's servers. Everything below runs on your PC. Consequences:
-- Phone push notifications are off in this build (they need an Expo project id or a Firebase setup). Messages, notices and the bell inside the app still work.
+- Phone push notifications use Firebase directly (no Expo). They switch on once `google-services.json` is in `mobile/` before prebuild AND the server has `FIREBASE_SERVICE_ACCOUNT_JSON` (see section P). Without them the app still works; messages, notices and the bell inside the app just do not buzz the phone.
 - OTA updates are off (`updates.enabled: false`): every change goes out as a new `.aab` with a higher `android.versionCode`.
 - To go back to EAS cloud builds later, run `npx eas-cli init` in `mobile/` (it adds `owner` and `projectId` again).
 
@@ -96,3 +96,12 @@ Output: `mobile/android/app/build/outputs/apk/release/app-release.apk`. Copy it 
 
 ## I. Expo Go note
 Remote push notifications do not work in Expo Go on Android. For local testing use a development build: `cd mobile && npx expo run:android` (phone with USB debugging, or an emulator).
+
+
+## P. Turning on push notifications (Firebase, no Expo)
+
+1. Firebase console > your project > add an Android app with package `in.residentialpdsschool.app`. Download `google-services.json` into `mobile/` (next to `app.json`). It is not secret-sensitive like a key, but do not commit it.
+2. Firebase console > Project settings > Service accounts > Generate new private key. This JSON is a SECRET. Never put it in the repo or in chat.
+3. On the server (MilesWeb) open `~/school-api/.env` and add `FIREBASE_SERVICE_ACCOUNT_JSON=` followed by the whole JSON on one line (or its base64: `base64 -w0 key.json`). Restart the Node app.
+4. Rebuild the app (`npx expo prebuild --platform android`, then `bundleRelease`) and install it. Sign in, allow notifications, then use "Send me a test" in the app.
+5. If the test says no device or nothing arrives: check `server.log` for `[push] Firebase` lines.
