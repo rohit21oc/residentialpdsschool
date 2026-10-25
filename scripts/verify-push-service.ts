@@ -26,6 +26,7 @@ const sent: Array<{ kind: string; keys: string[]; title: string }> = [];
 let goneExpo: string[] = [];
 const transport: PushTransport = {
   async sendExpo(devices, p) { sent.push({ kind: 'EXPO', keys: devices.map((d) => d.key), title: p.title }); return goneExpo; },
+  async sendFcm(devices, p) { sent.push({ kind: 'FCM', keys: devices.map((d) => d.key), title: p.title }); return []; },
   async sendWeb(devices, p) { sent.push({ kind: 'WEB', keys: devices.map((d) => d.key), title: p.title }); return []; },
 };
 const store = new MemStore();
@@ -53,7 +54,7 @@ r = await svc.notify((d) => d.role === 'PARENT', { type: 'NOTICE', title: 'N', b
 check('A device Expo reports as gone is removed from the store', r.removed === 1 && !store.items.some((d) => d.key === tk(2)));
 goneExpo = [];
 
-const bad: PushTransport = { async sendExpo() { throw new Error('network down'); }, async sendWeb() { return []; } };
+const bad: PushTransport = { async sendExpo() { throw new Error('network down'); }, async sendFcm() { return []; }, async sendWeb() { return []; } };
 const svc2 = new PushService(store, bad);
 let threw = false;
 try { await svc2.notify(() => true, { type: 'NOTICE', title: 'N', body: 'b' }); } catch { threw = true; }
@@ -102,6 +103,53 @@ check('Web push without VAPID keys is a quiet no-op', (await noKeys.sendWeb([{ .
   const status = src.slice(src.indexOf("app.get('/api/public/enquiry/status'"), src.indexOf("app.get('/api/enquiries'"));
   check('The public status lookup strips internal notes', status.includes('notes: _n'));
   check('Both public forms notify the office', (src.match(/notifyOfficeOfEnquiry\(/g) || []).length >= 3);
+}
+
+// --- Direct Firebase (FCM) push: no Expo account involved ---------------------------------------------
+{
+  const { generateKeyPairSync, createVerify } = await import('node:crypto');
+  const { isFcmToken, parseFcmServiceAccount, buildFcmAssertion } = await import('../server/services/pushService.ts');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const saJson = JSON.stringify({ project_id: 'pds-test', client_email: 'svc@pds-test.iam.gserviceaccount.com', private_key: pem });
+  const fcmTok = (n: number) => `fcm${n}:APA91b${'x'.repeat(60)}`;
+
+  check('A Firebase device token is accepted, garbage refused', isFcmToken(fcmTok(1)) && !isFcmToken('short') && !isFcmToken('a b'.repeat(30)) && !isFcmToken(7));
+  check('Service account is read from raw JSON or base64', !!parseFcmServiceAccount(saJson) && !!parseFcmServiceAccount(Buffer.from(saJson).toString('base64')) && parseFcmServiceAccount('nope') === null && parseFcmServiceAccount(undefined) === null);
+  const sa = parseFcmServiceAccount(saJson)!;
+  const jwt = buildFcmAssertion(sa, 1_000_000).split('.');
+  const okSig = createVerify('RSA-SHA256').update(`${jwt[0]}.${jwt[1]}`).verify(publicKey, Buffer.from(jwt[2], 'base64url'));
+  const claim = JSON.parse(Buffer.from(jwt[1], 'base64url').toString());
+  check('Google sign-in request is a valid RS256 token for the messaging scope', okSig && claim.iss === sa.clientEmail && claim.scope.endsWith('firebase.messaging') && claim.exp === 1_003_600);
+
+  const st = new MemStore();
+  const sv = new PushService(st, transport);
+  const bad1 = await sv.register({ kind: 'FCM', userId: 'p1', role: 'PARENT', studentIds: ['s1'], fcmToken: 'junk' });
+  const good = await sv.register({ kind: 'FCM', userId: 'p1', role: 'PARENT', studentIds: ['s1'], fcmToken: fcmTok(1) });
+  check('FCM registration validates the token and stores it by that token', 'error' in bad1 && 'key' in good && st.items[0].kind === 'FCM' && st.items[0].token === fcmTok(1));
+  sent.length = 0;
+  await sv.notify(audience.familyOf('s1'), { type: 'FEE_DUE', title: 'Fee due', body: 'Pay', category: 'fee_due' });
+  check('notify() routes FCM devices to sendFcm', sent.length === 1 && sent[0].kind === 'FCM');
+
+  const calls: Array<{ url: string; init: any }> = [];
+  const fakeFetch = (async (url: string, init: any) => {
+    calls.push({ url, init });
+    if (url.includes('oauth2.googleapis.com')) return new Response(JSON.stringify({ access_token: 'tok', expires_in: 3600 }), { status: 200 });
+    const to = JSON.parse(init.body).message.token;
+    if (to === fcmTok(3)) return new Response(JSON.stringify({ error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] } }), { status: 404 });
+    if (to === fcmTok(4)) return new Response(JSON.stringify({ error: { status: 'INTERNAL' } }), { status: 500 });
+    return new Response('{}', { status: 200 });
+  }) as any;
+  const mk = (n: number): PushDevice => ({ key: fcmTok(n), kind: 'FCM', userId: 'u', role: 'PARENT', studentIds: [], token: fcmTok(n), createdAt: '', updatedAt: '' });
+  const rt = createRealTransport({ fcmServiceAccount: saJson, fetchImpl: fakeFetch });
+  const goneKeys = await rt.sendFcm([mk(2), mk(3), mk(4)], { type: 'MESSAGE', title: 'T', body: 'B', data: { threadId: 'x' }, category: 'fee_due' });
+  const sendCalls = calls.filter((c) => c.url.includes('fcm.googleapis.com'));
+  const m = JSON.parse(sendCalls[0].init.body).message;
+  check('FCM request: project URL, bearer token, channel, string-only data', sendCalls[0].url === 'https://fcm.googleapis.com/v1/projects/pds-test/messages:send' && sendCalls[0].init.headers.Authorization === 'Bearer tok' && m.android.notification.channel_id === 'school-alerts' && m.data.threadId === 'x' && m.data.type === 'MESSAGE' && Object.values(m.data).every((v) => typeof v === 'string') && m.notification.title === 'T');
+  check('Only an UNREGISTERED token is reported gone; a server error is not', goneKeys.length === 1 && goneKeys[0] === fcmTok(3));
+  check('Access token is fetched once and reused', calls.filter((c) => c.url.includes('oauth2')).length === 1);
+  const quiet = createRealTransport({});
+  check('FCM without a server key is a quiet no-op', (await quiet.sendFcm([mk(9)], { type: 'NOTICE', title: 'a', body: 'b' })).length === 0);
 }
 
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nAll push service checks passed.');

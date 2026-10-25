@@ -85,7 +85,7 @@ function recordingTransport(file: string): PushTransport {
     for (const d of devices) fs.appendFileSync(file, `${JSON.stringify({ key: d.key, kind: d.kind, userId: d.userId, payload })}\n`);
     return [] as string[];
   };
-  return { sendExpo: async (devices, payload) => write(devices, payload), sendWeb: async (devices, payload) => write(devices, payload) };
+  return { sendExpo: async (devices, payload) => write(devices, payload), sendFcm: async (devices, payload) => write(devices, payload), sendWeb: async (devices, payload) => write(devices, payload) };
 }
 
 export function createPush(deps: { env?: NodeJS.ProcessEnv; transport?: PushTransport } = {}) {
@@ -126,7 +126,7 @@ export function registerPushRoutes(app: Express, push: ReturnType<typeof createP
     if (!a) return;
     await store.ready();
     const mine = service.devicesFor(a.user.id);
-    res.json({ success: true, phone: mine.filter((x) => x.kind === 'EXPO').length, web: mine.filter((x) => x.kind === 'WEB').length });
+    res.json({ success: true, phone: mine.filter((x) => x.kind === 'EXPO' || x.kind === 'FCM').length, web: mine.filter((x) => x.kind === 'WEB').length });
   });
 
   app.post('/api/push/register', async (req, res) => {
@@ -134,7 +134,7 @@ export function registerPushRoutes(app: Express, push: ReturnType<typeof createP
     if (!a) return;
     await store.ready();
     const kind = String(req.body?.kind || '').toUpperCase();
-    if (kind !== 'EXPO' && kind !== 'WEB') return res.status(400).json({ success: false, error: 'Unknown notification type.' });
+    if (kind !== 'EXPO' && kind !== 'FCM' && kind !== 'WEB') return res.status(400).json({ success: false, error: 'Unknown notification type.' });
     if (kind === 'WEB' && !isWebPushConfigured(config)) {
       return res.status(503).json({ success: false, error: 'Browser notifications are not set up on the server yet (VAPID keys missing).' });
     }
@@ -147,6 +147,7 @@ export function registerPushRoutes(app: Express, push: ReturnType<typeof createP
       staffId: id.staffId,
       platform: String(req.body?.platform || ''),
       expoToken: req.body?.expoToken,
+      fcmToken: req.body?.fcmToken,
       subscription: req.body?.subscription,
     });
     if ('error' in r) return res.status(400).json({ success: false, error: r.error });
@@ -157,7 +158,7 @@ export function registerPushRoutes(app: Express, push: ReturnType<typeof createP
     const a = auth(req, res);
     if (!a) return;
     await store.ready();
-    const keys = [req.body?.expoToken, req.body?.endpoint].filter((k) => typeof k === 'string' && k) as string[];
+    const keys = [req.body?.expoToken, req.body?.fcmToken, req.body?.endpoint].filter((k) => typeof k === 'string' && k) as string[];
     const removed = keys.length ? await service.unregister(a.user.id, keys) : 0;
     res.json({ success: true, removed });
   });

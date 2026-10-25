@@ -65,17 +65,32 @@ export async function getPushPermission(): Promise<PushPermission> {
   }
 }
 
-async function currentToken(): Promise<{ token?: string; error?: PushSetupResult }> {
-  const projectId = (Constants as any)?.expoConfig?.extra?.eas?.projectId || (Constants as any)?.easConfig?.projectId;
-  if (!projectId) return { error: { ok: false, reason: 'NO_PROJECT_ID', message: 'Phone notifications are not switched on in this version of the app. Messages and notices still show inside the app.' } };
+type PhoneToken = { kind: 'FCM' | 'EXPO'; token: string };
+
+/**
+ * Android: the Firebase (FCM) device token, straight from Google, no Expo account involved.
+ * It needs google-services.json inside the build (see mobile/ANDROID_STUDIO_RELEASE.md).
+ * Other platforms keep the Expo token when the build has an Expo project id.
+ */
+async function currentToken(): Promise<{ token?: PhoneToken; error?: PushSetupResult }> {
   try {
+    if (Platform.OS === 'android') {
+      const t = await Notifications.getDevicePushTokenAsync();
+      const data = typeof t.data === 'string' ? t.data : '';
+      if (!data) return { error: { ok: false, reason: 'TOKEN_FAILED', message: 'Could not get a notification token for this phone.' } };
+      return { token: { kind: 'FCM', token: data } };
+    }
+    const projectId = (Constants as any)?.expoConfig?.extra?.eas?.projectId || (Constants as any)?.easConfig?.projectId;
+    if (!projectId) return { error: { ok: false, reason: 'NO_PROJECT_ID', message: 'Phone notifications are not switched on in this version of the app. Messages and notices still show inside the app.' } };
     const t = await Notifications.getExpoPushTokenAsync({ projectId });
-    return { token: t.data };
+    return { token: { kind: 'EXPO', token: t.data } };
   } catch (e: any) {
     // Typical cause on Android: the build has no google-services.json (Firebase) yet.
     return { error: { ok: false, reason: 'TOKEN_FAILED', message: e?.message || 'Could not get a notification token for this phone.' } };
   }
 }
+
+const tokenBody = (t: PhoneToken) => (t.kind === 'FCM' ? { kind: 'FCM', fcmToken: t.token } : { kind: 'EXPO', expoToken: t.token });
 
 /**
  * After sign-in: ask permission (once, by the system), get this phone's token and give it to the server
@@ -95,7 +110,7 @@ export async function registerDeviceForPush(options: { askPermission?: boolean }
   const { token, error } = await currentToken();
   if (!token) return error as PushSetupResult;
 
-  const r = await apiService.request('/api/push/register', 'POST', { kind: 'EXPO', expoToken: token, platform: Platform.OS }, { retries: 1 });
+  const r = await apiService.request('/api/push/register', 'POST', { ...tokenBody(token), platform: Platform.OS }, { retries: 1 });
   if (!r.ok) return { ok: false, reason: 'SERVER_REFUSED', message: r.error || 'The school server did not accept this phone.' };
   return { ok: true };
 }
@@ -105,7 +120,7 @@ export async function unregisterDeviceForPush(): Promise<void> {
   try {
     if (!Device.isDevice) return;
     const { token } = await currentToken();
-    if (token) await apiService.request('/api/push/unregister', 'POST', { expoToken: token }, { timeoutMs: 3000, retries: 0 });
+    if (token) await apiService.request('/api/push/unregister', 'POST', token.kind === 'FCM' ? { fcmToken: token.token } : { expoToken: token.token }, { timeoutMs: 3000, retries: 0 });
   } catch {
     // Signing out must always work.
   }
