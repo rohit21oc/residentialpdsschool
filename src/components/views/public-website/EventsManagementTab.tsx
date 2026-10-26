@@ -378,7 +378,11 @@ export const EventsManagementTab: React.FC<EventsManagementTabProps> = ({
                 </div>
 
                 <input
-                  type="url"
+                  // Text, not "url": uploads fill in a site-relative path (/api/files/content?key=...),
+                  // which the browser's URL check rejects and blocks saving.
+                  type="text"
+                  inputMode="url"
+                  spellCheck={false}
                   value={image}
                   onChange={(e) => setImage(e.target.value)}
                   placeholder="Or enter direct CDN image URL..."
