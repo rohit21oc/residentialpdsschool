@@ -75,10 +75,12 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
   };
 
   const slide = slides[safeIndex];
-  const title = slide?.title || 'Residential PDS Public School';
-  const subtitle =
-    slide?.subtitle ||
-    'Holistic English-medium schooling blending rigorous academic curriculum, moral integrity, modern laboratories, and complete residential boarding in Sheohar, Bihar.';
+  // Defaults only when no slides are set up at all; a saved slide shows exactly what the admin entered.
+  const title = slide ? (slide.title || '').trim() : 'Residential PDS Public School';
+  const subtitle = slide
+    ? (slide.subtitle || '').trim()
+    : 'Holistic English-medium schooling blending rigorous academic curriculum, moral integrity, modern laboratories, and complete residential boarding in Sheohar, Bihar.';
+  const hasText = Boolean(title || subtitle);
   const primary = slide ? { text: slide.primaryCtaText, act: () => handleAction(slide.primaryCtaAction) } : { text: 'Admission enquiry', act: onOpenEnquiry };
   const secondary = slide ? { text: slide.secondaryCtaText, act: () => handleAction(slide.secondaryCtaAction) } : { text: 'Explore campus', act: onExploreFacilities };
 
@@ -117,7 +119,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
             </div>
           );
         })}
-        <div className="lp-hero__shade" />
+        <div className={`lp-hero__shade ${hasText ? '' : 'is-light'}`} />
       </div>
 
       {/* Curved lines with a green light riding along */}
@@ -129,13 +131,18 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
       </svg>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-24 pb-24 sm:pb-28 min-h-[600px] sm:min-h-[680px] lg:min-h-[760px] flex flex-col justify-between gap-10">
-        <h1 key={`t-${safeIndex}`} className="lp-hero__title max-w-4xl">
-          <RiseText text={title} />
-        </h1>
+        {title ? (
+          <h1 key={`t-${safeIndex}`} className="lp-hero__title max-w-4xl">
+            <RiseText text={title} />
+          </h1>
+        ) : (
+          <h1 className="sr-only">Residential PDS Public School</h1>
+        )}
 
-        <div key={`c-${safeIndex}`} className="lp-hero__copy max-w-xl space-y-5">
-          <p className="text-base sm:text-lg leading-relaxed lp-on-navy">{subtitle}</p>
-          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-white/95">
+        <div key={`c-${safeIndex}`} className="lp-hero__copy max-w-xl space-y-5 mt-auto">
+          {subtitle ? <p className="text-base sm:text-lg leading-relaxed lp-hero__sub">{subtitle}</p> : null}
+          {hasText ? (
+          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-white lp-hero__sub">
             {['Nursery to Class 8 · CBSE pattern', 'Residential hostel care', 'English medium'].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <Check className="w-4 h-4 lp-green" aria-hidden="true" />
@@ -143,6 +150,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
               </li>
             ))}
           </ul>
+          ) : null}
           <div className="flex flex-wrap items-center gap-5 pt-1">
             {primary.text ? (
               <button type="button" onClick={primary.act} className="lp-btn">
