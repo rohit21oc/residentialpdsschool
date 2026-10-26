@@ -121,6 +121,18 @@ function staticSpaRouteGeneratorPlugin(): Plugin {
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), staticSpaRouteGeneratorPlugin()],
+    build: {
+      // Main entry is ~590 kB (~135 kB gzip) after lazy-loading ERP pages; most of the rest is src/services/api.ts.
+      chunkSizeWarningLimit: 700,
+      rollupOptions: {
+        output: {
+          // React rarely changes, so a separate chunk stays cached in the browser across our deploys.
+          manualChunks(id: string) {
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react-vendor';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
