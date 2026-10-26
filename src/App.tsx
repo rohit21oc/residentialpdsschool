@@ -1,36 +1,36 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { ArrowLeft, LayoutDashboard, ShieldAlert } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Sidebar, NAV_ITEMS } from './components/Sidebar';
-import { DashboardView } from './components/views/DashboardView';
-import { StudentsView } from './components/views/StudentsView';
-import { TeachersView } from './components/views/TeachersView';
-import { StaffSalaryView } from './components/views/StaffSalaryView';
-import { AcademicsView } from './components/views/AcademicsView';
-import { TimetableView } from './components/views/TimetableView';
-import { ParentTimetableView } from './components/parent/ParentTimetableView';
-import { ParentHomeworkView } from './components/parent/ParentHomeworkView';
-import { HomeworkView } from './components/views/HomeworkView';
-import { AttendanceView } from './components/views/AttendanceView';
-import { FeesView } from './components/views/FeesView';
-import { ExamsView } from './components/views/ExamsView';
-import { DocumentsView } from './components/views/DocumentsView';
-import { HostelView } from './components/views/HostelView';
-import { TransportView } from './components/views/TransportView';
-import { CommunicationView } from './components/views/CommunicationView';
-import { MessagesView } from './components/views/MessagesView';
-import { ReportsView } from './components/views/ReportsView';
-import { AuditLogsView } from './components/views/AuditLogsView';
-import { SettingsView } from './components/views/SettingsView';
-import { ApiDocsView } from './components/views/ApiDocsView';
-import { PublicWebsiteManagementView } from './components/views/PublicWebsiteManagementView';
+const DashboardView = lazy(() => import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView })));
+const StudentsView = lazy(() => import('./components/views/StudentsView').then((m) => ({ default: m.StudentsView })));
+const TeachersView = lazy(() => import('./components/views/TeachersView').then((m) => ({ default: m.TeachersView })));
+const StaffSalaryView = lazy(() => import('./components/views/StaffSalaryView').then((m) => ({ default: m.StaffSalaryView })));
+const AcademicsView = lazy(() => import('./components/views/AcademicsView').then((m) => ({ default: m.AcademicsView })));
+const TimetableView = lazy(() => import('./components/views/TimetableView').then((m) => ({ default: m.TimetableView })));
+const ParentTimetableView = lazy(() => import('./components/parent/ParentTimetableView').then((m) => ({ default: m.ParentTimetableView })));
+const ParentHomeworkView = lazy(() => import('./components/parent/ParentHomeworkView').then((m) => ({ default: m.ParentHomeworkView })));
+const HomeworkView = lazy(() => import('./components/views/HomeworkView').then((m) => ({ default: m.HomeworkView })));
+const AttendanceView = lazy(() => import('./components/views/AttendanceView').then((m) => ({ default: m.AttendanceView })));
+const FeesView = lazy(() => import('./components/views/FeesView').then((m) => ({ default: m.FeesView })));
+const ExamsView = lazy(() => import('./components/views/ExamsView').then((m) => ({ default: m.ExamsView })));
+const DocumentsView = lazy(() => import('./components/views/DocumentsView').then((m) => ({ default: m.DocumentsView })));
+const HostelView = lazy(() => import('./components/views/HostelView').then((m) => ({ default: m.HostelView })));
+const TransportView = lazy(() => import('./components/views/TransportView').then((m) => ({ default: m.TransportView })));
+const CommunicationView = lazy(() => import('./components/views/CommunicationView').then((m) => ({ default: m.CommunicationView })));
+const MessagesView = lazy(() => import('./components/views/MessagesView').then((m) => ({ default: m.MessagesView })));
+const ReportsView = lazy(() => import('./components/views/ReportsView').then((m) => ({ default: m.ReportsView })));
+const AuditLogsView = lazy(() => import('./components/views/AuditLogsView').then((m) => ({ default: m.AuditLogsView })));
+const SettingsView = lazy(() => import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const ApiDocsView = lazy(() => import('./components/views/ApiDocsView').then((m) => ({ default: m.ApiDocsView })));
+const PublicWebsiteManagementView = lazy(() => import('./components/views/PublicWebsiteManagementView').then((m) => ({ default: m.PublicWebsiteManagementView })));
 import { LoginView } from './components/auth/LoginView';
 import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
 import { PublicLandingPage } from './components/public/PublicLandingPage';
 import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
 import { PublicAllNoticesPage } from './components/public/PublicAllNoticesPage';
 import { MyProfileModal } from './components/modals/MyProfileModal';
-import { MyProfilePageView } from './components/views/MyProfilePageView';
+const MyProfilePageView = lazy(() => import('./components/views/MyProfilePageView').then((m) => ({ default: m.MyProfilePageView })));
 import { api } from './services/api';
 import { authService } from './services/authService';
 import { realtimeService } from './services/realtimeService';
@@ -45,7 +45,7 @@ import { SchoolSettings, User, hasPermission } from './types';
 import { PublicLegalPage } from './components/public/PublicLegalPage';
 import { applySeoToDocument, pageSeo } from './utils/seo';
 import { applySchoolFavicon } from './utils/favicon';
-import { UserRolePermissionsView } from './components/views/UserRolePermissionsView';
+const UserRolePermissionsView = lazy(() => import('./components/views/UserRolePermissionsView').then((m) => ({ default: m.UserRolePermissionsView })));
 
 const VALID_MODULES = new Set([
   'dashboard',
@@ -429,6 +429,14 @@ export default function App() {
         {/* Dynamic Content Panel */}
         <main ref={mainScrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 md:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto w-full min-w-0">
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center py-24" role="status" aria-live="polite">
+                  <div className="w-8 h-8 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" />
+                  <span className="sr-only">Loading…</span>
+                </div>
+              }
+            >
             {/* Access Restricted card for unauthorized modules */}
             {!isModuleAuthorized && VALID_MODULES.has(activeModule) && (
               <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs text-center max-w-lg mx-auto my-12">
@@ -614,6 +622,7 @@ export default function App() {
                 </button>
               </div>
             )}
+            </Suspense>
           </div>
         </main>
       </div>

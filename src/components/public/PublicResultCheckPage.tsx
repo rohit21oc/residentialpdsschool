@@ -6,7 +6,6 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { getGradeRemark } from '../../utils/grading';
 import { buildMarksheet } from '../../utils/marksheetModel';
-import { exportReportCardToPdf } from '../../utils/reportCardPdfExporter';
 import { schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicResultCheckPageProps {
@@ -120,6 +119,8 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({ se
     setExporting(true);
     try {
       // A text-based A4 PDF (sharp at any zoom, small file) with no signatures.
+      // Loaded on demand so the public site doesn't download the PDF library up front.
+      const { exportReportCardToPdf } = await import('../../utils/reportCardPdfExporter');
       const ok = await exportReportCardToPdf({
         variant: 'public',
         settings,
