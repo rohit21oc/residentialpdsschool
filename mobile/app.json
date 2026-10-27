@@ -32,7 +32,7 @@
         "CAMERA",
         "POST_NOTIFICATIONS"
       ],
-      "versionCode": 2,
+      "versionCode": ,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -81,9 +81,18 @@
           "microphonePermission": false
         }
       ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ],
       "./plugins/withReleaseSigning"
     ],
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.0.1",
     "updates": {
       "enabled": false
     }

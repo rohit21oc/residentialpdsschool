@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "204554553174",
-    "project_id": "pds-school",
-    "storage_bucket": "pds-school.firebasestorage.app"
+    "project_number": "331966686015",
+    "project_id": "pds-school-57837",
+    "storage_bucket": "pds-school-57837.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:204554553174:android:b4b09f7769cdf4e06b78f7",
+        "mobilesdk_app_id": "1:331966686015:android:498ba2a0d722bc82b1a98a",
         "android_client_info": {
-          "package_name": "com.pds.schoolerp"
+          "package_name": "in.residentialpdsschool.app"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyBytgnClzIaB5kbH9C0XvXW3DXVoq-frQE"
+          "current_key": "AIzaSyB-ZkuBdiD7-QH-bIDHOqYe1Kmz57qnF-Q"
         }
       ],
       "services": {
