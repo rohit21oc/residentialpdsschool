@@ -32,7 +32,8 @@
         "CAMERA",
         "POST_NOTIFICATIONS"
       ],
-      "versionCode": ,
+
+            "versionCode": 5,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",

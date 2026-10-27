@@ -369,7 +369,11 @@ export const FacilitiesManagementTab: React.FC<FacilitiesManagementTabProps> = (
                 </div>
 
                 <input
-                  type="url"
+                  // Text, not "url": uploads fill in a site-relative path (/api/files/content?key=...),
+                  // which the browser's URL check rejects and blocks saving.
+                  type="text"
+                  inputMode="url"
+                  spellCheck={false}
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="Or enter direct CDN image URL..."

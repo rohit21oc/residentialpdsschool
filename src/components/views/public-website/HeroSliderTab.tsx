@@ -127,8 +127,9 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) {
-      alert('Please provide a banner title');
+    // Title is optional: a banner image can carry its own message.
+    if (!title.trim() && !imageUrl.trim()) {
+      alert('Please add a banner image or a headline title');
       return;
     }
 
@@ -245,7 +246,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                     </span>
                   )}
                   <h4 className="text-base font-black text-slate-900 truncate">
-                    {slide.title}
+                    {slide.title || <span className="font-semibold italic text-slate-500">Image only (no headline)</span>}
                   </h4>
                   <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed max-w-2xl">
                     {slide.subtitle}
@@ -404,7 +405,11 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                 <div className="pt-1">
                   <span className="text-[11px] text-slate-500 block mb-1">Or Direct Image CDN URL:</span>
                   <input
-                    type="url"
+                    // Text, not "url": uploads fill in a site-relative path (/api/files/content?key=...),
+                    // which the browser's URL check rejects and blocks saving.
+                    type="text"
+                    inputMode="url"
+                    spellCheck={false}
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
                     placeholder="https://images.unsplash.com/... or /api/files/content?key=..."
@@ -416,10 +421,9 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
               {/* Title & Badge */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1">
-                  <label className="font-bold text-slate-700">Headline Title *</label>
+                  <label className="font-bold text-slate-700">Headline Title <span className="font-normal text-slate-500">(optional)</span></label>
                   <input
                     type="text"
-                    required
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. LEARN. LEAD. GROW."

@@ -349,7 +349,11 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
                 <div className="pt-1">
                   <span className="text-[11px] text-slate-500 block mb-1">Or direct CDN Image URL:</span>
                   <input
-                    type="url"
+                    // Text, not "url": uploads fill in a site-relative path (/api/files/content?key=...),
+                    // which the browser's URL check rejects and blocks saving.
+                    type="text"
+                    inputMode="url"
+                    spellCheck={false}
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
                     placeholder="https://images.unsplash.com/... or /api/files/content?key=..."
