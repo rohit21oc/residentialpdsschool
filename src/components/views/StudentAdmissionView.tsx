@@ -1350,7 +1350,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                           Existing Parent Record Found: {existingParentMatch.parentName} ({existingParentMatch.parentPhone})
                         </span>
                         <span className="text-[11px] text-blue-700 block mt-0.5">
-                          {existingParentMatch.childrenCount} sibling(s) currently enrolled ({existingParentMatch.children.map(c => c.name).join(', ')}).
+                          {existingParentMatch.childrenCount ?? (existingParentMatch.children || []).length} sibling(s) currently enrolled ({(existingParentMatch.children || []).map(c => c.name).join(', ')}).
                         </span>
                       </div>
                     </div>

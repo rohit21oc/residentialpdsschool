@@ -1351,7 +1351,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                           <span>Existing Family Record Found! ({existingParentMatch.parentName})</span>
                         </div>
                         <span className="text-[11px] bg-emerald-200 text-emerald-900 font-bold px-2 py-0.5 rounded">
-                          {existingParentMatch.childrenCount} Existing Child(ren) Enrolled
+                          {existingParentMatch.childrenCount ?? (existingParentMatch.children || []).length} Existing Child(ren) Enrolled
                         </span>
                       </div>
                       <p className="text-[11px] text-emerald-800">
