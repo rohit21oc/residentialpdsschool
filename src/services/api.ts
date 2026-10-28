@@ -2431,6 +2431,9 @@ class SchoolApiService {
     const primary = matchedStudents[0];
     return {
       found: true,
+      // Admission screens read `children` / `childrenCount`; keep them alongside linkedStudents.
+      children: matchedStudents,
+      childrenCount: matchedStudents.length,
       parentName: primary.parentName || primary.fatherName || 'Parent',
       fatherName: primary.fatherName || primary.parentName,
       motherName: primary.motherName,
