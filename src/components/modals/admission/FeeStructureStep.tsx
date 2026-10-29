@@ -103,7 +103,7 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         amount: Number(cfg?.examFee ?? 1000),
         selected: true,
         isDefault: true,
-        remarks: 'CBSE assessment, evaluation & question papers',
+        remarks: 'Yearly. Not charged at admission: added when the Annual Exam is published',
       },
       {
         id: 'head-computer',
@@ -138,12 +138,12 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
       {
         id: 'head-books',
         head: 'Books & Stationery',
-        category: 'ONE_TIME',
-        frequency: 'One Time',
+        category: 'YEARLY',
+        frequency: 'Yearly',
         amount: Number(cfg?.booksFee ?? cfg?.booksStationeryFee ?? 1500),
         selected: true,
         isDefault: true,
-        remarks: 'Curricular textbook set & institutional notebooks',
+        remarks: 'Yearly. Paid at admission, then at each promotion at the new class rate',
       },
       {
         id: 'head-idcard',
@@ -640,7 +640,9 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
     for (const h of feeHeads) {
       if (!h.selected) continue;
       const amt = Number(h.amount) || 0;
-      if (h.category === 'ONE_TIME' || h.frequency === 'One Time') {
+      // Books & Stationery is yearly but paid at admission (for the class joined), so it counts here.
+      const isBooks = /\bbooks?\b|stationery/i.test(h.head) && !/\bexam/i.test(h.head);
+      if (h.category === 'ONE_TIME' || h.frequency === 'One Time' || isBooks) {
         oneTime += amt;
       } else if (
         h.category === 'MONTHLY' ||
@@ -796,7 +798,7 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
           <div className="text-lg font-black text-purple-900 mt-0.5">
             ₹{totals.totalYearlyFee.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-purple-600 font-medium">Exams, Sports & Health</span>
+          <span className="text-[10px] text-purple-600 font-medium">Exam fee added when the Annual Exam is published</span>
         </div>
 
         <div className="p-3 bg-slate-900 text-white rounded-xl shadow-xs">

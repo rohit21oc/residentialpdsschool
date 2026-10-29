@@ -754,6 +754,11 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                     + Add New Exam Type...
                   </option>
                 </select>
+                {/annual|final/i.test(examType) && (
+                  <p className="mt-1 text-[11px] text-blue-700">
+                    When published, the yearly Exam Fee is added once to every student of the selected classes.
+                  </p>
+                )}
               </div>
 
               {/* Section Filter */}

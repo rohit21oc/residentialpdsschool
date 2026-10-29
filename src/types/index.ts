@@ -978,6 +978,11 @@ export interface FeeLedgerEntry {
   billKind?: 'MONTHLY_FEE' | 'EXTRA';
   /** The enrollment month's fee, collected on admission day. */
   collectAtAdmission?: boolean;
+  /** Session whose Books & Stationery this bill covers (admission or promotion). One per session. */
+  booksFeeSession?: string;
+  /** Session whose yearly exam fee this bill covers (added when the Annual Examination is published). */
+  examFeeSession?: string;
+  examId?: string;
   paymentDate?: string;
   receiptNumber?: string;
   paymentMethod?: 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'ONLINE';

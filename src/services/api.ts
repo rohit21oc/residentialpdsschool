@@ -3100,6 +3100,49 @@ class SchoolApiService {
     return true;
   }
 
+  /**
+   * Promotes students on the server (one student or a whole class). The server archives the year into
+   * academicHistory, continues roll numbers in the new class and bills the new class's Books & Stationery fee.
+   */
+  public async promoteStudentsAsync(payload: {
+    studentIds: string[];
+    toClassId: string;
+    toSection?: string;
+    targetSession?: string;
+    remark?: string;
+    chargeBooksFee?: boolean;
+    booksFee?: number;
+    /** Single-student promotion only: roll number to use instead of the next free one. */
+    customRoll?: string;
+  }): Promise<{
+    success: boolean;
+    error?: string;
+    session?: string;
+    toClass?: { id: string; name: string };
+    promoted?: { id: string; name: string; from: string; to: string; rollNumber: string; booksBilled: number }[];
+    skipped?: { id: string; name: string; reason: string }[];
+    booksBills?: number;
+    booksTotal?: number;
+    students?: Student[];
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/students/promote'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || `Promotion was not saved (error ${res.status}).` };
+      }
+      await this.loadStudentsFromServer().catch(() => null);
+      await this.getFeeLedgers().catch(() => null);
+      return data;
+    } catch {
+      return { success: false, error: 'Could not reach the server, so nobody was promoted. Check the internet connection and try again.' };
+    }
+  }
+
   promoteStudent(
     id: string,
     targetClassId?: string,

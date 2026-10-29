@@ -583,15 +583,22 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
 
   const handleSaveMarks = () => handleSaveMarksWithStatus('SUBMITTED');
 
+  // When an Annual Examination is published the server adds the yearly exam fee to the students' ledgers
+  const examFeeNote = (saved: any): string => {
+    const b = saved?.examFeeBilling;
+    if (!b || !b.billed) return '';
+    return ` Annual exam fee added to ${b.billed} student${b.billed === 1 ? '' : 's'} (₹${Number(b.total || 0).toLocaleString('en-IN')}).`;
+  };
+
   // Exam publishing toggle
   const handleToggleExamPublish = async (exam: Exam) => {
     if (!canManageExams) return;
     const nextStatus = exam.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
     try {
-      await api.publishExam(exam.id, nextStatus);
+      const saved = await api.publishExam(exam.id, nextStatus);
       setFeedbackMessage({
         type: 'success',
-        text: `Examination "${exam.name || exam.title}" status changed to ${nextStatus}. Notices updated.`,
+        text: `Examination "${exam.name || exam.title}" status changed to ${nextStatus}. Notices updated.${examFeeNote(saved)}`,
       });
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
@@ -2560,7 +2567,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           setSelectedExamId(savedExam.id);
           setFeedbackMessage({
             type: 'success',
-            text: `Examination "${savedExam.name || savedExam.title}" saved.`,
+            text: `Examination "${savedExam.name || savedExam.title}" saved.${examFeeNote(savedExam)}`,
           });
           setTimeout(() => setFeedbackMessage(null), 4000);
         }}
