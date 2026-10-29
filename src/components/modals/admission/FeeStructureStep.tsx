@@ -30,6 +30,7 @@ import {
 } from '../../../types';
 import { api } from '../../../services/api';
 import { AdmissionFormData } from './AdmissionPreviewPage';
+import { getEnrollmentMonthLabel, getNextMonthlyBillDate } from '../../../utils/feeDateHelper';
 
 interface FeeStructureStepProps {
   formData: AdmissionFormData;
@@ -663,6 +664,12 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
     };
   }, [feeHeads]);
 
+  // The enrollment month's fee is paid at admission along with the one-time charges
+  const enrollmentForBilling = formData.feeStartDate || formData.enrollmentDate || formData.admissionDate || '';
+  const enrollmentMonthLabel = getEnrollmentMonthLabel(enrollmentForBilling) || 'Enrollment month';
+  const nextBillDate = getNextMonthlyBillDate(enrollmentForBilling);
+  const payableAtAdmission = totals.totalOneTimeFee + totals.monthlyPayableAmount;
+
   // Synchronize compiled fee profile with parent formData
   useEffect(() => {
     const compiledProfile: StudentFeeProfileData = {
@@ -750,7 +757,8 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Monthly fees start strictly from the student's Enrollment Date onward. No fees apply prior to enrollment date.
+              {enrollmentMonthLabel} fee is paid at admission. The next monthly bill is added on{' '}
+              <strong className="text-slate-800">{nextBillDate || 'the 1st of next month'}</strong>, then on the 1st of every month (due by the 10th).
             </p>
           </div>
         </div>
@@ -763,9 +771,11 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
             Payable at Admission
           </span>
           <div className="text-lg font-black text-blue-900 mt-0.5">
-            ₹{totals.totalOneTimeFee.toLocaleString('en-IN')}
+            ₹{payableAtAdmission.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-blue-600 font-medium">One-Time Initial Charges</span>
+          <span className="text-[10px] text-blue-600 font-medium">
+            One-time ₹{totals.totalOneTimeFee.toLocaleString('en-IN')} + {enrollmentMonthLabel} ₹{totals.monthlyPayableAmount.toLocaleString('en-IN')}
+          </span>
         </div>
 
         <div className="p-3 bg-emerald-50/80 rounded-xl border border-emerald-200 shadow-2xs">

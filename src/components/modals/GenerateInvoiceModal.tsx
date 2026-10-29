@@ -7,6 +7,7 @@ import {
   getApplicableBillingMonths,
   formatDateDisplay,
 } from '../../utils/feeDateHelper';
+import { buildStudentMonthlyBreakdown } from '../../utils/studentMonthlyFee';
 
 interface GenerateInvoiceModalProps {
   isOpen: boolean;
@@ -73,59 +74,12 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
 
   // Compute breakdown preview
   const breakdown = useMemo(() => {
-    const items: { head: string; amount: number; isOneTime?: boolean }[] = [];
-
-    const monthlySchoolFee = classConfig ? Number(classConfig.monthlySchoolFee || classConfig.monthlyTuitionFee || 0) : 0;
-    if (monthlySchoolFee > 0) {
-      items.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
-    }
-
-    if (classConfig?.monthlyTuitionFee && classConfig.monthlyTuitionFee > 0 && classConfig.monthlyTuitionFee !== monthlySchoolFee) {
-      items.push({ head: 'Tuition Fee', amount: classConfig.monthlyTuitionFee });
-    }
-    if (classConfig?.computerFee && classConfig.computerFee > 0) {
-      items.push({ head: 'Computer / Smart Class Fee', amount: classConfig.computerFee });
-    }
-    if (classConfig?.sportsFee && classConfig.sportsFee > 0) {
-      items.push({ head: 'Sports & Fitness Fee', amount: classConfig.sportsFee });
-    }
-
-    // Dynamic custom monthly heads configured for this class/section
-    (classConfig?.items || [])
-      .filter((it) => it.category === 'MONTHLY' && it.active)
-      .forEach((it) => {
-        items.push({ head: it.name, amount: Number(it.amount) || 0 });
-      });
-
-    if (student.transportRequired) {
-      let transportAmt = Number(student.transportMonthlyFee || 0);
-      if (!transportAmt) {
-        const slab = transportSlabs.find(
-          (s) => s.id === student.transportSlabId || s.id === student.transportRouteId
-        );
-        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-      }
-      if (transportAmt > 0) {
-        items.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
-      }
-    }
-
-    if (student.hostelRequired) {
-      const hostelAmt = Number(student.hostelMonthlyFee ?? classConfig?.hostelFee ?? 0);
-      const messAmt = Number(student.messMonthlyFee ?? classConfig?.messFee ?? 0);
-      if (hostelAmt > 0) {
-        items.push({
-          head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`,
-          amount: hostelAmt,
-        });
-      }
-      if (messAmt > 0) {
-        items.push({ head: 'Mess & Dining Charges', amount: messAmt });
-      }
-    }
+    // Same amounts the server puts on the bill: the student's own fee profile first
+    const items: { head: string; amount: number; isOneTime?: boolean }[] = buildStudentMonthlyBreakdown(
+      student,
+      classConfig,
+      transportSlabs
+    );
 
     if (includeExtraFee && extraHeadAmount > 0) {
       items.push({

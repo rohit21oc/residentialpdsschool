@@ -970,6 +970,14 @@ export interface FeeLedgerEntry {
   status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' | 'WAIVED';
   dueDate: string;
   lateFeeApplied?: boolean;
+  /**
+   * MONTHLY_FEE: the regular monthly fee bill for feeMonth (made on the 1st, at admission, or in advance).
+   * EXTRA: a separate charge from "Add bill"; it never counts as the month's fee bill.
+   * Older records have no value.
+   */
+  billKind?: 'MONTHLY_FEE' | 'EXTRA';
+  /** The enrollment month's fee, collected on admission day. */
+  collectAtAdmission?: boolean;
   paymentDate?: string;
   receiptNumber?: string;
   paymentMethod?: 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'ONLINE';

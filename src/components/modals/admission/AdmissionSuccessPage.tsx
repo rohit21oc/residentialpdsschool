@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import { Student, StudentFeeProfileData } from '../../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../../constants/schoolLogo';
 import { api } from '../../../services/api';
+import { getEnrollmentMonthLabel } from '../../../utils/feeDateHelper';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { PrintableAdmissionLetterModal } from '../PrintableAdmissionLetterModal';
 import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../../utils/schoolIdentity';
@@ -117,6 +118,11 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
     };
   })();
 
+  // The enrollment month's fee is paid at admission along with the one-time charges
+  const enrollmentMonthLabel =
+    getEnrollmentMonthLabel(student.feeStartDate || student.enrollmentDate || student.admissionDate) || 'First month';
+  const payableAtAdmission = Number(feeProfile.totalOneTimeFee || 0) + Number(feeProfile.monthlyPayableAmount || 0);
+
   const activeHeads = feeProfile.feeHeads.filter((h) => h.selected);
   const oneTimeHeads = activeHeads.filter((h) => h.category === 'ONE_TIME' || (h.frequency as string) === 'One Time');
   const monthlyHeads = activeHeads.filter(
@@ -212,8 +218,9 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
               <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
                 <span className="text-[9px] uppercase font-bold text-slate-500 block">Payable at Admission</span>
                 <strong className="text-xs font-mono font-black text-blue-900">
-                  ₹{feeProfile.totalOneTimeFee.toLocaleString('en-IN')}
+                  ₹{payableAtAdmission.toLocaleString('en-IN')}
                 </strong>
+                <span className="text-[9px] text-slate-500 block">One-time + {enrollmentMonthLabel}</span>
               </div>
               <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
                 <span className="text-[9px] uppercase font-bold text-slate-500 block">Monthly Payable</span>
@@ -458,10 +465,10 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
             <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-800 text-xs">
               <tr className="border-b border-slate-300">
                 <td colSpan={3} className="p-1.5 text-right border-r border-slate-300 uppercase">
-                  Payable at Admission (One-Time):
+                  Payable at Admission (One-Time + {enrollmentMonthLabel}):
                 </td>
                 <td className="p-1.5 text-right font-mono font-black text-blue-900">
-                  ₹{feeProfile.totalOneTimeFee.toLocaleString('en-IN')}
+                  ₹{payableAtAdmission.toLocaleString('en-IN')}
                 </td>
               </tr>
               <tr className="border-b border-slate-300 bg-emerald-50">

@@ -6738,16 +6738,35 @@ class SchoolApiService {
 
   public async addFeeLedgerBill(payload: {
     studentId: string;
-    feeType: string;
+    feeType?: string;
     description?: string;
-    amount: number;
+    amount?: number;
     dueDate?: string;
     frequency?: string;
     applicableMonth?: string;
     remarks?: string;
     academicSession?: string;
     breakdown?: { head: string; amount: number; isOneTime?: boolean }[];
-  }): Promise<{ success: boolean; ledger?: FeeLedgerEntry; error?: string }> {
+    /** MONTHLY_FEE: the regular monthly fee for applicableMonth (+ months). EXTRA: a separate charge. */
+    billKind?: 'MONTHLY_FEE' | 'EXTRA';
+    /** MONTHLY_FEE only: how many consecutive months to bill, starting at applicableMonth (1-12). */
+    months?: number;
+    /** Money the parent pays now, recorded against the new bill(s) with a receipt. */
+    advancePayment?: {
+      amount: number;
+      paymentMethod?: string;
+      transactionReference?: string;
+      paymentDate?: string;
+      remarks?: string;
+    };
+  }): Promise<{
+    success: boolean;
+    ledger?: FeeLedgerEntry;
+    ledgers?: FeeLedgerEntry[];
+    payments?: FeePayment[];
+    skippedMonths?: string[];
+    error?: string;
+  }> {
     try {
       const res = await apiFetch('/api/fee-ledgers/bill', {
         method: 'POST',
@@ -6757,7 +6776,17 @@ class SchoolApiService {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ledger) {
         await this.getFeeLedgers();
-        return { success: true, ledger: data.ledger };
+        return {
+          success: true,
+          ledger: data.ledger,
+          ledgers: Array.isArray(data.ledgers) ? data.ledgers : [data.ledger],
+          payments: Array.isArray(data.payments) ? data.payments : [],
+          skippedMonths: Array.isArray(data.skippedMonths) ? data.skippedMonths : [],
+        };
+      }
+      if (data?.ledger) {
+        // The bill was saved but the payment was not; refresh so the new bill shows up
+        await this.getFeeLedgers().catch(() => null);
       }
       return { success: false, error: data?.error || `The bill was not saved (error ${res.status}).` };
     } catch {

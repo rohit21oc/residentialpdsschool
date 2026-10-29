@@ -24,6 +24,7 @@ import {
 import { AttachedDocument, StudentFeeProfileData } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { api } from '../../../services/api';
+import { getEnrollmentMonthLabel } from '../../../utils/feeDateHelper';
 
 export interface AdmissionFormData {
   // Step 1: Personal
@@ -477,8 +478,13 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
             <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
               <span className="text-slate-500 text-[10px] block uppercase font-semibold">Payable at Admission</span>
               <strong className="text-blue-900 text-sm font-mono font-black">
-                ₹{Number(formData.feeProfile?.totalOneTimeFee ?? 0).toLocaleString('en-IN')}
+                ₹{(
+                  Number(formData.feeProfile?.totalOneTimeFee ?? 0) + Number(formData.feeProfile?.monthlyPayableAmount ?? 0)
+                ).toLocaleString('en-IN')}
               </strong>
+              <span className="text-slate-500 text-[10px] block">
+                One-time + {getEnrollmentMonthLabel(formData.feeStartDate || formData.enrollmentDate || formData.admissionDate) || 'first month'} fee
+              </span>
             </div>
             <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
               <span className="text-slate-500 text-[10px] block uppercase font-semibold">Monthly Payable</span>
