@@ -11419,6 +11419,50 @@ async function startServer() {
     res.json(filtered);
   });
 
+  // Checks a class before it is saved: a name, no duplicate name, a Numeric Grade not used by another class
+  // (sorting and promotion rely on it), and unique section names. Returns an error message or null.
+  // `prev` (on edit): name / Numeric Grade are only checked when they change, so an older record that
+  // already shares a number with another class can still get sections added.
+  function validateClassServer(cls: any, excludeId?: string, prev?: any): string | null {
+    const name = String(cls?.name || '').trim();
+    if (!name) return 'Class name is required.';
+    const others = classes.filter((c) => c.id !== excludeId);
+    const nameChanged = !prev || String(prev.name || '').trim().toLowerCase() !== name.toLowerCase();
+    const sameName = nameChanged && others.find((c) => String(c.name || '').trim().toLowerCase() === name.toLowerCase());
+    if (sameName) return `A class named "${sameName.name}" already exists.`;
+    const order = Number(cls.numericOrder);
+    if (!Number.isFinite(order) || order < 0) return 'Numeric Grade must be 0 or more.';
+    const orderChanged = !prev || Number(prev.numericOrder) !== order;
+    const sameOrder = orderChanged && others.find((c) => Number(c.numericOrder) === order);
+    if (sameOrder) {
+      const nextFree = others.reduce((m, c) => Math.max(m, Number(c.numericOrder) || 0), 0) + 1;
+      return `Numeric Grade ${order} is already used by ${sameOrder.name}. Use ${nextFree} (next free) or change ${sameOrder.name} first.`;
+    }
+    const secNames = (Array.isArray(cls.detailedSections) && cls.detailedSections.length
+      ? cls.detailedSections.map((d: any) => d?.name)
+      : cls.sections || []
+    ).map((n: any) => String(n || '').trim().toUpperCase());
+    if (secNames.some((n: string) => !n)) return 'Every section needs a name.';
+    if (new Set(secNames).size !== secNames.length) return 'Two sections have the same name.';
+    return null;
+  }
+  // Keeps sections (names) and detailedSections in step, uppercase.
+  function normalizeClassSectionsServer(cls: any): void {
+    if (Array.isArray(cls.detailedSections) && cls.detailedSections.length) {
+      cls.detailedSections = cls.detailedSections.map((d: any) => ({ ...d, name: String(d.name || '').trim().toUpperCase() }));
+      cls.sections = cls.detailedSections.map((d: any) => d.name);
+    } else {
+      const names = (Array.isArray(cls.sections) && cls.sections.length ? cls.sections : ['A']).map((n: any) => String(n).trim().toUpperCase());
+      cls.sections = names;
+      cls.detailedSections = names.map((n: string, i: number) => ({
+        id: `sec-${cls.id}-${n.toLowerCase()}-${Date.now()}-${i}`,
+        name: n,
+        maxCapacity: Number(cls.maxCapacity) || 40,
+        status: 'ACTIVE',
+      }));
+    }
+  }
+
   app.post(
     '/api/classes',
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
@@ -11427,9 +11471,20 @@ async function startServer() {
         const newClass = {
           ...req.body,
           id: req.body.id || `c-${Date.now()}`,
-          sections: req.body.sections || ['A', 'B'],
-          numericOrder: req.body.numericOrder ?? (classes.length + 1),
+          name: String(req.body.name || '').trim(),
+          sections: req.body.sections || ['A'],
+          numericOrder:
+            req.body.numericOrder !== undefined && req.body.numericOrder !== null && req.body.numericOrder !== ''
+              ? Number(req.body.numericOrder)
+              : classes.reduce((m, c) => Math.max(m, Number(c.numericOrder) || 0), 0) + 1,
+          status: req.body.status || 'ACTIVE',
         };
+        if (classes.some((c) => c.id === newClass.id)) {
+          return res.status(409).json({ success: false, error: 'This class already exists. Refresh the page.' });
+        }
+        const invalid = validateClassServer(newClass);
+        if (invalid) return res.status(409).json({ success: false, error: invalid });
+        normalizeClassSectionsServer(newClass);
         classes.push(newClass);
         classes.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
         await persistentStorage.saveClasses(classes);
@@ -11507,8 +11562,16 @@ async function startServer() {
           }
         }
         if (idx !== -1) {
-          classes[idx] = { ...classes[idx], ...req.body };
+          const { _id: _ignoredId, ...incoming } = req.body || {};
+          const merged: any = { ...classes[idx], ...incoming, id: classes[idx].id };
+          if (merged.name !== undefined) merged.name = String(merged.name).trim();
+          if (merged.numericOrder !== undefined) merged.numericOrder = Number(merged.numericOrder);
+          const invalid = validateClassServer(merged, classes[idx].id, classes[idx]);
+          if (invalid) return res.status(409).json({ success: false, error: invalid });
+          normalizeClassSectionsServer(merged);
+          classes[idx] = merged;
           classes.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
+          idx = classes.findIndex((c) => c.id === merged.id);
           await persistentStorage.saveClasses(classes);
           if (mongoService.isConnected()) {
             await mongoService.saveAllClasses(classes);

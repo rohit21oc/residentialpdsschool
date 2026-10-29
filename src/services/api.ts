@@ -4209,7 +4209,42 @@ class SchoolApiService {
     return this.cache.classes.find((c) => c.id === id);
   }
 
-  addClass(data: { name: string; sections?: string[]; maxCapacity?: number; numericOrder?: number; academicSession?: string; description?: string }): AcademicClass {
+  /**
+   * Saves a class (or its sections) on the server and WAITS for the answer. The screen refreshes the class
+   * list from the server right after saving, so a save that was still in flight used to make the new class
+   * or section vanish, and a refused save was never reported. On failure the cache is put back.
+   */
+  private async commitClassToServer(
+    method: 'POST' | 'PUT',
+    path: string,
+    body: AcademicClass,
+    rollback: AcademicClass[]
+  ): Promise<AcademicClass> {
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(path), { method, headers: getAuthHeaders(), body: JSON.stringify(body) });
+    } catch {
+      this.cache.classes = rollback;
+      this.persist();
+      throw new Error('Could not reach the server, so nothing was saved. Check the internet connection and try again.');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      this.cache.classes = rollback;
+      this.persist();
+      throw new Error(data?.error || `The class was not saved (error ${res.status}).`);
+    }
+    const saved: AcademicClass = data && data.id ? data : body;
+    const i = this.cache.classes.findIndex((c) => c.id === saved.id || c.id === body.id);
+    if (i === -1) this.cache.classes.push(saved);
+    else this.cache.classes[i] = saved;
+    this.cache.classes.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
+    this.persist();
+    return saved;
+  }
+
+  async addClass(data: { name: string; sections?: string[]; maxCapacity?: number; numericOrder?: number; academicSession?: string; description?: string }): Promise<AcademicClass> {
+    const before = this.cache.classes.map((c) => ({ ...c }));
     const defaultCapacity = Number(data.maxCapacity) || 40;
     const session = data.academicSession || this.cache.settings.currentAcademicSession || '2026-2027';
     const sectionNames = data.sections && data.sections.length > 0 ? data.sections : ['A'];
@@ -4238,16 +4273,11 @@ class SchoolApiService {
     this.addAudit('CLASS_CREATED', 'AcademicClass', newClass.id, `Created ${newClass.name} with ${detailedSections.length} sections (${newClass.academicSession})`);
     this.persist();
 
-    fetch(getApiUrl('/api/classes'), {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(newClass),
-    }).catch(() => {});
-
-    return newClass;
+    return this.commitClassToServer('POST', '/api/classes', newClass, before);
   }
 
-  updateClass(id: string, updates: Partial<AcademicClass>): AcademicClass {
+  async updateClass(id: string, updates: Partial<AcademicClass>): Promise<AcademicClass> {
+    const before = this.cache.classes.map((c) => ({ ...c }));
     const idx = this.cache.classes.findIndex((c) => c.id === id);
     if (idx === -1) throw new Error('Class not found');
 
@@ -4272,13 +4302,7 @@ class SchoolApiService {
     this.addAudit('CLASS_UPDATED', 'AcademicClass', id, `Updated class ${updated.name}`);
     this.persist();
 
-    fetch(getApiUrl(`/api/classes/${id}`), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updated),
-    }).catch(() => {});
-
-    return updated;
+    return this.commitClassToServer('PUT', `/api/classes/${id}`, updated, before);
   }
 
   async deleteClass(id: string, options?: { reassignToClassId?: string; force?: boolean }): Promise<boolean> {
@@ -4416,7 +4440,8 @@ class SchoolApiService {
     return cls;
   }
 
-  addSection(classId: string, sectionData: { name: string; maxCapacity?: number; roomNumber?: string; classTeacherId?: string; classTeacherName?: string }): AcademicClass {
+  async addSection(classId: string, sectionData: { name: string; maxCapacity?: number; roomNumber?: string; classTeacherId?: string; classTeacherName?: string }): Promise<AcademicClass> {
+    const before = this.cache.classes.map((c) => ({ ...c, detailedSections: [...(c.detailedSections || [])], sections: [...(c.sections || [])] }));
     const cls = this.cache.classes.find((c) => c.id === classId);
     if (!cls) throw new Error('Class not found');
 
@@ -4451,16 +4476,11 @@ class SchoolApiService {
     this.addAudit('SECTION_CREATED', 'AcademicClass', classId, `Added section ${cleanName} to ${cls.name}`);
     this.persist();
 
-    fetch(getApiUrl(`/api/classes/${classId}`), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(cls),
-    }).catch(() => {});
-
-    return cls;
+    return this.commitClassToServer('PUT', `/api/classes/${classId}`, cls, before);
   }
 
-  updateSection(classId: string, sectionIdentifier: string, updates: Partial<AcademicSection>): AcademicClass {
+  async updateSection(classId: string, sectionIdentifier: string, updates: Partial<AcademicSection>): Promise<AcademicClass> {
+    const before = this.cache.classes.map((c) => ({ ...c, detailedSections: [...(c.detailedSections || [])], sections: [...(c.sections || [])] }));
     const cls = this.cache.classes.find((c) => c.id === classId);
     if (!cls) throw new Error('Class not found');
 
@@ -4503,13 +4523,7 @@ class SchoolApiService {
     this.addAudit('SECTION_UPDATED', 'AcademicClass', classId, `Updated section ${newName} in ${cls.name}`);
     this.persist();
 
-    fetch(getApiUrl(`/api/classes/${classId}`), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(cls),
-    }).catch(() => {});
-
-    return cls;
+    return this.commitClassToServer('PUT', `/api/classes/${classId}`, cls, before);
   }
 
   deleteSection(classId: string, sectionIdentifier: string, options?: { reassignToSection?: string; force?: boolean }): AcademicClass {

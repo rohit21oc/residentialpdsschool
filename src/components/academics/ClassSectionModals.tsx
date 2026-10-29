@@ -55,6 +55,15 @@ export const ClassModal: React.FC<ClassModalProps> = ({
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Numeric Grade = the class's place in the series (Nursery < LKG < ... < Class 12). Promotion and
+  // sorting use it, so two classes must not share a number. New classes default to the next free number.
+  const otherClasses = api.getAllClasses().filter((c) => c.id !== editingClass?.id);
+  const nextFreeOrder = otherClasses.reduce((max, c) => Math.max(max, Number(c.numericOrder) || 0), 0) + 1;
+  // Only a changed number is checked, so older classes that already share a number can still be edited
+  const orderChanged = !editingClass || Number(editingClass.numericOrder) !== Number(numericOrder);
+  const orderTakenBy = orderChanged ? otherClasses.find((c) => Number(c.numericOrder) === Number(numericOrder)) : undefined;
 
   useEffect(() => {
     if (editingClass) {
@@ -70,7 +79,9 @@ export const ClassModal: React.FC<ClassModalProps> = ({
       setDescription(editingClass.description || '');
     } else {
       setName('');
-      setNumericOrder(1);
+      setNumericOrder(
+        api.getAllClasses().reduce((max, c) => Math.max(max, Number(c.numericOrder) || 0), 0) + 1
+      );
       setMaxCapacity(40);
       setSession(currentSession);
       setSectionsStr('A, B');
@@ -82,16 +93,41 @@ export const ClassModal: React.FC<ClassModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!name.trim()) {
       setError('Please specify a class name (e.g. Class 1 or Nursery).');
       return;
     }
+    const nameChanged = !editingClass || editingClass.name.trim().toLowerCase() !== name.trim().toLowerCase();
+    const duplicateName = nameChanged && otherClasses.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+    if (duplicateName) {
+      setError(`A class named "${duplicateName.name}" already exists.`);
+      return;
+    }
+    if (!Number.isFinite(Number(numericOrder)) || Number(numericOrder) < 0) {
+      setError('Numeric Grade must be 0 or more.');
+      return;
+    }
+    if (orderTakenBy) {
+      setError(`Numeric Grade ${numericOrder} is already used by ${orderTakenBy.name}. Use ${nextFreeOrder} (next free) or change ${orderTakenBy.name} first.`);
+      return;
+    }
+    const parsedSecsAll = sectionsStr
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    if (!editingClass && new Set(parsedSecsAll).size !== parsedSecsAll.length) {
+      setError('The same section is written twice. Use each section name once, e.g. A, B, C.');
+      return;
+    }
 
+    setIsSaving(true);
+    setError(null);
     try {
       if (editingClass) {
-        const updated = api.updateClass(editingClass.id, {
+        const updated = await api.updateClass(editingClass.id, {
           name: name.trim(),
           numericOrder: Number(numericOrder),
           maxCapacity: Number(maxCapacity),
@@ -105,7 +141,7 @@ export const ClassModal: React.FC<ClassModalProps> = ({
           .split(',')
           .map((s) => s.trim().toUpperCase())
           .filter(Boolean);
-        const created = api.addClass({
+        const created = await api.addClass({
           name: name.trim(),
           numericOrder: Number(numericOrder),
           maxCapacity: Number(maxCapacity),
@@ -118,6 +154,8 @@ export const ClassModal: React.FC<ClassModalProps> = ({
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Failed to save class.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -168,15 +206,22 @@ export const ClassModal: React.FC<ClassModalProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Numeric Order (1-12)</label>
+              <label className="text-xs font-bold text-slate-700 block mb-1">Numeric Grade (order in series)</label>
               <input
                 type="number"
                 min="0"
-                max="20"
+                max="99"
                 value={numericOrder}
                 onChange={(e) => setNumericOrder(Number(e.target.value))}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className={`w-full px-3 py-2 border rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                  orderTakenBy ? 'border-amber-400 bg-amber-50' : 'border-slate-200'
+                }`}
               />
+              <span className={`text-[10px] mt-0.5 block ${orderTakenBy ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
+                {orderTakenBy
+                  ? `Already used by ${orderTakenBy.name}. Next free: ${nextFreeOrder}`
+                  : 'Lower number = junior class. Used for sorting and promotion.'}
+              </span>
             </div>
           </div>
 
@@ -279,9 +324,10 @@ export const ClassModal: React.FC<ClassModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+                disabled={isSaving}
+                className="px-4 py-2 bg-blue-700 hover:bg-blue-800 disabled:bg-blue-300 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
               >
-                {editingClass ? 'Update Class' : 'Create Class'}
+                {isSaving ? 'Saving…' : editingClass ? 'Update Class' : 'Create Class'}
               </button>
             </div>
           </div>
@@ -317,6 +363,7 @@ export const SectionModal: React.FC<SectionModalProps> = ({
   const [classTeacherId, setClassTeacherId] = useState('');
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (editingSection) {
@@ -346,17 +393,20 @@ export const SectionModal: React.FC<SectionModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!name.trim()) {
       setError('Please provide a section name (e.g. A, B).');
       return;
     }
 
+    setIsSaving(true);
+    setError(null);
     try {
       const selectedTeacher = staffList.find((s) => s.id === classTeacherId);
       if (editingSection) {
-        const updated = api.updateSection(classObj.id, editingSection.id, {
+        const updated = await api.updateSection(classObj.id, editingSection.id, {
           name: name.trim().toUpperCase(),
           maxCapacity: Number(maxCapacity),
           roomNumber: roomNumber.trim() || undefined,
@@ -366,7 +416,7 @@ export const SectionModal: React.FC<SectionModalProps> = ({
         });
         onSaved(updated);
       } else {
-        const updated = api.addSection(classObj.id, {
+        const updated = await api.addSection(classObj.id, {
           name: name.trim().toUpperCase(),
           maxCapacity: Number(maxCapacity),
           roomNumber: roomNumber.trim() || undefined,
@@ -378,6 +428,8 @@ export const SectionModal: React.FC<SectionModalProps> = ({
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Failed to save section.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -495,9 +547,10 @@ export const SectionModal: React.FC<SectionModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+              disabled={isSaving}
+              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 disabled:bg-blue-300 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
             >
-              {editingSection ? 'Update Section' : 'Add Section'}
+              {isSaving ? 'Saving…' : editingSection ? 'Update Section' : 'Add Section'}
             </button>
           </div>
         </form>
