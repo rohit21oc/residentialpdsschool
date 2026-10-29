@@ -28,6 +28,7 @@ import {
   Calendar,
   ArrowLeft,
   ShieldAlert,
+  GraduationCap,
 } from 'lucide-react';
 import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus, UserRole } from '../../types';
 import { api } from '../../services/api';
@@ -46,6 +47,7 @@ import { downloadBlankForm } from '../../utils/blankFormsPdf';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { navigate } from '../../services/routerService';
 import { ParentStudentsView } from '../parent/ParentStudentsView';
+import { PromoteClassModal } from '../modals/PromoteClassModal';
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -265,6 +267,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isPromoteOpen, setIsPromoteOpen] = useState(false);
 
   // Quick status dropdown menu per row
   const [activeStatusMenuId, setActiveStatusMenuId] = useState<string | null>(null);
@@ -828,6 +831,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             >
               <Download className="w-3.5 h-3.5 text-slate-500" />
               <span>Admission Form (PDF)</span>
+            </button>
+          )}
+          {canEditStudents && !isTeacher && (
+            <button
+              type="button"
+              id="btn-promote-class"
+              onClick={() => setIsPromoteOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold transition-colors"
+              title="Promote a whole class to the next class after the annual exam"
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>Promote Class</span>
             </button>
           )}
           {canAdmitStudents && !isTeacher && (
@@ -1395,6 +1410,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* Modals */}
+      {canEditStudents && !isTeacher && (
+        <PromoteClassModal
+          isOpen={isPromoteOpen}
+          onClose={() => setIsPromoteOpen(false)}
+          classes={classes}
+          students={students}
+          currentSession={settings.currentAcademicSession}
+          initialClassId={selectedClass !== 'ALL' ? selectedClass : undefined}
+          onPromoted={(message) => {
+            loadStudentList();
+            setToastMessage({ type: 'success', text: message });
+          }}
+        />
+      )}
       {/* 1. Admission Modal */}
       {!isTeacher && canAdmitStudents && (
         <StudentAdmissionModal

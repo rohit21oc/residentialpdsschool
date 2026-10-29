@@ -130,9 +130,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const classes = api.getClasses();
   const [promoteTargetClassId, setPromoteTargetClassId] = useState('');
   const [promoteTargetSection, setPromoteTargetSection] = useState('A');
-  const [promoteTargetSession, setPromoteTargetSession] = useState(
-    () => api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027'
-  );
+  const [promoteTargetSession, setPromoteTargetSession] = useState(() => {
+    // Promotion moves the student into the NEXT session (2026-2027 -> 2027-2028)
+    const current = student.academicSession || api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
+    const m = String(current).match(/^(\d{4})-(\d{4})$/);
+    return m ? `${Number(m[1]) + 1}-${Number(m[2]) + 1}` : current;
+  });
+  const [promoteChargeBooks, setPromoteChargeBooks] = useState(true);
+  const [isPromoting, setIsPromoting] = useState(false);
   const [promoteCustomRoll, setPromoteCustomRoll] = useState('');
   const [promoteRemark, setPromoteRemark] = useState('');
 
@@ -473,23 +478,41 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     setTimeout(() => setStatusFeedback(null), 3500);
   };
 
-  const handlePromoteSubmit = (e: React.FormEvent) => {
+  const handlePromoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isTeacher || isParent) return;
-    const updated = api.promoteStudent(
-      student.id,
-      promoteTargetClassId || undefined,
-      promoteTargetSection,
-      promoteTargetSession,
-      promoteCustomRoll || undefined,
-      promoteRemark
-    );
+    if (isTeacher || isParent || isPromoting) return;
+    if (!promoteTargetClassId) {
+      setStatusFeedback('Choose the class to promote to.');
+      setTimeout(() => setStatusFeedback(null), 3500);
+      return;
+    }
+    setIsPromoting(true);
+    const res = await api.promoteStudentsAsync({
+      studentIds: [student.id],
+      toClassId: promoteTargetClassId,
+      toSection: promoteTargetSection,
+      targetSession: promoteTargetSession.trim(),
+      remark: promoteRemark.trim() || undefined,
+      customRoll: promoteCustomRoll.trim() || undefined,
+      chargeBooksFee: promoteChargeBooks,
+    });
+    setIsPromoting(false);
+    const updated = res.students?.[0];
+    if (!res.success || !updated) {
+      setStatusFeedback(res.error || res.skipped?.[0]?.reason || 'Promotion failed. Please try again.');
+      setTimeout(() => setStatusFeedback(null), 5000);
+      return;
+    }
     onUpdate(updated);
     setIsPromoteModalOpen(false);
     setPromoteRemark('');
     setPromoteCustomRoll('');
-    setStatusFeedback(`Student promoted to ${updated.className}-${updated.section}`);
-    setTimeout(() => setStatusFeedback(null), 3500);
+    const books = res.promoted?.[0]?.booksBilled;
+    setStatusFeedback(
+      `Student promoted to ${updated.className}-${updated.section}` +
+        (books ? `. Books & Stationery fee ₹${books.toLocaleString('en-IN')} added.` : '')
+    );
+    setTimeout(() => setStatusFeedback(null), 4500);
   };
 
   const handleStatusSubmit = async (e: React.FormEvent) => {
@@ -2611,18 +2634,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-slate-600 font-bold mb-1">Target Academic Session</label>
-                  <select
+                  <label className="block text-slate-600 font-bold mb-1">New Academic Session</label>
+                  <input
+                    type="text"
                     value={promoteTargetSession}
                     onChange={(e) => setPromoteTargetSession(e.target.value)}
+                    placeholder="2027-2028"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
-                  >
-                    {api.getAcademicSessions().map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.name} {s.status === 'ACTIVE' ? '(Active)' : ''}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -2648,6 +2667,19 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 />
               </div>
 
+              <label className="flex items-start gap-2 p-3 border border-slate-200 rounded-lg cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={promoteChargeBooks}
+                  onChange={(e) => setPromoteChargeBooks(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-blue-600"
+                />
+                <span className="text-slate-700">
+                  <strong>Add Books & Stationery fee of the new class</strong>
+                  <span className="block text-[11px] text-slate-500">Rate from Fee Management, billed once for the new session.</span>
+                </span>
+              </label>
+
               <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-900 text-[11px]">
                 Current session details will be safely archived into the student's academic history table.
               </div>
@@ -2662,9 +2694,10 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold cursor-pointer"
+                  disabled={isPromoting}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white rounded-lg font-bold cursor-pointer"
                 >
-                  Confirm Promotion
+                  {isPromoting ? 'Promoting…' : 'Confirm Promotion'}
                 </button>
               </div>
             </form>

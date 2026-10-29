@@ -9548,9 +9548,15 @@ async function startServer() {
     const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [];
 
     if (newStudent.feeProfile?.feeHeads && Array.isArray(newStudent.feeProfile.feeHeads) && newStudent.feeProfile.feeHeads.length > 0) {
-      // Respect configured fee profile selected in Step 4: Fee Structure & Facilities
+      // Respect configured fee profile selected in Step 4: Fee Structure & Facilities.
+      // One-time heads + Books & Stationery (yearly, for the class joined) are paid at admission.
+      // The Exam Fee is NOT billed here: it is added when the Annual Examination is published.
       const activeOneTimeHeads = newStudent.feeProfile.feeHeads.filter(
-        (h: any) => h.selected && Number(h.amount) > 0 && (h.category === 'ONE_TIME' || h.frequency === 'One Time')
+        (h: any) =>
+          h.selected &&
+          Number(h.amount) > 0 &&
+          !isExamHeadServer(h.head) &&
+          (h.category === 'ONE_TIME' || h.frequency === 'One Time' || isBooksHeadServer(h.head))
       );
       for (const h of activeOneTimeHeads) {
         breakdownItems.push({
@@ -9604,6 +9610,9 @@ async function startServer() {
     );
     if (!existingLedger) {
       const initialLedger: FeeLedgerEntry = {
+        ...(breakdownItems.some((b) => isBooksHeadServer(b.head))
+          ? { booksFeeSession: newStudent.academicSession || schoolSettings.currentAcademicSession }
+          : {}),
         id: `fl-adm-${newStudent.id}-${Date.now()}`,
         invoiceNumber: admissionInvoiceNumber,
         studentId: newStudent.id,
@@ -9698,6 +9707,149 @@ async function startServer() {
 
     logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_ADMITTED', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${newStudent.admissionNumber}) to ${newStudent.className}-${newStudent.section}`);
     res.status(200).json(stripStudentSecrets(newStudent));
+  });
+
+  // Promote students to the next class (one student or a whole class at once).
+  // Body: { studentIds, toClassId, toSection?, targetSession?, remark?, chargeBooksFee? (default true), booksFee? }
+  // Each student's current year goes into academicHistory, roll numbers continue in the new class, and
+  // the new class's Books & Stationery fee is billed once for the new session.
+  app.post('/api/students/promote', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN']), async (req: Request, res: Response) => {
+    const { studentIds, toClassId, toSection, targetSession, remark, chargeBooksFee = true, booksFee, customRoll } = req.body || {};
+    if (!Array.isArray(studentIds) || studentIds.length === 0) {
+      return res.status(400).json({ error: 'Select at least one student to promote.' });
+    }
+    const toClass = classes.find((c) => c.id === toClassId || c.name === toClassId);
+    if (!toClass) {
+      return res.status(400).json({ error: 'Choose the class to promote to.' });
+    }
+    const actor = auditActor(req);
+    const session = String(targetSession || '').trim() || nextAcademicSessionServer(schoolSettings.currentAcademicSession);
+    const today = todayIstServer();
+    const booksOverride = booksFee !== undefined && booksFee !== null && booksFee !== '' ? Math.max(0, Math.round(Number(booksFee) || 0)) : null;
+
+    const picked = studentIds
+      .map((id: string) => students.find((s) => s.id === id))
+      .filter(Boolean) as Student[];
+    // Promote in current roll-number order so the new roll numbers keep the same order
+    picked.sort((a, b) => (parseInt(a.rollNumber || '', 10) || 9999) - (parseInt(b.rollNumber || '', 10) || 9999) || a.name.localeCompare(b.name));
+
+    const promoted: { id: string; name: string; from: string; to: string; rollNumber: string; booksBilled: number }[] = [];
+    const skipped: { id: string; name: string; reason: string }[] = [];
+    const newBills: FeeLedgerEntry[] = [];
+    const nextRoll: Record<string, number> = {};
+
+    for (const student of picked) {
+      if (student.status !== 'ACTIVE') {
+        skipped.push({ id: student.id, name: student.name, reason: `status is ${student.status}` });
+        continue;
+      }
+      const section = String(toSection && toSection !== 'SAME' ? toSection : student.section || 'A');
+      if ((student.classId === toClass.id || student.className === toClass.name) && student.academicSession === session) {
+        skipped.push({ id: student.id, name: student.name, reason: `already in ${toClass.name} for ${session}` });
+        continue;
+      }
+      const key = `${toClass.id}|${section}`;
+      if (nextRoll[key] === undefined) {
+        const existingRolls = students
+          .filter((s) => s.status === 'ACTIVE' && (s.classId === toClass.id || s.className === toClass.name) && s.section === section && s.academicSession === session)
+          .map((s) => parseInt(s.rollNumber || '', 10) || 0);
+        nextRoll[key] = (existingRolls.length ? Math.max(...existingRolls) : 0) + 1;
+      }
+      // A roll number typed for a single-student promotion is used as it is
+      const rollNumber = picked.length === 1 && customRoll ? String(customRoll).trim() : String(nextRoll[key]++);
+      const from = `${student.className}-${student.section}`;
+      const to = `${toClass.name}-${section}`;
+
+      student.academicHistory = [
+        {
+          session: student.academicSession,
+          className: student.className,
+          section: student.section,
+          rollNumber: student.rollNumber,
+          result: 'PROMOTED',
+          promotionDate: today,
+          status: `Promoted to ${to}`,
+        } as any,
+        ...(student.academicHistory || []),
+      ];
+      student.activityHistory = [
+        {
+          id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          timestamp: today,
+          title: `Promoted to ${to}`,
+          description: `Academic promotion from ${from} (${student.academicSession}) to ${to} (${session}).${remark ? ` Remark: ${remark}` : ''}`,
+          category: 'ACADEMIC',
+          performedBy: actor.name,
+        } as any,
+        ...(student.activityHistory || []),
+      ];
+      student.classId = toClass.id;
+      student.className = toClass.name;
+      student.section = section;
+      student.rollNumber = rollNumber;
+      student.academicSession = session;
+
+      // Books & Stationery of the new class, once for the new session
+      let booksBilled = 0;
+      const booksHead = (student.feeProfile?.feeHeads || []).find((h) => isBooksHeadServer(h.head));
+      if (chargeBooksFee !== false) {
+        const cfg: any = getEffectiveFeeConfigServer(toClass.id, section, session, student.category);
+        const amount = booksOverride ?? Math.max(0, Number(cfg?.booksFee ?? cfg?.booksStationeryFee ?? 0));
+        if (booksHead && booksHead.selected === false) {
+          // the office switched Books off for this student (e.g. buys their own books)
+        } else if (amount > 0 && !hasBooksBillServer(student.id, session)) {
+          const bill = buildBooksBillServer(student, amount, session, toClass.name);
+          feeLedgers.unshift(bill);
+          newBills.push(bill);
+          booksBilled = amount;
+          if (booksHead) booksHead.amount = amount;
+        }
+      }
+      if (student.feeProfile) {
+        student.feeProfile = {
+          ...student.feeProfile,
+          className: toClass.name,
+          section,
+          academicSession: session,
+          updatedAt: new Date().toISOString(),
+        } as any;
+      }
+
+      try {
+        await persistentStorage.saveStudent(student);
+        if (mongoService.isConnected()) await mongoService.updateStudent(student.id, student);
+      } catch (saveErr) {
+        console.error('[Promotion] Save warning for', student.id, saveErr);
+      }
+      promoted.push({ id: student.id, name: student.name, from, to, rollNumber, booksBilled });
+    }
+
+    if (promoted.length > 0) {
+      persistentStorage.saveStudentsToDisk(students);
+      if (newBills.length > 0) persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+      logAudit(actor.name, actor.role, 'STUDENTS_PROMOTED', 'Student', toClass.id,
+        `Promoted ${promoted.length} student(s) to ${toClass.name} (${session})${newBills.length ? `, books fee billed for ${newBills.length}` : ''}`);
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', { count: promoted.length, classId: toClass.id }, {
+        classId: toClass.id,
+        description: `Promoted ${promoted.length} student(s) to ${toClass.name}`,
+      });
+      if (newBills.length > 0) {
+        broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', { count: newBills.length }, {
+          description: `Books & Stationery fee added for ${newBills.length} promoted students`,
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      session,
+      toClass: { id: toClass.id, name: toClass.name },
+      promoted,
+      skipped,
+      booksBills: newBills.length,
+      booksTotal: newBills.reduce((sum, b) => sum + b.total, 0),
+      students: promoted.map((p) => stripStudentSecrets(students.find((s) => s.id === p.id)!)),
+    });
   });
 
   // Update student endpoint (supports both PUT and PATCH)
@@ -16636,6 +16788,156 @@ async function startServer() {
     });
   }
 
+  // ---- Yearly charges: Books & Stationery and the Annual Exam fee ----------------------------------
+  // Books & Stationery is a yearly charge for the class the student studies in: billed at admission and
+  // again when the student is promoted (at the new class's rate). The Exam Fee is billed once a session,
+  // to every student of the exam's classes, when the Annual Examination is published - never at admission.
+  function isBooksHeadServer(head?: string): boolean {
+    return /\bbooks?\b|stationery/i.test(String(head || ''));
+  }
+  function isExamHeadServer(head?: string): boolean {
+    return /\bexam/i.test(String(head || ''));
+  }
+  function isAnnualExamServer(exam: any): boolean {
+    return /annual|final/i.test(`${exam?.examType || ''} ${exam?.type || ''}`);
+  }
+  function nextAcademicSessionServer(session?: string): string {
+    const m = String(session || '').match(/^(\d{4})\s*-\s*(\d{4})$/);
+    if (!m) return session || schoolSettings.currentAcademicSession || '2026-2027';
+    return `${Number(m[1]) + 1}-${Number(m[2]) + 1}`;
+  }
+  function addDaysIsoServer(days: number): string {
+    const [y, mo, d] = todayIstServer().split('-').map(Number);
+    return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().substring(0, 10);
+  }
+
+  // One Books & Stationery bill per student per session.
+  function hasBooksBillServer(studentId: string, session: string): boolean {
+    return feeLedgers.some((l) => l.studentId === studentId && l.booksFeeSession === session);
+  }
+  function buildBooksBillServer(student: Student, amount: number, session: string, className: string): FeeLedgerEntry {
+    const nowIso = new Date().toISOString();
+    const label = `${className} (${session})`;
+    return {
+      id: `fl-books-${student.id}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      invoiceNumber: `INV-BKS-${session.slice(0, 4)}-${(student.admissionNumber || student.id).slice(-6)}`,
+      studentId: student.id,
+      admissionNumber: student.admissionNumber || '',
+      studentName: student.name,
+      className,
+      section: student.section,
+      academicSession: session,
+      feeMonth: `Books ${label}`,
+      monthYear: `Books ${label}`,
+      billingPeriod: 'YEARLY',
+      feeType: 'Books & Stationery',
+      breakdown: [{ head: `Books & Stationery - ${label}`, amount, isOneTime: true }],
+      amount,
+      discount: 0,
+      fine: 0,
+      total: amount,
+      totalAmount: amount,
+      paidAmount: 0,
+      pendingAmount: amount,
+      status: 'PENDING',
+      dueDate: addDaysIsoServer(15),
+      billKind: 'EXTRA',
+      booksFeeSession: session,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  }
+
+  // Exam fee for one student: their fee profile decides first (a switched-off Exam Fee head = exempt,
+  // a typed amount is used as it is); otherwise the class fee configuration's exam fee.
+  function examFeeForStudentServer(student: Student, session: string): { amount: number; exempt: boolean } {
+    const heads = student.feeProfile?.feeHeads || [];
+    const examHead = heads.find((h) => isExamHeadServer(h.head) && (h.category === 'EXAMINATION' || /year|annual|exam/i.test(String(h.frequency || ''))));
+    if (examHead && !examHead.selected) return { amount: 0, exempt: true };
+    if (examHead && Number(examHead.amount) > 0) return { amount: Number(examHead.amount), exempt: false };
+    const cfg: any = getEffectiveFeeConfigServer(student.classId, student.section, session, student.category);
+    return { amount: Math.max(0, Number(cfg?.examFee || 0)), exempt: false };
+  }
+  // Already charged the yearly exam fee for this session? (also counts an exam fee added by hand earlier)
+  function hasExamFeeBillServer(studentId: string, session: string): boolean {
+    return feeLedgers.some(
+      (l) =>
+        l.studentId === studentId &&
+        (l.examFeeSession === session ||
+          (l.academicSession === session && isExamHeadServer(l.feeType) && !isMonthlyInvoiceServer(l)))
+    );
+  }
+
+  // Adds the yearly exam fee to every active student of a published Annual Examination (once per session).
+  // Returns null when the exam is not a published Annual Examination (nothing to bill).
+  function billAnnualExamFeeServer(exam: any): { billed: number; skipped: number; exempt: number; noAmount: number; total: number } | null {
+    if (!exam || !isAnnualExamServer(exam) || String(exam.status || 'DRAFT').toUpperCase() === 'DRAFT') return null;
+    const result = { billed: 0, skipped: 0, exempt: 0, noAmount: 0, total: 0 };
+    const session = exam.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+    const classIds: string[] = Array.isArray(exam.classIds) ? exam.classIds : [];
+    const sectionFilter = exam.section && exam.section !== 'ALL' ? String(exam.section) : null;
+    const examClasses = classes.filter((c) => classIds.includes(c.id) || classIds.includes(c.name));
+    const matchesClass = (s: Student) =>
+      classIds.includes(s.classId) || examClasses.some((c) => c.id === s.classId || c.name === s.className);
+    const today = todayIstServer();
+    const dueDate = exam.startDate && String(exam.startDate) > today ? String(exam.startDate).substring(0, 10) : addDaysIsoServer(7);
+    const examTitle = exam.title || exam.name || 'Annual Examination';
+    const created: FeeLedgerEntry[] = [];
+
+    for (const student of students) {
+      if (student.status !== 'ACTIVE' || !matchesClass(student)) continue;
+      if (sectionFilter && student.section !== sectionFilter) continue;
+      if (hasExamFeeBillServer(student.id, session)) { result.skipped++; continue; }
+      const { amount, exempt } = examFeeForStudentServer(student, session);
+      if (exempt) { result.exempt++; continue; }
+      if (amount <= 0) { result.noAmount++; continue; }
+      const nowIso = new Date().toISOString();
+      const bill: FeeLedgerEntry = {
+        id: `fl-exam-${student.id}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        invoiceNumber: `INV-EXM-${session.slice(0, 4)}-${(student.admissionNumber || student.id).slice(-6)}`,
+        studentId: student.id,
+        admissionNumber: student.admissionNumber || '',
+        studentName: student.name,
+        className: student.className,
+        section: student.section,
+        academicSession: session,
+        feeMonth: `Exam ${session}`,
+        monthYear: `Exam ${session}`,
+        billingPeriod: 'YEARLY',
+        feeType: 'Annual Exam Fee',
+        breakdown: [{ head: `Exam Fee - ${examTitle}`, amount, isOneTime: true }],
+        amount,
+        discount: 0,
+        fine: 0,
+        total: amount,
+        totalAmount: amount,
+        paidAmount: 0,
+        pendingAmount: amount,
+        status: 'PENDING',
+        dueDate,
+        billKind: 'EXTRA',
+        examFeeSession: session,
+        examId: exam.id,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      feeLedgers.unshift(bill);
+      created.push(bill);
+      result.billed++;
+      result.total += amount;
+    }
+
+    if (created.length > 0) {
+      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+      logAudit('System', 'SCHOOL_ADMIN', 'FEE_BILL_CREATED', 'Exam', exam.id,
+        `Added Annual Exam Fee for ${examTitle} (${session}) to ${created.length} students, total ₹${result.total}`);
+      broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', { count: created.length, examId: exam.id }, {
+        description: `Annual exam fee added for ${created.length} students`,
+      });
+    }
+    return result;
+  }
+
   function runAutomatedMonthlyFeeGeneration(asOfDateInput?: Date | string): {
     newlyGenerated: FeeLedgerEntry[];
     updatedLateFees: FeeLedgerEntry[];
@@ -16962,7 +17264,11 @@ async function startServer() {
           const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [];
           if (student.feeProfile?.feeHeads && Array.isArray(student.feeProfile.feeHeads)) {
             const oneTimeHeads = student.feeProfile.feeHeads.filter(
-              (h) => h.selected && Number(h.amount) > 0 && (h.category === 'ONE_TIME' || h.frequency === 'One Time')
+              (h) =>
+                h.selected &&
+                Number(h.amount) > 0 &&
+                !isExamHeadServer(h.head) &&
+                (h.category === 'ONE_TIME' || h.frequency === 'One Time' || isBooksHeadServer(h.head))
             );
             for (const h of oneTimeHeads) {
               breakdownItems.push({
@@ -20194,13 +20500,19 @@ async function startServer() {
     exams.push(newExam);
     persistentStorage.saveExamsToDisk(exams);
     await syncExamNotice(newExam);
+    let examFeeBilling: ReturnType<typeof billAnnualExamFeeServer> = null;
+    try {
+      examFeeBilling = billAnnualExamFeeServer(newExam);
+    } catch (feeErr) {
+      console.error('[Exams] Annual exam fee billing warning:', feeErr);
+    }
     audit(req, 'EXAM_CREATED', 'Exam', newExam.id, `Scheduled exam ${newExam.title} (${newExam.startDate || '?'} to ${newExam.endDate || '?'})`, { after: examSnapshot(newExam) });
 
     broadcastRealtimeEvent('EXAM', 'CREATE', newExam, {
       academicSession: newExam.academicSession,
       description: `Scheduled exam ${newExam.title}`,
     });
-    res.status(201).json(newExam);
+    res.status(201).json(examFeeBilling ? { ...newExam, examFeeBilling } : newExam);
   });
 
   app.put('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
@@ -20224,13 +20536,20 @@ async function startServer() {
       };
       persistentStorage.saveExamsToDisk(exams);
       await syncExamNotice(exams[idx]);
+      let examFeeBilling: ReturnType<typeof billAnnualExamFeeServer> = null;
+      try {
+        // Publishing an Annual Examination (or adding classes to it) adds the yearly exam fee; idempotent.
+        examFeeBilling = billAnnualExamFeeServer(exams[idx]);
+      } catch (feeErr) {
+        console.error('[Exams] Annual exam fee billing warning:', feeErr);
+      }
       audit(req, 'EXAM_UPDATED', 'Exam', id, `Updated exam ${exams[idx].title}`, { before: examBefore, after: examSnapshot(exams[idx]) });
 
       broadcastRealtimeEvent('EXAM', 'UPDATE', exams[idx], {
         academicSession: exams[idx].academicSession,
         description: `Updated exam ${exams[idx].title}`,
       });
-      return res.json(exams[idx]);
+      return res.json(examFeeBilling ? { ...exams[idx], examFeeBilling } : exams[idx]);
     }
     res.status(404).json({ error: 'Exam not found' });
   });
