@@ -116,12 +116,12 @@ export function parseYearMonth(str?: string | null): { year: number; month: numb
 }
 
 /**
- * Checks if target billing month is on or after the student's first monthly billing cycle.
+ * Checks if a monthly fee can be billed for the target month.
  * Rules:
  * - Monthly fee billing starts from the student's actual Enrollment Date.
  * - No monthly fee should be charged for any period before enrollment.
- * - Monthly fees for a student's enrollment month are not billed as a full monthly charge;
- *   the first monthly installment becomes due in the subsequent month (e.g. Enrolled 11 Sep 2026 -> first monthly installment Oct 2026).
+ * - The enrollment month is billed at admission and paid on admission day
+ *   (e.g. Enrolled 01 Nov 2026 -> November paid at admission, December bill on 1 Dec 2026).
  */
 export function isMonthOnOrAfterEnrollmentDate(
   targetMonthOrDate: string,
@@ -137,12 +137,13 @@ export function isMonthOnOrAfterEnrollmentDate(
   const targetCode = targetYM.year * 12 + targetYM.month;
   const enrollCode = enrollYM.year * 12 + enrollYM.month;
 
-  // First monthly installment begins in the month following the enrollment month
-  return targetCode >= enrollCode + 1;
+  // The enrollment month itself is billable (collected at admission)
+  return targetCode >= enrollCode;
 }
 
 /**
- * Returns the first monthly billing cycle { year, month, display } for an enrolled student.
+ * Returns the first month the automatic 1st-of-month run bills (the month after enrollment;
+ * the enrollment month itself is billed at admission).
  * E.g., enrolled on 11-09-2026 -> returns October 2026 (year: 2026, month: 10).
  */
 export function getFirstMonthlyBillingCycle(
@@ -217,8 +218,8 @@ export function formatDateDisplay(dateStr?: string | null): string {
 }
 
 /**
- * Generates an array of selectable billing months starting from the student's first monthly billing installment
- * (the month following the enrollment date) up through current date + next academic cycle.
+ * Generates an array of selectable billing months starting from the student's enrollment month
+ * up through current date + next academic cycle.
  */
 export function getApplicableBillingMonths(
   enrollmentDateStr?: string | null,
@@ -229,8 +230,8 @@ export function getApplicableBillingMonths(
 
   const enrollYM = parseYearMonth(enrollmentDateStr) || { year: currentYM.year, month: 4 };
 
-  // Billing begins from the month after enrollment month
-  const startCode = enrollYM.year * 12 + enrollYM.month + 1;
+  // Billing begins from the enrollment month (collected at admission)
+  const startCode = enrollYM.year * 12 + enrollYM.month;
   const standardEndCode = currentYM.year * 12 + currentYM.month + futureMonthsCount;
   const endCode = Math.max(standardEndCode, startCode + 3);
 
@@ -244,4 +245,27 @@ export function getApplicableBillingMonths(
 
   // Reverse so newest/current is first, but keep all available down to enrollment
   return result.reverse();
+}
+
+/**
+ * "November 2026" for an enrollment date of 2026-11-01: the month whose fee is paid at admission.
+ */
+export function getEnrollmentMonthLabel(enrollmentDateStr?: string | null): string | null {
+  const ym = parseYearMonth(enrollmentDateStr || '');
+  return ym ? getMonthYearDisplay(ym.year, ym.month) : null;
+}
+
+/**
+ * "01-12-2026" for an enrollment date of 2026-11-01: the day the next monthly bill is added.
+ */
+export function getNextMonthlyBillDate(enrollmentDateStr?: string | null): string | null {
+  const ym = parseYearMonth(enrollmentDateStr || '');
+  if (!ym) return null;
+  let y = ym.year;
+  let m = ym.month + 1;
+  if (m > 12) {
+    m = 1;
+    y += 1;
+  }
+  return `01-${String(m).padStart(2, '0')}-${y}`;
 }

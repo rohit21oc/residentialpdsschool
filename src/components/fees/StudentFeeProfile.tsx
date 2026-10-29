@@ -1054,12 +1054,13 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         isOpen={isAddBillModalOpen}
         onClose={() => setIsAddBillModalOpen(false)}
         student={student}
-        onBillAdded={(newLedger) => {
+        onBillAdded={(newLedger, message) => {
           refreshData();
           setNotification(
-            `New bill "${newLedger.feeType}" (₹${newLedger.total.toLocaleString(
-              'en-IN'
-            )}) posted to ${student.name}'s ledger.`
+            message ||
+              `New bill "${newLedger.feeType}" (₹${newLedger.total.toLocaleString(
+                'en-IN'
+              )}) posted to ${student.name}'s ledger.`
           );
         }}
       />
