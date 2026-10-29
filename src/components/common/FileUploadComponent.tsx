@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { StorageFolder } from '../../types';
+import { PHOTO_ACCEPT, PHOTO_FORMATS_LABEL } from '../../utils/photoNormalizer';
 import { fileUploadService, UploadResult, UploadProgressEvent } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
@@ -80,11 +81,15 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
     uploadType === 'exam-controller-signature' ||
     uploadType === 'upi-qr-code';
 
-  const defaultAccept = isPhotoOrLogo
+  // Student / staff / teacher photos also take PDF and other image types (converted to JPEG before upload)
+  const isPersonPhoto = uploadType === 'student-photo' || uploadType === 'staff-photo' || uploadType === 'teacher-photo';
+  const defaultAccept = isPersonPhoto
+    ? PHOTO_ACCEPT
+    : isPhotoOrLogo
     ? 'image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,image/*'
     : '.pdf,.docx,.xlsx,.jpg,.png,application/pdf';
   const acceptedTypes = accept || acceptedFileTypes || defaultAccept;
-  const limitMB = maxSizeMB || (isPhotoOrLogo ? 10 : 25);
+  const limitMB = maxSizeMB || (isPersonPhoto ? 25 : isPhotoOrLogo ? 10 : 25);
 
   const mapFolder = (): StorageFolder => {
     switch (uploadType) {
@@ -130,10 +135,29 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
     setActiveFileKey(currentFileKey || null);
   }, [currentValue, currentFileKey]);
 
-  const handleFileSelection = async (file: File) => {
+  const handleFileSelection = async (picked: File) => {
     // Reset state
     setErrorMessage(null);
-    setFileName(file.name);
+    setFileName(picked.name);
+
+    let file = picked;
+    if (isPersonPhoto) {
+      const check = fileUploadService.validateFile(picked, mapFolder());
+      if (!check.valid) {
+        setErrorMessage(check.error || `Please choose a photo (${PHOTO_FORMATS_LABEL}).`);
+        setUploadState('error');
+        return;
+      }
+      // Convert to a resized JPEG first so the preview works for PDF / HEIC / .jfif too
+      setUploadState('compressing');
+      try {
+        file = await fileUploadService.preparePhoto(picked);
+      } catch (prepErr: any) {
+        setErrorMessage(prepErr?.message || `Please choose a photo (${PHOTO_FORMATS_LABEL}).`);
+        setUploadState('error');
+        return;
+      }
+    }
 
     // Immediate preview for images
     if (file.type.startsWith('image/')) {
@@ -395,7 +419,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
             )}
 
             <p className="text-[11px] text-slate-400">
-              {hint || `Max ${limitMB}MB (PNG, JPG, WEBP)`}
+              {hint || `Max ${limitMB}MB (${isPersonPhoto ? PHOTO_FORMATS_LABEL : 'PNG, JPG, WEBP'})`}
             </p>
           </div>
         </div>

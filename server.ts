@@ -9878,6 +9878,7 @@ async function startServer() {
     const existing = students[index];
     const targetId = existing.id;
     const oldPrimaryPhone = existing.fatherMobile || existing.parentPhone || existing.mobile || '';
+    const oldEnrollmentDate = existing.feeStartDate || existing.enrollmentDate || existing.admissionDate || '';
     // Preserve immutable identifiers
     const immutableAdmissionNumber = existing.admissionNumber;
     const immutableRegistrationNumber = existing.registrationNumber;
@@ -10271,6 +10272,22 @@ async function startServer() {
         );
       } catch (migErr) {
         console.warn('[StudentUpdate] Error migrating parent phone:', migErr);
+      }
+    }
+
+    // Enrollment date changed: bill the new enrollment month (paid at admission) and drop unpaid bills
+    // that now fall before it; the run below adds the months after it up to today.
+    const newEnrollmentDate = students[index].feeStartDate || students[index].enrollmentDate || students[index].admissionDate || '';
+    if (newEnrollmentDate && newEnrollmentDate !== oldEnrollmentDate) {
+      try {
+        const enrollBill = createEnrollmentMonthInvoiceServer(students[index]);
+        if (enrollBill) {
+          feeLedgers.unshift(enrollBill);
+          persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+        }
+        auditAndReconcileFeeLedgers();
+      } catch (enrollErr) {
+        console.error('[StudentUpdate] Enrollment month bill warning:', enrollErr);
       }
     }
 
@@ -16564,8 +16581,10 @@ async function startServer() {
       return true;
     }
     const ym = parseYearMonthServer(ledger.feeMonth) || parseYearMonthServer(ledger.monthYear) || parseYearMonthServer(ledger.billingPeriod);
-    if (ym && ym.year === year && ym.month === month && isMonthlyInvoiceServer(ledger)) {
-      return true;
+    if (ym) {
+      // The bill names its month: it counts for that month only. (The enrollment-month bill is due on the
+      // admission day, which can fall in the next month; it must not stand in for that month's bill.)
+      return ym.year === year && ym.month === month && isMonthlyInvoiceServer(ledger);
     }
     if (ledger.dueDate && ledger.dueDate.startsWith(`${year}-${String(month).padStart(2, '0')}`) && isMonthlyInvoiceServer(ledger)) {
       return true;
@@ -16718,6 +16737,10 @@ async function startServer() {
 
   function todayIstServer(): string {
     return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  }
+  function addDaysToIsoServer(isoDate: string, days: number): string {
+    const [y, mo, d] = isoDate.split('-').map(Number);
+    return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().substring(0, 10);
   }
 
   // True when the student already has the regular monthly fee bill for that month.
@@ -17002,8 +17025,14 @@ async function startServer() {
         if (!alreadyExists) {
           // The monthly fee is payable from the 1st through the 10th of each applicable month.
           // Due date is strictly the 10th of that month. A month with no monthly fee (all heads off) gets no bill.
+          const usualDue = `${y}-${String(m).padStart(2, '0')}-10`;
+          const graceUntil = asOfDateStr > usualDue ? addDaysToIsoServer(asOfDateStr, 10) : undefined;
           const newLedger = buildMonthlyFeeLedgerServer(student, y, m, {
-            extra: { createdAt: `${y}-${String(m).padStart(2, '0')}-01T00:00:00.000Z` },
+            extra: {
+              createdAt: `${y}-${String(m).padStart(2, '0')}-01T00:00:00.000Z`,
+              // Made after the 10th: the parent gets 10 days from today before the late fee
+              ...(graceUntil ? { graceUntil } : {}),
+            },
           });
           if (newLedger) {
             feeLedgers.unshift(newLedger);
@@ -17071,7 +17100,8 @@ async function startServer() {
         }
       }
 
-      const dueDate = ledger.dueDate;
+      // A bill made late (see graceUntil) is not overdue before its grace date
+      const dueDate = ledger.graceUntil && ledger.dueDate && ledger.graceUntil > ledger.dueDate ? ledger.graceUntil : ledger.dueDate;
       if (!dueDate) continue;
 
       // Starting on the 11th: overdue
@@ -17361,7 +17391,8 @@ async function startServer() {
           correctedCount++;
         }
       } else {
-        const isPastDue = ledger.dueDate && ledger.dueDate < asOfDateStr;
+        const effectiveDue = ledger.graceUntil && ledger.dueDate && ledger.graceUntil > ledger.dueDate ? ledger.graceUntil : ledger.dueDate;
+        const isPastDue = effectiveDue && effectiveDue < asOfDateStr;
         const expectedStatus = isPastDue ? 'OVERDUE' : 'PENDING';
         if (ledger.status !== expectedStatus) {
           ledger.status = expectedStatus;

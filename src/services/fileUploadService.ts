@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { ImageCompressionService } from './imageCompressionService';
 import { getApiUrl, getFileContentUrl, getAuthHeaders } from './apiConfig';
+import { normalizePhotoFile, isPdfFile } from '../utils/photoNormalizer';
 
 export interface UploadProgressEvent {
   loaded: number;
@@ -44,6 +45,21 @@ class FileUploadService {
    */
   public validateFile(file: File, folder: StorageFolder): { valid: boolean; error?: string } {
     const isPhotoOrLogo = folder.includes('photos') || folder.includes('logo');
+
+    // Student / staff photos: any image or a PDF is fine, it is converted to a JPEG before upload
+    if (folder.includes('photos')) {
+      const looksLikeImage =
+        file.type.toLowerCase().startsWith('image/') ||
+        isPdfFile(file) ||
+        /\.(jpe?g|jfif|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
+      if (!looksLikeImage) {
+        return { valid: false, error: 'Please choose a photo: JPG, JPEG, PNG, WEBP or PDF.' };
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        return { valid: false, error: 'The file is larger than 25 MB. Please choose a smaller photo.' };
+      }
+      return { valid: true };
+    }
 
     if (isPhotoOrLogo) {
       const allowedMimes = [
@@ -144,7 +160,11 @@ class FileUploadService {
       throw new Error(validation.error);
     }
 
-    // 2. Client-side Image Optimization
+    // 2. Client-side Image Optimization.
+    // Student / staff photos always become a resized JPEG (also from PDF, HEIC on Safari, .jfif, image/jpg...)
+    if (folder.includes('photos') && !(file.type === 'image/jpeg' && (file as any).__normalizedPhoto)) {
+      file = await this.preparePhoto(file);
+    }
     const isImage = file.type.startsWith('image/');
     if (isImage && compressPhoto && ImageCompressionService.isCompressibleImage(file)) {
       try {
@@ -216,6 +236,16 @@ class FileUploadService {
       console.error('[FileUploadService] Upload failed:', err);
       throw err;
     }
+  }
+
+  /**
+   * Converts a picked student / staff photo (image or PDF) into a resized JPEG ready for upload and preview.
+   * Throws an Error whose message can be shown to the user.
+   */
+  public async preparePhoto(file: File): Promise<File> {
+    const out = await normalizePhotoFile(file);
+    (out as any).__normalizedPhoto = true;
+    return out;
   }
 
   /**
