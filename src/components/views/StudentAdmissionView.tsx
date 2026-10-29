@@ -34,6 +34,7 @@ import { AcademicClass, Student, AttachedDocument, SchoolSettings } from '../../
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import { PHOTO_ACCEPT, PHOTO_FORMATS_LABEL } from '../../utils/photoNormalizer';
 import {
   INDIAN_STATES_AND_UTS,
   BIHAR_DISTRICTS,
@@ -315,7 +316,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     // Fast client-side validation
     const validation = fileUploadService.validateFile(file, 'students/photos');
     if (!validation.valid) {
-      setPhotoError(validation.error || 'Please select a valid image file (PNG, JPG, or WEBP).');
+      setPhotoError(validation.error || `Please choose a photo (${PHOTO_FORMATS_LABEL}).`);
+      return;
+    }
+
+    // Any photo (or the first page of a PDF) becomes a resized JPEG the browser and server both accept
+    setPhotoUploading(true);
+    setPhotoProgress(5);
+    try {
+      file = await fileUploadService.preparePhoto(file);
+    } catch (prepErr: any) {
+      setPhotoUploading(false);
+      setPhotoError(prepErr?.message || `Please choose a photo (${PHOTO_FORMATS_LABEL}).`);
       return;
     }
 
@@ -1116,7 +1128,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                       <input
                         ref={photoInputRef}
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept={PHOTO_ACCEPT}
                         className="hidden"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
@@ -1172,7 +1184,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                       )}
 
                       <span className="text-[10px] text-slate-400 leading-tight">
-                        Passport size photo • Max 10 MB<br />Formats: PNG, JPG, WEBP
+                        Passport size photo • Max 25 MB<br />Formats: {PHOTO_FORMATS_LABEL}
                       </span>
                     </div>
                   </div>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Camera, Upload, Trash2, CheckCircle2, AlertCircle, Loader2, User, RefreshCw } from 'lucide-react';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { getFileContentUrl } from '../../../services/apiConfig';
+import { PHOTO_ACCEPT, PHOTO_FORMATS_LABEL } from '../../../utils/photoNormalizer';
 
 export interface StaffPhotoUploaderProps {
   photo?: string;
@@ -56,20 +57,27 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
     onUploadingChange?.(uploading);
   };
 
-  const uploadFileToR2 = async (file: File) => {
-    // Basic validation
-    if (!file.type.startsWith('image/')) {
-      setErrorMessage('Please choose a valid image file (JPG, PNG, or WEBP).');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage('Image size exceeds 5MB limit. Please upload a smaller image.');
+  const uploadFileToR2 = async (picked: File) => {
+    const validation = fileUploadService.validateFile(picked, 'staff/photos');
+    if (!validation.valid) {
+      setErrorMessage(validation.error || `Please choose a photo (${PHOTO_FORMATS_LABEL}).`);
       return;
     }
 
     setErrorMessage(null);
     setImgError(false);
+
+    // Any photo (or the first page of a PDF) becomes a resized JPEG the browser and server both accept
+    let file: File;
+    try {
+      updateUploadingState(true);
+      setUploadProgress(5);
+      file = await fileUploadService.preparePhoto(picked);
+    } catch (prepErr: any) {
+      updateUploadingState(false);
+      setErrorMessage(prepErr?.message || `Please choose a photo (${PHOTO_FORMATS_LABEL}).`);
+      return;
+    }
     setPendingRetryFile(file);
 
     // Instant local preview for immediate visual feedback
@@ -181,7 +189,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/jpg"
+        accept={PHOTO_ACCEPT}
         className="hidden"
         onChange={handleInputChange}
         disabled={isUploading}
@@ -323,7 +331,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
           )}
 
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            Upload recent passport-size photograph (JPG, PNG, or WEBP, max 5MB). The photo is shown on the staff ID card, Staff Directory, and attendance records.
+            Upload recent passport-size photograph ({PHOTO_FORMATS_LABEL}, max 25 MB). The photo is shown on the staff ID card, Staff Directory, and attendance records.
           </p>
         </div>
       </div>

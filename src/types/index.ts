@@ -978,6 +978,8 @@ export interface FeeLedgerEntry {
   billKind?: 'MONTHLY_FEE' | 'EXTRA';
   /** The enrollment month's fee, collected on admission day. */
   collectAtAdmission?: boolean;
+  /** Bill made after its usual due date: no late fee before this date (YYYY-MM-DD). */
+  graceUntil?: string;
   /** Session whose Books & Stationery this bill covers (admission or promotion). One per session. */
   booksFeeSession?: string;
   /** Session whose yearly exam fee this bill covers (added when the Annual Examination is published). */
