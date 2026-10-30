@@ -28,18 +28,29 @@ const by = arg('by') || 'Admin (script)';
 const reason = arg('reason') || 'Online payment recorded by the old app without server verification — reversed';
 
 if (!adm) { console.error('Usage: node scripts/reverse-online-payment.mjs --adm <admission no> [--receipt REC-... | --all] [--apply]'); process.exit(2); }
-const uri = process.env.MONGODB_URI;
+// Same connection as the server: quotes around the value are removed and the school database
+// (pds_school_erp) is always used, whatever database name the URI itself carries.
+const uri = String(process.env.MONGODB_URI || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
 if (!uri) { console.error('MONGODB_URI is not set (put it in .env).'); process.exit(2); }
+const dbName = arg('db') || 'pds_school_erp';
 
 const num = (v) => Number(v) || 0;
 const round2 = (v) => Math.round(v * 100) / 100;
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000 });
+await mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 15000 });
 const db = mongoose.connection.db;
+console.log(`Database: ${db.databaseName}`);
 try {
-  const student = await db.collection('students').findOne({ admissionNumber: String(adm) });
-  if (!student) throw new Error(`No student with admission number ${adm}.`);
+  const admKey = String(adm).trim();
+  const student =
+    (await db.collection('students').findOne({ admissionNumber: admKey })) ||
+    (await db.collection('students').findOne({ admissionNumber: Number(admKey) })) ||
+    (await db.collection('students').findOne({ id: admKey }));
+  if (!student) {
+    const count = await db.collection('students').countDocuments();
+    throw new Error(`No student with admission number ${adm} in database "${db.databaseName}" (${count} students there).`);
+  }
   console.log(`Student: ${student.name} — ${student.className}-${student.section} — adm ${student.admissionNumber} (id ${student.id})`);
 
   const online = await db.collection('fee_payments').find({
