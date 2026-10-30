@@ -10,6 +10,8 @@
  *     node scripts/reverse-online-payment.mjs --adm 64010027
  *   Reverse one receipt:
  *     node scripts/reverse-online-payment.mjs --adm 64010027 --receipt REC-2026-0123 --apply
+ *   Reverse EVERY online receipt of the student (cash / counter receipts are never touched):
+ *     node scripts/reverse-online-payment.mjs --adm 64010027 --all --apply
  *   Then start the app again.
  *
  * Reads MONGODB_URI from .env (same as the server).
@@ -25,7 +27,7 @@ const APPLY = args.includes('--apply');
 const by = arg('by') || 'Admin (script)';
 const reason = arg('reason') || 'Online payment recorded by the old app without server verification — reversed';
 
-if (!adm) { console.error('Usage: node scripts/reverse-online-payment.mjs --adm <admission no> [--receipt REC-...] [--apply]'); process.exit(2); }
+if (!adm) { console.error('Usage: node scripts/reverse-online-payment.mjs --adm <admission no> [--receipt REC-... | --all] [--apply]'); process.exit(2); }
 const uri = process.env.MONGODB_URI;
 if (!uri) { console.error('MONGODB_URI is not set (put it in .env).'); process.exit(2); }
 
@@ -48,56 +50,73 @@ try {
   console.log('\nOnline payments of this student:');
   for (const p of online) console.log(`  ${p.receiptNumber}  ₹${p.amount}  ${p.paymentDate}  ${p.razorpayPaymentId || p.transactionReference || ''}  ${p.feeMonth || p.feeType || ''}`);
 
-  const pay = receipt ? online.find((p) => p.receiptNumber === receipt) : online.length === 1 ? online[0] : null;
-  if (!pay) {
-    console.log(receipt ? `\nReceipt ${receipt} is not one of the online payments above.` : '\nMore than one online payment: add --receipt <number> to pick the one to reverse.');
+  const ALL = args.includes('--all');
+  const chosen = ALL ? online : receipt ? online.filter((p) => p.receiptNumber === receipt) : online.length === 1 ? online : [];
+  if (!chosen.length) {
+    console.log(receipt ? `\nReceipt ${receipt} is not one of the online payments above.` : '\nMore than one online payment: add --receipt <number> for one, or --all for every online payment of this student.');
     process.exitCode = 1;
   } else {
-    const bills = await db.collection('fee_ledgers').find({ studentId: student.id, receiptNumber: pay.receiptNumber }).toArray();
-    if (!bills.length) throw new Error(`No bill points at receipt ${pay.receiptNumber}; nothing to reverse automatically.`);
+    const ledgers = await db.collection('fee_ledgers').find({ studentId: student.id }).toArray();
+    const labelOf = (b) => b.feeMonth || b.feeType || 'School fee';
+    const back = new Map(); // ledger id -> amount to move from paid back to due
+    const add = (id, amt) => back.set(id, round2((back.get(id) || 0) + amt));
 
-    // How much of the receipt went to each bill: one bill = the whole amount; several = the receipt's breakdown.
-    const share = new Map();
-    if (bills.length === 1) share.set(bills[0].id, num(pay.amount));
-    else {
-      const parts = Array.isArray(pay.breakdown) ? [...pay.breakdown] : [];
-      for (const b of bills) {
-        const label = b.feeMonth || b.feeType || 'School fee';
-        const i = parts.findIndex((x) => x.head === label);
-        if (i === -1) throw new Error(`Cannot match bill "${label}" to the receipt breakdown; reverse it by hand.`);
-        share.set(b.id, num(parts[i].amount));
-        parts.splice(i, 1);
+    // Which bill(s) each receipt paid: one-bill receipts name the bill (ledgerId); multi-bill receipts list
+    // every bill in their breakdown. Anything that cannot be matched exactly stops the script.
+    for (const pay of chosen) {
+      const parts = Array.isArray(pay.breakdown) && pay.breakdown.length ? pay.breakdown : null;
+      if (!parts) {
+        let bill = ledgers.find((l) => l.id === pay.ledgerId);
+        if (!bill) {
+          const byReceipt = ledgers.filter((l) => l.receiptNumber === pay.receiptNumber);
+          if (byReceipt.length !== 1) throw new Error(`Cannot tell which bill receipt ${pay.receiptNumber} paid; reverse it by hand.`);
+          bill = byReceipt[0];
+        }
+        add(bill.id, num(pay.amount));
+      } else {
+        let sum = 0;
+        const used = new Set();
+        for (const part of parts) {
+          const same = ledgers.filter((l) => labelOf(l) === part.head && !used.has(l.id));
+          const bill = same.length === 1 ? same[0] : same.find((l) => l.receiptNumber === pay.receiptNumber);
+          if (!bill) throw new Error(`Cannot match "${part.head}" of receipt ${pay.receiptNumber} to one bill; reverse it by hand.`);
+          used.add(bill.id);
+          add(bill.id, num(part.amount));
+          sum += num(part.amount);
+        }
+        if (Math.abs(round2(sum) - num(pay.amount)) > 0.01) throw new Error(`Breakdown of ${pay.receiptNumber} (₹${round2(sum)}) does not add up to ₹${pay.amount}; reverse it by hand.`);
       }
     }
-    const total = round2([...share.values()].reduce((s, v) => s + v, 0));
-    if (Math.abs(total - num(pay.amount)) > 0.01) throw new Error(`Bill shares (₹${total}) do not add up to the receipt (₹${pay.amount}); reverse it by hand.`);
 
-    const updates = bills.map((b) => {
-      const back = share.get(b.id);
+    const receipts = new Set(chosen.map((p) => p.receiptNumber));
+    const updates = [...back.entries()].map(([id, amt]) => {
+      const b = ledgers.find((l) => l.id === id);
+      if (amt > num(b.paidAmount) + 0.01) throw new Error(`Bill ${labelOf(b)} shows only ₹${num(b.paidAmount)} paid but ₹${amt} would be reversed; reverse it by hand.`);
       const billTotal = num(b.total ?? b.totalAmount ?? b.amount);
-      const paid = round2(Math.max(0, num(b.paidAmount) - back));
+      const paid = round2(Math.max(0, num(b.paidAmount) - amt));
       const pending = round2(Math.max(0, billTotal - paid));
       const status = pending <= 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : b.dueDate && b.dueDate < today ? 'OVERDUE' : 'PENDING';
+      const clearReceipt = receipts.has(b.receiptNumber)
+        ? { receiptNumber: '', paymentDate: '', paymentMethod: '', transactionReference: '', collectedBy: '' }
+        : {};
       return {
         before: b,
+        amt,
         set: {
           paidAmount: paid,
           pendingAmount: pending,
           status,
-          receiptNumber: '',
-          paymentDate: '',
-          paymentMethod: '',
-          transactionReference: '',
-          collectedBy: '',
-          remarks: `${b.remarks ? `${b.remarks} | ` : ''}Reversed ${pay.receiptNumber} (₹${back}) on ${today}: ${reason}`,
+          ...clearReceipt,
+          remarks: `${b.remarks ? `${b.remarks} | ` : ''}Reversed online ₹${amt} (${[...receipts].join(', ')}) on ${today}: ${reason}`,
           updatedAt: new Date().toISOString(),
         },
       };
     });
 
-    console.log(`\nReceipt ${pay.receiptNumber} (₹${pay.amount}) will be reversed:`);
+    const totalBack = round2(updates.reduce((s, u) => s + u.amt, 0));
+    console.log(`\nWill reverse ${chosen.length} online receipt(s): ${[...receipts].join(', ')} — total ₹${totalBack}`);
     for (const u of updates) {
-      console.log(`  ${u.before.feeMonth || u.before.feeType}: paid ₹${num(u.before.paidAmount)} → ₹${u.set.paidAmount}, due ₹${num(u.before.pendingAmount)} → ₹${u.set.pendingAmount}, ${u.before.status} → ${u.set.status}`);
+      console.log(`  ${labelOf(u.before)}: paid ₹${num(u.before.paidAmount)} → ₹${u.set.paidAmount}, due ₹${num(u.before.pendingAmount)} → ₹${u.set.pendingAmount}, ${u.before.status} → ${u.set.status}`);
     }
 
     if (!APPLY) {
@@ -105,15 +124,17 @@ try {
     } else {
       const now = new Date().toISOString();
       const strip = ({ _id, ...rest }) => rest;
-      await db.collection('fee_payments_reversed').insertOne({ ...strip(pay), originalId: String(pay._id), reversedAt: now, reversedBy: by, reverseReason: reason });
-      await db.collection('fee_ledgers_backup').insertMany(bills.map((b) => ({ ...strip(b), originalId: String(b._id), backupOf: pay.receiptNumber, backedUpAt: now })));
+      await db.collection('fee_payments_reversed').insertMany(chosen.map((p) => ({ ...strip(p), originalId: String(p._id), reversedAt: now, reversedBy: by, reverseReason: reason })));
+      await db.collection('fee_ledgers_backup').insertMany(updates.map((u) => ({ ...strip(u.before), originalId: String(u.before._id), backupOf: [...receipts].join(', '), backedUpAt: now })));
       for (const u of updates) await db.collection('fee_ledgers').updateOne({ id: u.before.id }, { $set: u.set });
-      await db.collection('fee_payments').deleteOne({ _id: pay._id });
-      if (pay.razorpayPaymentId) {
-        await db.collection('payment_orders').updateOne(
-          { paymentId: pay.razorpayPaymentId },
-          { $set: { status: 'REFUNDED', reconciliationRequired: true, reconciliationNote: `Reversed by ${by} on ${today}: ${reason}`, updatedAt: now } }
-        );
+      for (const p of chosen) {
+        await db.collection('fee_payments').deleteOne({ _id: p._id });
+        if (p.razorpayPaymentId) {
+          await db.collection('payment_orders').updateOne(
+            { paymentId: p.razorpayPaymentId },
+            { $set: { status: 'REFUNDED', reconciliationRequired: true, reconciliationNote: `Reversed by ${by} on ${today}: ${reason}`, updatedAt: now } }
+          );
+        }
       }
       await db.collection('audit_logs').insertOne({
         id: `audit-reverse-${Date.now()}`,
@@ -123,10 +144,10 @@ try {
         role: 'SUPER_ADMIN',
         action: 'FEE_ONLINE_PAYMENT_REVERSED',
         entity: 'FeePayment',
-        entityId: pay.receiptNumber,
-        details: `Reversed online receipt ${pay.receiptNumber} (₹${pay.amount}, ${pay.razorpayPaymentId || pay.transactionReference || ''}) for ${student.name} (adm ${student.admissionNumber}). ${reason}. Copies kept in fee_payments_reversed / fee_ledgers_backup.`,
+        entityId: [...receipts].join(', '),
+        details: `Reversed online receipt(s) ${[...receipts].join(', ')} (₹${totalBack}) for ${student.name} (adm ${student.admissionNumber}). ${reason}. Copies kept in fee_payments_reversed / fee_ledgers_backup.`,
         ipAddress: '127.0.0.1',
-        metadata: { bills: updates.map((u) => ({ id: u.before.id, before: { paidAmount: u.before.paidAmount, pendingAmount: u.before.pendingAmount, status: u.before.status }, after: { paidAmount: u.set.paidAmount, pendingAmount: u.set.pendingAmount, status: u.set.status } })) },
+        metadata: { receipts: chosen.map((p) => ({ receiptNumber: p.receiptNumber, amount: p.amount, razorpayPaymentId: p.razorpayPaymentId || '' })), bills: updates.map((u) => ({ id: u.before.id, reversed: u.amt, before: { paidAmount: u.before.paidAmount, pendingAmount: u.before.pendingAmount, status: u.before.status }, after: { paidAmount: u.set.paidAmount, pendingAmount: u.set.pendingAmount, status: u.set.status } })) },
       });
       console.log('\nDone. The fee is due again. Start the app; it recalculates late fees on its next fee check.');
     }
