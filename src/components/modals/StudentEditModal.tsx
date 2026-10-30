@@ -12,6 +12,7 @@ import {
   Bed,
   LogOut,
   Calendar,
+  Eye,
 } from 'lucide-react';
 import {
   AcademicClass,
@@ -25,6 +26,7 @@ import {
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 
 interface StudentEditModalProps {
   isOpen: boolean;
@@ -41,6 +43,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
   onClose,
   onStudentUpdated,
 }) => {
+  const [previewDoc, setPreviewDoc] = useState<AttachedDocument | null>(null);
   const [formData, setFormData] = useState<Partial<Student>>({});
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -145,6 +148,16 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
     if (cleanPhoneDigits.length < 10) {
       setValidationError('Parent / Father mobile number must be at least 10 digits.');
       return;
+    }
+    for (const [label, value] of [
+      ['Apaar Id', formData.apaarId],
+      ['Father Aadhar', formData.fatherAadhaar],
+      ['Mother Aadhar', formData.motherAadhaar],
+    ] as const) {
+      if (value && String(value).length !== 12) {
+        setValidationError(`${label} must be 12 digits (or leave it empty).`);
+        return;
+      }
     }
 
     if (!formData.enrollmentDate?.trim()) {
@@ -406,6 +419,18 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1">Apaar Id</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="12 digits"
+                  value={formData.apaarId || ''}
+                  onChange={(e) => setFormData({ ...formData, apaarId: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">Category</label>
                 <select
                   value={formData.category || 'GENERAL'}
@@ -639,6 +664,30 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               </div>
 
               <div>
+                <label className="block font-semibold text-slate-700 mb-1">Father Aadhar</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="12 digits"
+                  value={formData.fatherAadhaar || ''}
+                  onChange={(e) => setFormData({ ...formData, fatherAadhaar: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mother Aadhar</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="12 digits"
+                  value={formData.motherAadhaar || ''}
+                  onChange={(e) => setFormData({ ...formData, motherAadhaar: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-slate-700 mb-1">Parent Email</label>
                 <input
                   type="email"
@@ -740,6 +789,14 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                         <FileText className="w-4 h-4 text-blue-600" />
                         <span className="font-medium text-slate-800">{doc.originalFileName || doc.title}</span>
                       </div>
+                      <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(doc)}
+                        className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-800 text-xs font-semibold px-2 py-0.5 rounded hover:bg-blue-50"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Preview
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -752,12 +809,28 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                       >
                         Remove
                       </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           </div>
+
+          <DocumentPreviewModal
+            isOpen={!!previewDoc}
+            onClose={() => setPreviewDoc(null)}
+            document={
+              previewDoc
+                ? {
+                    title: previewDoc.title || previewDoc.originalFileName || 'Document',
+                    fileKey: previewDoc.fileKey,
+                    originalFileName: previewDoc.originalFileName,
+                    contentType: previewDoc.contentType,
+                  }
+                : null
+            }
+          />
 
           {/* Section 5: Campus Transport & Bus Fleet Allocation */}
           {(() => {

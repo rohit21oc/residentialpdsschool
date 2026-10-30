@@ -419,7 +419,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
             )}
 
             <p className="text-[11px] text-slate-400">
-              {hint || `Max ${limitMB}MB (${isPersonPhoto ? PHOTO_FORMATS_LABEL : 'PNG, JPG, WEBP'})`}
+              {hint || (isPersonPhoto ? `${PHOTO_FORMATS_LABEL} • saved at about 40 KB` : `Max ${limitMB}MB (PNG, JPG, WEBP)`)}
             </p>
           </div>
         </div>

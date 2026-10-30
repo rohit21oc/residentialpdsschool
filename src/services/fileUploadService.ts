@@ -7,7 +7,7 @@ import {
 } from '../types';
 import { ImageCompressionService } from './imageCompressionService';
 import { getApiUrl, getFileContentUrl, getAuthHeaders } from './apiConfig';
-import { normalizePhotoFile, isPdfFile } from '../utils/photoNormalizer';
+import { normalizePhotoFile, compressDocumentFile, isPdfFile } from '../utils/photoNormalizer';
 
 export interface UploadProgressEvent {
   loaded: number;
@@ -165,8 +165,14 @@ class FileUploadService {
     if (folder.includes('photos') && !(file.type === 'image/jpeg' && (file as any).__normalizedPhoto)) {
       file = await this.preparePhoto(file);
     }
+    // Student / staff documents: images and large PDFs are compressed before upload
+    if (folder.includes('documents') && !(file as any).__compressedDocument) {
+      file = await compressDocumentFile(file);
+      (file as any).__compressedDocument = true;
+    }
     const isImage = file.type.startsWith('image/');
-    if (isImage && compressPhoto && ImageCompressionService.isCompressibleImage(file)) {
+    const alreadyCompressed = (file as any).__normalizedPhoto || (file as any).__compressedDocument;
+    if (isImage && compressPhoto && !alreadyCompressed && ImageCompressionService.isCompressibleImage(file)) {
       try {
         file = await ImageCompressionService.compressImage(file, {
           maxWidth: 1200,

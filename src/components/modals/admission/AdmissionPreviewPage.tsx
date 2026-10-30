@@ -38,6 +38,9 @@ export interface AdmissionFormData {
   gender: 'MALE' | 'FEMALE' | 'OTHER';
   bloodGroup: string;
   aadhaarNumber: string;
+  apaarId?: string;
+  fatherAadhaar?: string;
+  motherAadhaar?: string;
   category: 'GENERAL' | 'OBC' | 'SC' | 'ST' | 'EWS';
   religion: string;
   otherReligion: string;
@@ -285,6 +288,10 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
               <span className="text-slate-500">Aadhaar (UIDAI):</span>
               <strong className="text-slate-900 font-mono">{formData.aadhaarNumber || 'Not Provided'}</strong>
             </div>
+            <div className="flex justify-between py-0.5 border-b border-slate-100">
+              <span className="text-slate-500">Apaar Id:</span>
+              <strong className="text-slate-900 font-mono">{formData.apaarId || 'Not Provided'}</strong>
+            </div>
             {formData.identificationMark && (
               <div className="flex flex-col py-0.5 border-b border-slate-100">
                 <span className="text-slate-500 text-[10px]">Visible Mark:</span>
@@ -325,6 +332,10 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
                 <strong className="text-slate-900 font-mono">{formData.fatherMobile || 'N/A'}</strong>
               </div>
               <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Father Aadhar</span>
+                <strong className="text-slate-900 font-mono">{formData.fatherAadhaar || 'N/A'}</strong>
+              </div>
+              <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Father's Email</span>
                 <span className="text-slate-700">{formData.fatherEmail || 'N/A'}</span>
               </div>
@@ -340,6 +351,10 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
               <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Mother's Mobile</span>
                 <span className="text-slate-800 font-mono">{formData.motherMobile || 'N/A'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Mother Aadhar</span>
+                <span className="text-slate-800 font-mono">{formData.motherAadhaar || 'N/A'}</span>
               </div>
               <div>
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Primary Parent Phone</span>

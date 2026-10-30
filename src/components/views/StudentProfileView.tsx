@@ -64,6 +64,7 @@ import {
 import { api } from '../../services/api';
 import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
+import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { PrintableStudentProfileModal } from '../modals/PrintableStudentProfileModal';
 import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLetterModal';
@@ -123,6 +124,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   // Modals for Workflow Actions
   const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<AttachedDocument | null>(null);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [selectedDocForVerification, setSelectedDocForVerification] = useState<AttachedDocument | null>(null);
 
@@ -1248,6 +1250,10 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </span>
               </div>
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Apaar Id</span>
+                <span className="font-mono font-bold text-slate-900">{student.apaarId || 'Not Provided'}</span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Social Category</span>
                 <span className="font-semibold text-slate-800">{student.category || 'GENERAL'}</span>
               </div>
@@ -1426,6 +1432,16 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                     <strong className="text-blue-800 font-mono text-sm">{student.fatherMobile || student.parentPhone || 'N/A'}</strong>
                   </div>
                   <div className="flex justify-between">
+                    <span className="text-slate-500">Father Aadhar:</span>
+                    <strong className="text-slate-800 font-mono">
+                      {student.fatherAadhaar
+                        ? showAadhaarNumber
+                          ? student.fatherAadhaar
+                          : `XXXX-XXXX-${student.fatherAadhaar.slice(-4)}`
+                        : 'N/A'}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
                     <span className="text-slate-500">Occupation / Designation:</span>
                     <strong className="text-slate-800">{student.fatherOccupation || student.parentOccupation || 'Professional / Business'}</strong>
                   </div>
@@ -1449,6 +1465,16 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   <div className="flex justify-between">
                     <span className="text-slate-500">Mobile Phone:</span>
                     <strong className="text-purple-800 font-mono text-sm">{student.motherMobile || 'N/A'}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Mother Aadhar:</span>
+                    <strong className="text-slate-800 font-mono">
+                      {student.motherAadhaar
+                        ? showAadhaarNumber
+                          ? student.motherAadhaar
+                          : `XXXX-XXXX-${student.motherAadhaar.slice(-4)}`
+                        : 'N/A'}
+                    </strong>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Occupation / Designation:</span>
@@ -2075,6 +2101,13 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                             Verify / Review
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(doc)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Preview
+                        </button>
                         <a
                           href={fileUploadService.getFileUrl(doc.fileKey)}
                           target="_blank"
@@ -2704,6 +2737,21 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      <DocumentPreviewModal
+        isOpen={!!previewDoc}
+        onClose={() => setPreviewDoc(null)}
+        document={
+          previewDoc
+            ? {
+                title: previewDoc.title || previewDoc.originalFileName || 'Document',
+                fileKey: previewDoc.fileKey,
+                originalFileName: previewDoc.originalFileName,
+                contentType: previewDoc.contentType,
+              }
+            : null
+        }
+      />
 
       {/* Status Transition Workflow Modal */}
       {isStatusModalOpen && (
