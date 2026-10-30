@@ -96,9 +96,9 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
     setPayingFull(true);
     const result = await razorpay.payFull(activeChildId);
     setPayingFull(false);
-    if (result.success) {
-      loadChildFinancials(activeChildId, true);
-    }
+    // Always reload from the server: it is the only source of truth for what is paid.
+    loadChildFinancials(activeChildId, true);
+    if (result.status === 'PENDING' && result.orderId) setWatchOrderId(result.orderId);
   };
 
   const handlePayOnline = async (ledger: FeeLedgerEntry) => {
@@ -106,11 +106,48 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
     setPayingLedgerId(ledger.id);
     const result = await razorpay.payLedger(ledger.id, activeChildId);
     setPayingLedgerId(null);
-    if (result.success) {
-      // Refresh financial data
-      loadChildFinancials(activeChildId, true);
-    }
+    loadChildFinancials(activeChildId, true);
+    if (result.status === 'PENDING' && result.orderId) setWatchOrderId(result.orderId);
   };
+
+  // A payment the bank has not confirmed yet (or one left open when the tab was closed / refreshed):
+  // ask the server, which asks Razorpay, until it is settled. The fee only changes once the server says SUCCESS.
+  const [watchOrderId, setWatchOrderId] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeChildId || !razorpay.enabled) return;
+    razorpay.fetchOpenPayments(activeChildId).then((open) => {
+      if (cancelled) return;
+      const pending = open.find((o) => o.paymentStatus === 'PENDING');
+      if (pending) {
+        setWatchOrderId(pending.orderId);
+        razorpay.setPaymentResult({ success: false, status: 'PENDING', orderId: pending.orderId, message: pending.message || 'A payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.' });
+      }
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChildId, razorpay.enabled]);
+  useEffect(() => {
+    if (!watchOrderId || !activeChildId) return;
+    let stop = false;
+    let tries = 0;
+    const tick = async () => {
+      if (stop) return;
+      tries++;
+      const r = await razorpay.refreshPayment(watchOrderId);
+      if (stop) return;
+      if (r.status !== 'PENDING' || tries >= 24) {
+        razorpay.setPaymentResult(r);
+        setWatchOrderId(null);
+        loadChildFinancials(activeChildId, true);
+        return;
+      }
+      setTimeout(tick, 10000);
+    };
+    const first = setTimeout(tick, 5000);
+    return () => { stop = true; clearTimeout(first); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchOrderId, activeChildId]);
 
   // Real-time listener for financial records
   useRealtimeListener(['FEE_PAYMENT', 'FEE_LEDGER', 'STUDENT', 'FEE_CONFIG', 'SESSION'], () => {
@@ -701,19 +738,22 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
           {/* Online Payment Result Toast */}
           {razorpay.paymentResult && (
             <div
-              className={`p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs ${
+              role="status"
+              className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
                 razorpay.paymentResult.success
                   ? 'bg-emerald-50 border-emerald-200'
-                  : 'bg-red-50 border-red-200'
+                  : razorpay.paymentResult.status === 'PENDING'
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-red-50 border-red-200'
               }`}
             >
               <div className="flex items-center gap-3">
                 {razorpay.paymentResult.success ? (
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                 ) : (
-                  <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                  <AlertCircle className={`w-5 h-5 shrink-0 ${razorpay.paymentResult.status === 'PENDING' ? 'text-amber-600' : 'text-red-600'}`} />
                 )}
-                <span className={`text-sm font-semibold ${razorpay.paymentResult.success ? 'text-emerald-800' : 'text-red-800'}`}>
+                <span className={`text-sm font-semibold ${razorpay.paymentResult.success ? 'text-emerald-800' : razorpay.paymentResult.status === 'PENDING' ? 'text-amber-800' : 'text-red-800'}`}>
                   {razorpay.paymentResult.message}
                 </span>
               </div>

@@ -184,6 +184,8 @@ The repository maintains strict Mongoose models in `server/models/index.ts`:
 | `ClassFeeConfigModel` | `Fee.ts` | `fee_configurations` | Fee component definitions per grade |
 | `FeePaymentModel` | `Fee.ts` | `fee_payments` | Fee transaction receipts |
 | `FeeLedgerModel` | `Fee.ts` | `fee_ledgers` | Student monthly dues and ledger accounts |
+| `PaymentOrderModel` | `OnlinePayment.ts` | `payment_orders` | Razorpay orders created by the server and their lifecycle (INITIATED → PENDING → SUCCESS/FAILED/CANCELLED/EXPIRED → REFUNDED); unique `orderId` and settled `paymentId` |
+| `RazorpayWebhookEventModel` | `OnlinePayment.ts` | `razorpay_webhook_events` | Processed Razorpay webhook event ids (unique), so retries are applied once |
 | `TransportSlabModel` | `Transport.ts` | `transport_slabs` | Distance-based transport fee rates |
 | `TransportVehicleModel`| `Transport.ts`| `vehicles` | School bus/van registry |
 | `TransportRouteModel` | `Transport.ts` | `routes` | Transit routes and pickup stops |

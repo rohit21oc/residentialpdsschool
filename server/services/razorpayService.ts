@@ -2,7 +2,8 @@
  * Razorpay Payment Service
  *
  * Server-side only — never import in frontend/mobile builds.
- * Uses RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET env vars.
+ * Credentials come from env vars only: RAZORPAY_MODE (test|live) with RAZORPAY_TEST_* / RAZORPAY_LIVE_*
+ * (KEY_ID, KEY_SECRET, WEBHOOK_SECRET), falling back to RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET.
  *
  * Responsibilities:
  *  1. Create Razorpay orders with server-known amounts (never trust client amounts)
@@ -16,9 +17,20 @@ import crypto from 'crypto';
 // ---------------------------------------------------------------------------
 // Config — read once at import time, checked on first use
 // ---------------------------------------------------------------------------
-const KEY_ID = process.env.RAZORPAY_KEY_ID || '';
-const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
-const WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+// TEST and LIVE credentials are kept apart. RAZORPAY_MODE picks the pair (default: test). The older single
+// RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET names still work as a fallback.
+const MODE: 'test' | 'live' = String(process.env.RAZORPAY_MODE || '').toLowerCase() === 'live' ? 'live' : 'test';
+const pick = (name: string): string =>
+  (process.env[`RAZORPAY_${MODE.toUpperCase()}_${name}`] || process.env[`RAZORPAY_${name}`] || '').trim();
+const RAW_KEY_ID = pick('KEY_ID');
+const KEY_SECRET = pick('KEY_SECRET');
+const WEBHOOK_SECRET = pick('WEBHOOK_SECRET');
+// A live key in test mode (or the other way round) is a configuration mistake; refuse to take money with it.
+const KEY_MODE_OK = !RAW_KEY_ID || RAW_KEY_ID.startsWith(MODE === 'live' ? 'rzp_live_' : 'rzp_test_');
+if (!KEY_MODE_OK) {
+  console.error(`[Razorpay] RAZORPAY_MODE is "${MODE}" but the key id is not a ${MODE} key. Online payment is switched OFF until this is fixed.`);
+}
+const KEY_ID = KEY_MODE_OK ? RAW_KEY_ID : '';
 // Tests may point this at a fake Razorpay running on this machine. Anything that is not a loopback address is
 // ignored, so a real deployment can only ever talk to Razorpay itself.
 const TEST_API_URL = (process.env.RAZORPAY_TEST_API_URL || '').replace(/\/+$/, '');
@@ -30,6 +42,14 @@ function basicAuth(): string {
 
 export function isRazorpayConfigured(): boolean {
   return !!(KEY_ID && KEY_SECRET);
+}
+
+export function getMode(): 'test' | 'live' {
+  return MODE;
+}
+
+export function isWebhookConfigured(): boolean {
+  return !!WEBHOOK_SECRET;
 }
 
 // ---------------------------------------------------------------------------
@@ -116,15 +136,14 @@ export function verifyPaymentSignature(params: {
   razorpay_signature: string;
 }): boolean {
   if (!KEY_SECRET) return false;
+  const sig = String(params.razorpay_signature || '');
+  if (!/^[0-9a-f]{64}$/i.test(sig)) return false;
   const body = `${params.razorpay_order_id}|${params.razorpay_payment_id}`;
   const expected = crypto
     .createHmac('sha256', KEY_SECRET)
     .update(body)
     .digest('hex');
-  return crypto.timingSafeEqual(
-    Buffer.from(expected, 'hex'),
-    Buffer.from(params.razorpay_signature, 'hex')
-  );
+  return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig, 'hex'));
 }
 
 // ---------------------------------------------------------------------------
@@ -135,6 +154,7 @@ export function verifyWebhookSignature(rawBody: string | Buffer, signature: stri
     console.warn('[Razorpay] RAZORPAY_WEBHOOK_SECRET not set — webhook verification skipped.');
     return false;
   }
+  if (!/^[0-9a-f]{64}$/i.test(String(signature || ''))) return false;
   const expected = crypto
     .createHmac('sha256', WEBHOOK_SECRET)
     .update(rawBody)
@@ -156,7 +176,7 @@ export async function fetchPayment(paymentId: string): Promise<RazorpayPayment> 
   if (!isRazorpayConfigured()) {
     throw new Error('Razorpay is not configured.');
   }
-  const res = await fetch(`${RAZORPAY_API}/payments/${paymentId}`, {
+  const res = await fetch(`${RAZORPAY_API}/payments/${encodeURIComponent(paymentId)}`, {
     headers: { Authorization: basicAuth() },
   });
   if (!res.ok) {
@@ -173,7 +193,7 @@ export async function fetchOrder(orderId: string): Promise<RazorpayOrder> {
   if (!isRazorpayConfigured()) {
     throw new Error('Razorpay is not configured.');
   }
-  const res = await fetch(`${RAZORPAY_API}/orders/${orderId}`, {
+  const res = await fetch(`${RAZORPAY_API}/orders/${encodeURIComponent(orderId)}`, {
     headers: { Authorization: basicAuth() },
   });
   if (!res.ok) {
@@ -181,6 +201,24 @@ export async function fetchOrder(orderId: string): Promise<RazorpayOrder> {
     throw new Error(`Razorpay fetch order failed (${res.status}): ${errBody}`);
   }
   return (await res.json()) as RazorpayOrder;
+}
+
+// ---------------------------------------------------------------------------
+// All payment attempts made on one order (used by reconciliation)
+// ---------------------------------------------------------------------------
+export async function fetchOrderPayments(orderId: string): Promise<RazorpayPayment[]> {
+  if (!isRazorpayConfigured()) {
+    throw new Error('Razorpay is not configured.');
+  }
+  const res = await fetch(`${RAZORPAY_API}/orders/${encodeURIComponent(orderId)}/payments`, {
+    headers: { Authorization: basicAuth() },
+  });
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Razorpay fetch order payments failed (${res.status}): ${errBody}`);
+  }
+  const data = (await res.json()) as { items?: RazorpayPayment[] };
+  return Array.isArray(data?.items) ? data.items : [];
 }
 
 // ---------------------------------------------------------------------------

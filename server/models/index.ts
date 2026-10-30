@@ -7,6 +7,7 @@ export * from './Staff.ts';
 export * from './Timetable.ts';
 export * from './Attendance.ts';
 export * from './Fee.ts';
+export * from './OnlinePayment.ts';
 export * from './Transport.ts';
 export * from './Hostel.ts';
 export * from './Exam.ts';
