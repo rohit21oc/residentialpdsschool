@@ -408,8 +408,9 @@ class SchoolApiService {
       const authed = (path: string) =>
         signedIn ? fetch(getApiUrl(path), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)) : Promise.resolve(null);
       const results = await Promise.allSettled([
-        // 1. Settings
-        fetch(getApiUrl('/api/settings')).then(async (r) => (r.ok ? r.json() : null)),
+        // 1. Settings. Signed-in staff must send their login: without it the server leaves out the
+        // signature images, and the cache would lose them (no preview in Settings, no signature on documents).
+        fetch(getApiUrl('/api/settings'), signedIn ? { headers: getAuthHeaders() } : undefined).then(async (r) => (r.ok ? r.json() : null)),
         // 2. Students
         authed('/api/students?limit=2000'),
         // 3. Teachers / Staff
@@ -502,7 +503,7 @@ class SchoolApiService {
         // The server copy replaces the cached one completely, so values removed or never
         // saved on the server (e.g. old demo details in this browser's cache) do not linger.
         this.cache.settings = {
-          ...serverSettings,
+          ...this.keepSignaturesIfOmitted(serverSettings),
           schoolLogo,
           logoFileKey: serverSettings.logoFileKey || schoolLogo,
         } as SchoolSettings;
@@ -1039,9 +1040,22 @@ class SchoolApiService {
     }
   }
 
+  /**
+   * The public settings answer (no login) leaves out the signature images. When such an answer replaces
+   * the cache of a signed-in user, keep the signatures we already have instead of wiping them.
+   */
+  private keepSignaturesIfOmitted(serverSettings: any): any {
+    const keys = ['principalSignature', 'principalSignatureFileKey', 'examControllerSignature', 'examControllerSignatureFileKey'];
+    const omitted = keys.every((k) => !(k in (serverSettings || {})));
+    if (!omitted || !getAuthToken()) return serverSettings;
+    const kept: any = { ...serverSettings };
+    for (const k of keys) if ((this.cache.settings as any)?.[k]) kept[k] = (this.cache.settings as any)[k];
+    return kept;
+  }
+
   public async syncSettings(): Promise<SchoolSettings> {
     try {
-      const res = await fetch(getApiUrl('/api/settings'));
+      const res = await fetch(getApiUrl('/api/settings'), getAuthToken() ? { headers: getAuthHeaders() } : undefined);
       if (res.ok) {
         const data = await res.json();
         if (data && data.schoolName) {
@@ -1051,7 +1065,7 @@ class SchoolApiService {
               ? rawServerLogo
               : this.cache.settings.schoolLogo || '';
           this.cache.settings = {
-            ...data,
+            ...this.keepSignaturesIfOmitted(data),
             schoolLogo,
             logoFileKey: data.logoFileKey || schoolLogo,
           } as SchoolSettings;
