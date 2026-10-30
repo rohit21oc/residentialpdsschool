@@ -241,6 +241,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Admission Full-Page View state
   const [isAdmissionOpen, setIsAdmissionOpen] = useState(() => !isTeacher && subTab === 'admission');
+  // Open the admission form on its own address (/students/admission), so a reload or reopening the site
+  // comes back to the form, with the auto-saved draft.
+  const openAdmission = () => {
+    setIsAdmissionOpen(true);
+    if (onTabChange) onTabChange('admission');
+    else navigate('/students/admission');
+  };
+  // Unfinished admission saved on this device (auto-saved by the admission form)
+  const admissionDraft = React.useMemo(() => {
+    try {
+      const raw = localStorage.getItem('pds_student_admission_draft');
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      const f = d?.formData || {};
+      const name = f.name || [f.firstName, f.middleName, f.lastName].filter(Boolean).join(' ');
+      return { name: name || 'New student', step: Number(d?.currentStep) || 1, savedAt: d?.savedAt as string | undefined };
+    } catch {
+      return null;
+    }
+    // re-read whenever the admission screen is closed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmissionOpen]);
 
   React.useEffect(() => {
     if (isTeacher) {
@@ -848,7 +870,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           {canAdmitStudents && !isTeacher && (
             <button
               id="btn-admit-student"
-              onClick={() => setIsAdmissionOpen(true)}
+              onClick={openAdmission}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
             >
               <UserPlus className="w-4 h-4" />
@@ -857,6 +879,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Unfinished admission (auto-saved draft) */}
+      {canAdmitStudents && !isTeacher && admissionDraft && (
+        <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="text-amber-900">
+            <strong>Unfinished admission:</strong> {admissionDraft.name} • Step {admissionDraft.step} of 6
+            {admissionDraft.savedAt
+              ? ` • saved ${new Date(admissionDraft.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+              : ''}
+          </div>
+          <button
+            type="button"
+            onClick={openAdmission}
+            className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+          >
+            Continue admission
+          </button>
+        </div>
+      )}
 
       {/* Toast Notification Banner */}
       {toastMessage && (
