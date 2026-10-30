@@ -209,11 +209,22 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
 
   const DRAFT_STORAGE_KEY = 'pds_student_admission_draft';
 
-  // Save current form draft state to localStorage
-  const saveDraftToStorage = (data: AdmissionFormData, step?: AdmissionStep) => {
+  // Time of the last automatic save, shown next to the form ("Auto-saved 09:41")
+  const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
+  // Becomes true once a saved draft (if any) has been loaded, so the empty form never overwrites it
+  const draftLoadedRef = useRef(false);
+
+  // A photo preview made with URL.createObjectURL only lives as long as the page; never keep it in a draft
+  const draftSafeFormData = (data: AdmissionFormData): AdmissionFormData =>
+    data.photo && data.photo.startsWith('blob:') ? { ...data, photo: data.photoFileKey && !data.photoFileKey.startsWith('photo-') ? data.photoFileKey : '' } : data;
+
+  const isFormEmpty = (data: AdmissionFormData) => JSON.stringify(data) === JSON.stringify(initialFormData);
+
+  // Save current form draft state to localStorage. `silent` = automatic save (no green "Draft Saved" badge).
+  const saveDraftToStorage = (data: AdmissionFormData, step?: AdmissionStep, silent = false) => {
     try {
       const draftPayload = {
-        formData: data,
+        formData: draftSafeFormData(data),
         currentStep: step || currentStep,
         enableStudentPortal,
         studentInitialPassword,
@@ -222,8 +233,11 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         savedAt: new Date().toISOString(),
       };
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
-      setSaveStatus('Draft Saved');
-      setTimeout(() => setSaveStatus(null), 2500);
+      setAutoSavedAt(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      if (!silent) {
+        setSaveStatus('Draft Saved');
+        setTimeout(() => setSaveStatus(null), 2500);
+      }
     } catch (e) {
       console.warn('Failed to save admission draft to localStorage:', e);
     }
@@ -234,6 +248,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     try {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
       setSaveStatus(null);
+      setAutoSavedAt(null);
     } catch (e) {
       console.warn('Failed to clear admission draft:', e);
     }
@@ -289,7 +304,11 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       if (savedDraftRaw) {
         const draft = JSON.parse(savedDraftRaw);
         if (draft && draft.formData) {
-          setFormData(draft.formData);
+          // Fields added to the form later get their defaults; a page-only photo preview is dropped
+          setFormData(draftSafeFormData({ ...initialFormData, ...draft.formData }));
+          if (draft.savedAt) {
+            setAutoSavedAt(new Date(draft.savedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+          }
           if (draft.currentStep) {
             setCurrentStep(draft.currentStep);
           }
@@ -304,6 +323,44 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     } catch (e) {
       console.warn('Failed to load admission draft from localStorage:', e);
     }
+    draftLoadedRef.current = true;
+  }, []);
+
+  // ---- Auto-save: the form is kept as a draft while it is being filled, so closing the tab, a reload,
+  // a crash or a dead battery does not lose it. Opening the admission form again brings it back.
+  const latestDraftRef = useRef<{ data: AdmissionFormData; step: AdmissionStep; active: boolean }>({
+    data: formData,
+    step: currentStep,
+    active: false,
+  });
+  useEffect(() => {
+    const active = draftLoadedRef.current && viewMode === 'form' && !isSubmitting && !isFormEmpty(formData);
+    latestDraftRef.current = { data: formData, step: currentStep, active };
+    if (!active) return;
+    const timer = window.setTimeout(() => saveDraftToStorage(formData, currentStep, true), 700);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData, currentStep, viewMode, isSubmitting, enableStudentPortal, studentInitialPassword, enableParentPortal, parentInitialPassword]);
+
+  // Save immediately when the page is hidden or closed (no waiting for the 0.7 s timer)
+  useEffect(() => {
+    const flush = () => {
+      const { data, step, active } = latestDraftRef.current;
+      if (active) saveDraftToStorage(data, step, true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      flush(); // leaving the admission screen inside the app
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Student Photo Upload State & Handlers
@@ -855,11 +912,22 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
           </button>
 
           <div className="flex items-center gap-2">
-            {saveStatus && (
+            {saveStatus ? (
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 text-xs font-semibold animate-fadeIn">
                 <Check className="w-3.5 h-3.5" />
                 <span>{saveStatus}</span>
               </div>
+            ) : (
+              viewMode === 'form' &&
+              autoSavedAt && (
+                <div
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-slate-600 text-[11px] font-semibold"
+                  title="The form is saved as a draft on this device while you type. Close the site anytime; it opens again where you left it."
+                >
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Auto-saved {autoSavedAt}</span>
+                </div>
+              )
             )}
             {viewMode === 'form' && (
               <button
@@ -1038,7 +1106,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
             </div>
 
             {/* Stepper Navigation: Responsive Grid / Flex */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:flex md:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:flex xl:items-center justify-between gap-2.5 sm:gap-3">
               {STEP_LABELS.map((s, idx) => {
                 const isActive = currentStep === s.step;
                 const isCompleted = currentStep > s.step;
@@ -2043,22 +2111,26 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
           </div>
 
           {/* 5. STICKY ACTION FOOTER BAR */}
-          <div className="sticky bottom-0 z-30 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl shadow-lg p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-start">
+          {/* One compact row on phones (icons + Next), full labels from the sm breakpoint up */}
+          <div className="sticky bottom-0 z-30 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl shadow-lg p-2.5 sm:p-4 flex flex-row items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-1 sm:gap-2">
               <button
                 type="button"
                 disabled={currentStep === 1}
                 onClick={goToPrevStep}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                aria-label="Previous Step"
+                title="Previous Step"
+                className="px-3 sm:px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>Previous Step</span>
+                <span className="hidden sm:inline">Previous Step</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => saveDraftToStorage(formData, currentStep)}
-                className="px-3.5 py-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                aria-label="Save Draft"
+                className="px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Save current progress as draft in browser"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -2066,34 +2138,39 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 justify-end">
               <button
                 type="button"
                 onClick={handleOpenPreview}
-                className="px-4 py-2.5 rounded-xl border border-blue-200 text-blue-700 hover:bg-blue-50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                aria-label="Preview Dossier"
+                className="px-3 sm:px-4 py-2.5 rounded-xl border border-blue-200 text-blue-700 hover:bg-blue-50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Preview entire dossier"
               >
                 <Eye className="w-3.5 h-3.5" />
-                <span>Preview Dossier</span>
+                <span className="hidden sm:inline">Preview Dossier</span>
               </button>
 
               {currentStep < 6 ? (
                 <button
                   type="button"
                   onClick={goToNextStep}
-                  className="px-5 sm:px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  aria-label={`Continue to ${STEP_LABELS[currentStep]?.title || 'Next Step'}`}
+                  className="px-4 sm:px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <span>Continue to {STEP_LABELS[currentStep]?.title || 'Next Step'}</span>
+                  <span className="sm:hidden">Next: {STEP_LABELS[currentStep]?.title || 'Step'}</span>
+                  <span className="hidden sm:inline">Continue to {STEP_LABELS[currentStep]?.title || 'Next Step'}</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleOpenPreview}
-                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer"
+                  aria-label="Review & Complete Admission"
+                  className="px-4 sm:px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Review & Complete Admission</span>
+                  <span className="sm:hidden">Review & Submit</span>
+                  <span className="hidden sm:inline">Review & Complete Admission</span>
                 </button>
               )}
             </div>
