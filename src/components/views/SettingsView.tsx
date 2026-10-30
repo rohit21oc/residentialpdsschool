@@ -42,6 +42,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [storageStatus, setStorageStatus] = useState<any>(null);
   const [showBackendModal, setShowBackendModal] = useState(false);
 
+  // Settings can arrive (or change on another screen / device) after this page opened. Keep the uploaded
+  // images in step with them, so an uploaded signature or logo is always shown in its box.
+  useEffect(() => {
+    setFormData((prev) => ({
+      ...prev,
+      schoolLogo: settings.schoolLogo,
+      logoFileKey: settings.logoFileKey,
+      principalSignature: settings.principalSignature,
+      principalSignatureFileKey: settings.principalSignatureFileKey,
+      examControllerSignature: settings.examControllerSignature,
+      examControllerSignatureFileKey: settings.examControllerSignatureFileKey,
+    }));
+  }, [
+    settings.schoolLogo,
+    settings.logoFileKey,
+    settings.principalSignature,
+    settings.principalSignatureFileKey,
+    settings.examControllerSignature,
+    settings.examControllerSignatureFileKey,
+  ]);
+
+  // After a new file is saved, the one it replaced is deleted from storage
+  const deleteReplacedFile = (oldKey?: string, newKey?: string) => {
+    if (oldKey && oldKey !== newKey && !oldKey.startsWith('http') && !oldKey.startsWith('blob:') && !oldKey.startsWith('data:')) {
+      fileUploadService.deleteFile(oldKey).catch((e) => console.warn('[SettingsView] Old file not deleted:', e));
+    }
+  };
+
   useEffect(() => {
     fileUploadService.getStorageStatus().then((status) => {
       setStorageStatus(status);
@@ -70,6 +98,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleLogoUploaded = async (res: UploadResult) => {
+    const oldLogoKey = formData.logoFileKey || formData.schoolLogo;
     const fileKey = res.fileKey || res.previewUrl;
     const updatedData = {
       ...formData,
@@ -84,6 +113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const updated = await api.updateSettingsAsync(updatedData);
       onUpdateSettings(updated);
+      deleteReplacedFile(oldLogoKey, res.fileKey);
       setSuccessMsg('School logo uploaded and saved.');
       setTimeout(() => setSuccessMsg(null), 3500);
     } catch (err: any) {
@@ -110,6 +140,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleSignatureUploaded = async (res: UploadResult) => {
+    const oldSignatureKey = formData.principalSignatureFileKey || formData.principalSignature;
     const fileKey = res.fileKey || res.previewUrl;
     const updatedData = {
       ...formData,
@@ -124,7 +155,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const updated = await api.updateSettingsAsync(updatedData);
       onUpdateSettings(updated);
-      setSuccessMsg('Principal signature uploaded and persisted! Newly generated ID cards will use this signature.');
+      deleteReplacedFile(oldSignatureKey, res.fileKey);
+      setSuccessMsg('Principal signature saved. It is used on ID cards, report cards, certificates, admit cards and admission letters.');
       setTimeout(() => setSuccessMsg(null), 3500);
     } catch (err: any) {
       setErrorMsg(err.message || 'Signature uploaded but failed to update settings.');
@@ -132,6 +164,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleControllerSignatureUploaded = async (res: UploadResult) => {
+    const oldControllerKey = formData.examControllerSignatureFileKey || formData.examControllerSignature;
     const fileKey = res.fileKey || res.previewUrl;
     const updatedData = { ...formData, examControllerSignature: fileKey, examControllerSignatureFileKey: res.fileKey };
     setFormData(updatedData);
@@ -139,6 +172,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const updated = await api.updateSettingsAsync(updatedData);
       onUpdateSettings(updated);
+      deleteReplacedFile(oldControllerKey, res.fileKey);
       setSuccessMsg('Exam controller signature saved. Staff-issued marksheets will use it.');
       setTimeout(() => setSuccessMsg(null), 3500);
     } catch (err: any) {
