@@ -573,6 +573,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
+        {/* Mobile app update popup */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-4">
+          <div className="pb-2 border-b border-slate-100">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">Mobile App Update</h3>
+            <p className="text-[11px] text-slate-500 mt-1">
+              After you publish a new app on the Play Store, enter its version code (Android build number, e.g. 6) and save.
+              Every phone with an older app then sees a "New update available" popup each time the app opens, until it is updated.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            {([
+              ['latestVersionCode', 'Latest version code', 'number', 'e.g. 6'],
+              ['latestVersionName', 'Latest version name', 'text', 'e.g. 1.0.6'],
+              ['minVersionCode', 'Required version code (cannot skip)', 'number', 'Leave empty to allow "Later"'],
+            ] as const).map(([key, label, type, ph]) => (
+              <div key={key}>
+                <label className="block font-semibold text-slate-700 mb-1" htmlFor={`mau-${key}`}>{label}</label>
+                <input
+                  id={`mau-${key}`}
+                  type={type}
+                  min={type === 'number' ? 1 : undefined}
+                  placeholder={ph}
+                  value={(formData.mobileAppUpdate as any)?.[key] ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const v = type === 'number' ? (raw === '' ? undefined : Math.max(0, Math.floor(Number(raw)))) : raw;
+                    setFormData({ ...formData, mobileAppUpdate: { ...(formData.mobileAppUpdate || {}), [key]: v } });
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
+                />
+              </div>
+            ))}
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block font-semibold text-slate-700 mb-1" htmlFor="mau-message">Message in the popup (optional)</label>
+              <input
+                id="mau-message"
+                type="text"
+                maxLength={300}
+                placeholder="A new version of the school app is available with improvements and fixes."
+                value={formData.mobileAppUpdate?.message ?? ''}
+                onChange={(e) => setFormData({ ...formData, mobileAppUpdate: { ...(formData.mobileAppUpdate || {}), message: e.target.value } })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Section 3: Payment Options & Institutional Banking (Bank Details + UPI Details) */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">

@@ -121,7 +121,19 @@ export interface StudentFeeProfileData {
   updatedAt?: string;
 }
 
+export interface MobileAppUpdateSettings {
+  /** Android build number (versionCode) of the newest app on the Play Store. Older apps show the update popup. */
+  latestVersionCode?: number;
+  /** Shown to users, e.g. "1.0.6". */
+  latestVersionName?: string;
+  /** Apps older than this cannot skip the popup ("Later" is hidden). */
+  minVersionCode?: number;
+  message?: string;
+  storeUrl?: string;
+}
+
 export interface SchoolSettings {
+  mobileAppUpdate?: MobileAppUpdateSettings;
   schoolName: string;
   schoolCode: string;
   affiliationNumber: string;

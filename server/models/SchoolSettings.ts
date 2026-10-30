@@ -96,6 +96,14 @@ const SchoolSettingsSchema = new Schema<SchoolSettingsDoc>(
     paymentOptions: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
     bankDetails: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
     customExamTypes: [{ type: String }],
+    // Mobile app "new update" popup: the app compares its own build number with latestVersionCode.
+    mobileAppUpdate: {
+      latestVersionCode: { type: Number },
+      latestVersionName: { type: String },
+      minVersionCode: { type: Number },
+      message: { type: String },
+      storeUrl: { type: String },
+    },
     feeSettings: {
       lateFeeAmount: { type: Number, default: 50 },
       dueDayOfMonth: { type: Number, default: 10 },

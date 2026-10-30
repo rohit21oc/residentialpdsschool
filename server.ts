@@ -7254,6 +7254,31 @@ async function startServer() {
   });
 
   // Settings
+  // GET /api/app/version — public. The mobile app asks this on every launch / return to the foreground and
+  // shows the "New update available" popup while its own build number is below latestVersionCode.
+  // Set in School Settings → Mobile App Update (or APP_ANDROID_LATEST_VERSION_CODE / APP_ANDROID_MIN_VERSION_CODE env).
+  app.get('/api/app/version', (_req: Request, res: Response) => {
+    const cfg: any = (schoolSettings as any).mobileAppUpdate || {};
+    const num = (v: any) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+    const latestVersionCode = num(cfg.latestVersionCode) || num(process.env.APP_ANDROID_LATEST_VERSION_CODE);
+    const minVersionCode = Math.min(num(cfg.minVersionCode) || num(process.env.APP_ANDROID_MIN_VERSION_CODE), latestVersionCode || Infinity) || 0;
+    const storeUrl = /^https:\/\/play\.google\.com\//.test(String(cfg.storeUrl || ''))
+      ? String(cfg.storeUrl)
+      : 'https://play.google.com/store/apps/details?id=in.residentialpdsschool.app';
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      android: {
+        latestVersionCode,
+        latestVersionName: String(cfg.latestVersionName || process.env.APP_ANDROID_LATEST_VERSION_NAME || ''),
+        minVersionCode,
+        message: String(cfg.message || '').slice(0, 500),
+        storeUrl,
+        packageName: 'in.residentialpdsschool.app',
+      },
+    });
+  });
+
   app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
     // Public visitors get the school profile; the principal's signature image is for signed-in staff only.
     if (getAuthContext(req).user) return res.json(schoolSettings);
@@ -14826,6 +14851,7 @@ async function startServer() {
     getEvents: () => websiteEvents,
     saveEvents: (events) => persistentStorage.saveEvents(events),
     getSchoolName: () => schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+    getSchoolPhone: () => String((schoolSettings as any).contactNumber || (schoolSettings as any).helplineNumber || ''),
     getAcademicSession: () => schoolSettings.currentAcademicSession || '2026-2027',
     logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
     sms: {

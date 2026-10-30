@@ -44,12 +44,12 @@ export const PersonPhoto: React.FC<{ name?: string; photo?: string | null; size?
 export interface ChatMeta {
   student?: { id: string; name: string; className?: string; section?: string; admissionNumber?: string; photo?: string };
   parent?: { name?: string; phone?: string; photo?: string; children?: Array<{ id: string; name: string; className?: string; section?: string; admissionNumber?: string; photo?: string }> };
-  staff?: { name?: string; title?: string; photo?: string };
+  staff?: { name?: string; title?: string; photo?: string; phone?: string };
 }
 
 /**
  * Who is on the other side of a chat. Staff (side SCHOOL) see the parent: photo, mobile (tap to call)
- * and every child of theirs here. Parents (side PARENT) see the staff member's photo and title.
+ * and every child of theirs here. Parents (side PARENT) see the staff member's photo, title and mobile (tap to call).
  * Tap the big photo to see it full screen.
  */
 export const ProfileSheet: React.FC<{ visible: boolean; meta: ChatMeta; side: 'SCHOOL' | 'PARENT'; onClose: () => void }> = ({ visible, meta, side, onClose }) => {
@@ -59,7 +59,8 @@ export const ProfileSheet: React.FC<{ visible: boolean; meta: ChatMeta; side: 'S
       ? { name: meta.parent?.name || 'Parent / Guardian', sub: 'Parent / Guardian', photo: meta.parent?.photo }
       : { name: meta.staff?.name || 'School', sub: meta.staff?.title || 'Staff', photo: meta.staff?.photo };
   const kids = side === 'SCHOOL' ? (meta.parent?.children?.length ? meta.parent.children : meta.student ? [meta.student] : []) : [];
-  const phone = side === 'SCHOOL' ? meta.parent?.phone : undefined;
+  // Staff see the parent's number; parents see the teacher's / office's number. Both can tap to call.
+  const phone = side === 'SCHOOL' ? meta.parent?.phone : meta.staff?.phone;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={zoom ? () => setZoom(false) : onClose}>
@@ -94,6 +95,19 @@ export const ProfileSheet: React.FC<{ visible: boolean; meta: ChatMeta; side: 'S
                   </View>
                 </View>
               ))}
+            </>
+          )}
+          {side === 'PARENT' && (
+            <>
+              <T style={s.label}>Mobile number</T>
+              {phone ? (
+                <Pressable onPress={() => Linking.openURL(`tel:${phone}`)} style={s.call} accessibilityRole="button" accessibilityLabel={`Call ${person.name} on ${phone}`}>
+                  <T style={s.callText}>📞  {phone}</T>
+                  <T style={s.callHint}>Tap to call</T>
+                </Pressable>
+              ) : (
+                <T style={s.muted}>Not on record. You can send a message instead.</T>
+              )}
             </>
           )}
           {side === 'PARENT' && meta.student && (
