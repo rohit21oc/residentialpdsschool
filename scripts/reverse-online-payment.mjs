@@ -12,6 +12,9 @@
  *     node scripts/reverse-online-payment.mjs --adm 64010027 --receipt REC-2026-0123 --apply
  *   Reverse EVERY online receipt of the student (cash / counter receipts are never touched):
  *     node scripts/reverse-online-payment.mjs --adm 64010027 --all --apply
+ *   The child paid NOTHING at all and the receipt is already gone: put every bill back to fully due
+ *   (and move any receipt left over aside):
+ *     node scripts/reverse-online-payment.mjs --adm 64010027 --reset-all --apply
  *   Then start the app again.
  *
  * Reads MONGODB_URI from .env (same as the server).
@@ -27,7 +30,7 @@ const APPLY = args.includes('--apply');
 const by = arg('by') || 'Admin (script)';
 const reason = arg('reason') || 'Online payment recorded by the old app without server verification — reversed';
 
-if (!adm) { console.error('Usage: node scripts/reverse-online-payment.mjs --adm <admission no> [--receipt REC-... | --all] [--apply]'); process.exit(2); }
+if (!adm) { console.error('Usage: node scripts/reverse-online-payment.mjs --adm <admission no> [--receipt REC-... | --all | --reset-all] [--apply]'); process.exit(2); }
 // Same connection as the server: quotes around the value are removed and the school database
 // (pds_school_erp) is always used, whatever database name the URI itself carries.
 const uri = String(process.env.MONGODB_URI || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
@@ -52,6 +55,68 @@ try {
     throw new Error(`No student with admission number ${adm} in database "${db.databaseName}" (${count} students there).`);
   }
   console.log(`Student: ${student.name} — ${student.className}-${student.section} — adm ${student.admissionNumber} (id ${student.id})`);
+
+  // --reset-all: the school confirms this child paid NOTHING (e.g. the receipt was already deleted by hand, so
+  // there is nothing to match). Every bill goes back to fully due and every remaining receipt of the child is
+  // moved to fee_payments_reversed. Use only when that is really true.
+  if (args.includes('--reset-all')) {
+    const ledgers = await db.collection('fee_ledgers').find({ studentId: student.id }).toArray();
+    const pays = await db.collection('fee_payments').find({ studentId: student.id }).toArray();
+    const paidBills = ledgers.filter((b) => num(b.paidAmount) > 0 || String(b.status || '').toUpperCase() === 'PAID');
+    console.log(`\nReceipts of this student: ${pays.length ? '' : 'none'}`);
+    for (const p of pays) console.log(`  ${p.receiptNumber}  ₹${p.amount}  ${p.paymentDate}  ${p.paymentMethod || p.paymentMode || ''}  ${p.collectedBy || ''}`);
+    const updates = paidBills.map((b) => {
+      const billTotal = round2(num(b.total ?? b.totalAmount ?? b.amount));
+      const status = billTotal <= 0 ? 'PAID' : b.dueDate && b.dueDate < today ? 'OVERDUE' : 'PENDING';
+      return {
+        before: b,
+        set: {
+          paidAmount: 0,
+          pendingAmount: billTotal,
+          status,
+          receiptNumber: '',
+          paymentDate: '',
+          paymentMethod: '',
+          transactionReference: '',
+          collectedBy: '',
+          remarks: `${b.remarks ? `${b.remarks} | ` : ''}Reset to unpaid on ${today}: ${reason}`,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    }).filter((u) => num(u.before.paidAmount) > 0 || u.set.status !== 'PAID');
+    const totalBack = round2(updates.reduce((s, u) => s + num(u.before.paidAmount), 0));
+    console.log(`\nWill reset ${updates.length} bill(s) to unpaid — ₹${totalBack} goes back to due:`);
+    for (const u of updates) {
+      console.log(`  ${u.before.feeMonth || u.before.feeType}: paid ₹${num(u.before.paidAmount)} → ₹0, due ₹${num(u.before.pendingAmount)} → ₹${u.set.pendingAmount}, ${u.before.status} → ${u.set.status}`);
+    }
+    if (pays.length) console.log(`…and move ${pays.length} receipt(s) above to fee_payments_reversed.`);
+    if (!APPLY) {
+      console.log('\nDry run only. Nothing was changed. Stop the app, then run again with --apply.');
+    } else {
+      const now = new Date().toISOString();
+      const strip = ({ _id, ...rest }) => rest;
+      if (pays.length) await db.collection('fee_payments_reversed').insertMany(pays.map((p) => ({ ...strip(p), originalId: String(p._id), reversedAt: now, reversedBy: by, reverseReason: reason })));
+      if (updates.length) await db.collection('fee_ledgers_backup').insertMany(updates.map((u) => ({ ...strip(u.before), originalId: String(u.before._id), backupOf: 'reset-all', backedUpAt: now })));
+      for (const u of updates) await db.collection('fee_ledgers').updateOne({ id: u.before.id }, { $set: u.set });
+      for (const p of pays) await db.collection('fee_payments').deleteOne({ _id: p._id });
+      await db.collection('audit_logs').insertOne({
+        id: `audit-reset-${Date.now()}`,
+        timestamp: now,
+        userName: by,
+        userRole: 'SUPER_ADMIN',
+        role: 'SUPER_ADMIN',
+        action: 'FEE_BILLS_RESET_TO_UNPAID',
+        entity: 'FeeLedger',
+        entityId: student.id,
+        details: `Reset ${updates.length} bill(s) (₹${totalBack}) of ${student.name} (adm ${student.admissionNumber}) to unpaid and moved ${pays.length} receipt(s) aside. ${reason}. Copies kept in fee_ledgers_backup / fee_payments_reversed.`,
+        ipAddress: '127.0.0.1',
+        metadata: { bills: updates.map((u) => ({ id: u.before.id, before: { paidAmount: u.before.paidAmount, pendingAmount: u.before.pendingAmount, status: u.before.status }, after: { paidAmount: 0, pendingAmount: u.set.pendingAmount, status: u.set.status } })), receipts: pays.map((p) => p.receiptNumber) },
+      });
+      console.log('\nDone. All bills of this student are due again. Start the app.');
+    }
+    await mongoose.disconnect();
+    process.exit(process.exitCode || 0);
+  }
 
   const online = await db.collection('fee_payments').find({
     studentId: student.id,
