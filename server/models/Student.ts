@@ -43,6 +43,9 @@ const StudentSchema = new Schema(
     gender: { type: String, enum: ['MALE', 'FEMALE', 'OTHER'], required: true },
     bloodGroup: { type: String },
     aadhaarNumber: { type: String, sparse: true, index: true },
+    apaarId: { type: String },
+    fatherAadhaar: { type: String },
+    motherAadhaar: { type: String },
     category: {
       type: String,
       enum: ['GENERAL', 'OBC', 'SC', 'ST', 'EWS'],

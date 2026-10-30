@@ -304,6 +304,10 @@ export interface Student {
   gender: 'MALE' | 'FEMALE' | 'OTHER';
   bloodGroup: string;
   aadhaarNumber?: string;
+  /** APAAR ID (Automated Permanent Academic Account Registry), 12 digits. */
+  apaarId?: string;
+  fatherAadhaar?: string;
+  motherAadhaar?: string;
   category?: 'GENERAL' | 'OBC' | 'SC' | 'ST' | 'EWS';
   religion?: string;
   address: string;

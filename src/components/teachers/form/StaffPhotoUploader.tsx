@@ -331,7 +331,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
           )}
 
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            Upload recent passport-size photograph ({PHOTO_FORMATS_LABEL}, max 25 MB). The photo is shown on the staff ID card, Staff Directory, and attendance records.
+            Upload recent passport-size photograph ({PHOTO_FORMATS_LABEL}). It is compressed to about 40 KB. The photo is shown on the staff ID card, Staff Directory, and attendance records.
           </p>
         </div>
       </div>

@@ -33,6 +33,7 @@ import {
 import { AcademicClass, Student, AttachedDocument, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
+import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { PHOTO_ACCEPT, PHOTO_FORMATS_LABEL } from '../../utils/photoNormalizer';
 import {
@@ -99,6 +100,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     gender: 'MALE' as 'MALE' | 'FEMALE' | 'OTHER',
     bloodGroup: 'B+',
     aadhaarNumber: '',
+    apaarId: '',
     category: 'GENERAL' as 'GENERAL' | 'OBC' | 'SC' | 'ST' | 'EWS',
     religion: 'Hindu',
     otherReligion: '',
@@ -112,8 +114,10 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     fatherOccupation: 'Business',
     otherFatherOccupation: '',
     fatherEmail: '',
+    fatherAadhaar: '',
     motherName: '',
     motherMobile: '',
+    motherAadhaar: '',
     motherOccupation: '',
     motherEmail: '',
     guardianName: '',
@@ -309,6 +313,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isPhotoDragOver, setIsPhotoDragOver] = useState(false);
   const [docUploaderKey, setDocUploaderKey] = useState(0);
+  const [previewDoc, setPreviewDoc] = useState<AttachedDocument | null>(null);
 
   const handlePhotoFile = async (file: File) => {
     setPhotoError(null);
@@ -470,6 +475,10 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         setValidationError('Please enter Religion as "Other" was selected.');
         return false;
       }
+      if (formData.apaarId && formData.apaarId.length !== 12) {
+        setValidationError('Apaar Id must be 12 digits (or leave it empty).');
+        return false;
+      }
     }
 
     if (currentStep === 2) {
@@ -491,6 +500,14 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       }
       if (formData.fatherOccupation === 'Other' && !formData.otherFatherOccupation.trim()) {
         setValidationError("Please enter Father's Occupation as \"Other\" was selected.");
+        return false;
+      }
+      if (formData.fatherAadhaar && formData.fatherAadhaar.length !== 12) {
+        setValidationError('Father Aadhar must be 12 digits (or leave it empty).');
+        return false;
+      }
+      if (formData.motherAadhaar && formData.motherAadhaar.length !== 12) {
+        setValidationError('Mother Aadhar must be 12 digits (or leave it empty).');
         return false;
       }
       if (!formData.address.trim()) {
@@ -1184,7 +1201,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                       )}
 
                       <span className="text-[10px] text-slate-400 leading-tight">
-                        Passport size photo • Max 25 MB<br />Formats: {PHOTO_FORMATS_LABEL}
+                        Passport size photo • Saved at about 40 KB<br />Formats: {PHOTO_FORMATS_LABEL}
                       </span>
                     </div>
                   </div>
@@ -1277,6 +1294,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                         value={formData.aadhaarNumber}
                         onChange={(e) => setFormData({ ...formData, aadhaarNumber: e.target.value.replace(/\D/g, '') })}
                         className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition-all"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Apaar Id</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="12 digits"
+                        value={formData.apaarId}
+                        onChange={(e) => setFormData({ ...formData, apaarId: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-blue-600"
                       />
                     </div>
 
@@ -1448,6 +1477,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                     </div>
                   )}
 
+                  <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Father Aadhar</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="12 digits"
+                        value={formData.fatherAadhaar}
+                        onChange={(e) => setFormData({ ...formData, fatherAadhaar: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-blue-600"
+                      />
+                  </div>
+
                   {/* Mother Details */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">Mother's Name</label>
@@ -1474,6 +1515,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                       }}
                       className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-blue-600"
                     />
+                  </div>
+
+                  <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Mother Aadhar</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="12 digits"
+                        value={formData.motherAadhaar}
+                        onChange={(e) => setFormData({ ...formData, motherAadhaar: e.target.value.replace(/\D/g, '').slice(0, 12) })}
+                        className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm font-mono focus:ring-2 focus:ring-blue-600"
+                      />
                   </div>
 
                   <div>
@@ -1762,7 +1815,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                   key={docUploaderKey}
                   uploadType="student-document"
                   label="Attach a verification document (PDF, JPG or PNG)"
-                  hint="Add one file at a time, up to 15 MB each. Use the same box again for the next document."
+                  hint="Add one file at a time, up to 15 MB each. Images and large PDFs are compressed before upload."
                   acceptedFileTypes=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
                   maxSizeMB={15}
                   onUploadComplete={(res) => {
@@ -1818,6 +1871,16 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                               </span>
                             </div>
                           </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(doc)}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-700 rounded-lg hover:bg-blue-50 transition-colors"
+                            title="Preview Document"
+                          >
+                            <Eye className="w-4 h-4" />
+                            <span>Preview</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -1831,6 +1894,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1838,6 +1902,21 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                 )}
               </div>
             )}
+
+            <DocumentPreviewModal
+              isOpen={!!previewDoc}
+              onClose={() => setPreviewDoc(null)}
+              document={
+                previewDoc
+                  ? {
+                      title: previewDoc.title || previewDoc.originalFileName || 'Document',
+                      fileKey: previewDoc.fileKey,
+                      originalFileName: previewDoc.originalFileName,
+                      contentType: previewDoc.contentType,
+                    }
+                  : null
+              }
+            />
 
             {/* STEP 6: PORTAL ACCESS CREDENTIALS */}
             {currentStep === 6 && (
