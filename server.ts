@@ -160,7 +160,7 @@ import {
   canAssignRole,
   canManageUserAccount,
 } from './src/utils/rbac.ts';
-import { migrateTeachingFields, qualifiedClassNames, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
+import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 
 // Central in-memory state for customized role permissions
 let customizedRolePermissions: Record<string, PermissionKey[]> = {};
@@ -10936,6 +10936,9 @@ async function startServer() {
       const passwordHash = bcrypt.hashSync(rawInitialPassword, 10);
 
       const cleanBody: Record<string, any> = { ...req.body };
+      if ('qualifiedClassSections' in cleanBody) {
+        cleanBody.qualifiedClassSections = normalizeQualifiedClassSections(cleanBody.qualifiedClassSections, qualifiedClassNames(cleanBody));
+      }
       for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete cleanBody[key];
       // Salary and bank details are set only by payroll roles (same rule as editing a staff record).
       const creatorCanSetPay = isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(rankRole(actor?.role));
@@ -11124,6 +11127,11 @@ async function startServer() {
     const payload: Record<string, any> = { ...req.body };
     for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete payload[key];
     delete payload.id;
+    if ('qualifiedClassSections' in payload) {
+      // Sections are kept only for classes the teacher will be qualified for after this save.
+      const nextQualified = qualifiedClassNames({ ...(currentStaff as any), ...payload });
+      payload.qualifiedClassSections = normalizeQualifiedClassSections(payload.qualifiedClassSections, nextQualified);
+    }
     const applySalaryToUnpaid = payload.applySalaryToUnpaid === true;
     delete payload.applySalaryToUnpaid;
     const inchargeErr = validateClassIncharge(payload, currentStaff as any);
@@ -12916,6 +12924,8 @@ async function startServer() {
     section: string;
     isClassTeacher: boolean;
     subjects: { id: string; name: string }[];
+    /** Class Incharge only: the other subjects of the class (to follow it). They do NOT allow marks entry. */
+    monitorSubjects?: { id: string; name: string }[];
   }
 
   function getTeacherTeachingAssignmentsDetailed(teacher: TeacherStaff): TeacherTeachingAssignment[] {
@@ -13108,9 +13118,8 @@ async function startServer() {
           c.id.toLowerCase() === qTrim.toLowerCase()
       );
       if (matched && (matched.status || 'ACTIVE') !== 'INACTIVE') {
-        const sectionsList = (matched.detailedSections && matched.detailedSections.length > 0)
-          ? matched.detailedSections.filter((ds) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds) => ds.name)
-          : (matched.sections || ['A']);
+        // Only the sections chosen for this class on the staff form (older records without a choice: all active sections).
+        const sectionsList = qualifiedSectionsForClass(teacher as any, matched as any);
 
         // Subjects the teacher is qualified for: Subject Expertise plus the primary subject.
         const teacherSubjects = uniqueNames([
@@ -13139,27 +13148,25 @@ async function startServer() {
       }
     }
 
-    // For Class Teachers: ensure all class subjects are accessible for monitoring
-    for (const item of assignmentsMap.values()) {
-      if (item.isClassTeacher) {
-        const clsSubs = subjects.filter(
-          (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(item.classId)
-        );
-        for (const cs of clsSubs) {
-          if (!item.subjectsMap.has(cs.id)) {
-            item.subjectsMap.set(cs.id, cs.name);
-          }
-        }
-      }
-    }
-
-    return Array.from(assignmentsMap.values()).map((v) => ({
-      classId: v.classId,
-      className: v.className,
-      section: v.section,
-      isClassTeacher: v.isClassTeacher,
-      subjects: Array.from(v.subjectsMap.entries()).map(([id, name]) => ({ id, name })),
-    }));
+    // Class Incharge: the other subjects of their class are listed separately as "monitor" subjects (to follow the
+    // class), but `subjects` — which decides marks entry and homework — holds only what the teacher actually teaches.
+    // Marks for a subject can be entered only by that subject's teacher in that class and section.
+    return Array.from(assignmentsMap.values()).map((v) => {
+      const taught = Array.from(v.subjectsMap.entries()).map(([id, name]) => ({ id, name }));
+      const monitorSubjects = v.isClassTeacher
+        ? subjects
+            .filter((s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(v.classId) && !v.subjectsMap.has(s.id))
+            .map((s) => ({ id: s.id, name: s.name }))
+        : [];
+      return {
+        classId: v.classId,
+        className: v.className,
+        section: v.section,
+        isClassTeacher: v.isClassTeacher,
+        subjects: taught,
+        monitorSubjects,
+      };
+    });
   }
 
   function getTeacherAssignedClassesAndSections(teacher: TeacherStaff): { classId: string; className: string; sections: string[] }[] {

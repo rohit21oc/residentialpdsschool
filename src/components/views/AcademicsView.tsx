@@ -1,3 +1,4 @@
+import { qualifiedSectionsForClass } from '../../utils/teacherSubjects';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   AlertCircle,
@@ -220,9 +221,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
         if (!assignedMap.has(matched.id)) {
           assignedMap.set(matched.id, { classId: matched.id, className: matched.name, sections: new Set(), isClassTeacher: false });
         }
-        const sectionsList = (matched.detailedSections && matched.detailedSections.length > 0)
-          ? matched.detailedSections.filter((ds) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds) => ds.name.toUpperCase())
-          : (matched.sections || ['A']).map((s) => s.toUpperCase());
+        // Only the sections chosen for this class on the staff form (same rule as the server).
+        const sectionsList = qualifiedSectionsForClass(currentTeacher as any, matched as any);
         sectionsList.forEach((sec) => assignedMap.get(matched.id)!.sections.add(sec));
       }
     });

@@ -1,4 +1,4 @@
-import { QualifiedClassesPicker } from './QualifiedClassesPicker';
+import { QualifiedClassesPicker, qualifiedSectionsError, qualifiedSectionsPayload } from './QualifiedClassesPicker';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -178,6 +178,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [totalExperience, setTotalExperience] = useState('');
   const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>([]);
   const [classesQualified, setClassesQualified] = useState<string[]>([]);
+  // Sections taught in each qualified class, keyed by lower-case class name.
+  const [qualifiedSections, setQualifiedSections] = useState<Record<string, string[]>>({});
   const [certificationsList, setCertificationsList] = useState<string[]>([]);
   const [customCertification, setCustomCertification] = useState<string>('');
   const [alsoPerformsTeaching, setAlsoPerformsTeaching] = useState(false);
@@ -264,6 +266,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     totalExperience: [totalExperience, setTotalExperience] as const,
     selectedSubjectExpertise: [selectedSubjectExpertise, setSelectedSubjectExpertise] as const,
     classesQualified: [classesQualified, setClassesQualified] as const,
+    qualifiedSections: [qualifiedSections, setQualifiedSections] as const,
     certificationsList: [certificationsList, setCertificationsList] as const,
     customCertification: [customCertification, setCustomCertification] as const,
     alsoPerformsTeaching: [alsoPerformsTeaching, setAlsoPerformsTeaching] as const,
@@ -382,10 +385,19 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   };
 
   const toggleQualifiedClass = (className: string) => {
+    const removing = classesQualified.includes(className);
     setClassesQualified((prev) =>
       prev.includes(className) ? prev.filter((c) => c !== className) : [...prev, className]
     );
+    setQualifiedSections((prev) => {
+      const next = { ...prev };
+      if (removing) delete next[className.toLowerCase()];
+      else if (!next[className.toLowerCase()]) next[className.toLowerCase()] = [];
+      return next;
+    });
   };
+  const setSectionsFor = (className: string, sections: string[]) =>
+    setQualifiedSections((prev) => ({ ...prev, [className.toLowerCase()]: sections }));
 
   const toggleRouteAssignment = (routeId: string) => {
     setAssignedRoutes((prev) =>
@@ -448,6 +460,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
       return;
     }
 
+    const sectionsErr = isTeachingVisible ? qualifiedSectionsError(academicClasses, classesQualified, qualifiedSections) : null;
+    if (sectionsErr) {
+      setErrorMessage(sectionsErr);
+      return;
+    }
     if (!fullName.trim()) {
       setErrorMessage('Full Name is required.');
       return;
@@ -613,6 +630,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         specializationSubjects: selectedSubjectExpertise.length > 0 ? selectedSubjectExpertise : undefined,
         classesQualifiedToTeach: classesQualified.length > 0 ? classesQualified.join(', ') : undefined,
         qualifiedClasses: classesQualified,
+        qualifiedClassSections: qualifiedSectionsPayload(classesQualified, qualifiedSections),
         assignedClasses: assignedClassesList,
         assignedSubjects: assignedSubjectsList,
         assignedPrimarySubject: assignedPrimarySubject || undefined,
@@ -1407,7 +1425,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               </div>
 
               {/* Classes Qualified to Teach Multi-select */}
-              <QualifiedClassesPicker classes={academicClasses} value={classesQualified} onToggle={toggleQualifiedClass} />
+              <QualifiedClassesPicker classes={academicClasses} value={classesQualified} onToggle={toggleQualifiedClass} sectionsByClass={qualifiedSections} onSectionsChange={setSectionsFor} />
             </>
           )}
         </div>

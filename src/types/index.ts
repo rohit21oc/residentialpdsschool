@@ -553,6 +553,8 @@ export interface TeacherStaff {
   specializationSubjects?: string[]; // Kept for backward compatibility
   classesQualifiedToTeach?: string;
   qualifiedClasses?: string[];
+  /** Sections taught in each qualified class: [{ className, sections }]. A class with no entry covers all its active sections. */
+  qualifiedClassSections?: Array<{ className: string; sections: string[] }>;
   certifications?: string;
   certificationsList?: string[];
   customCertification?: string;
