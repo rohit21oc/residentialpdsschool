@@ -90,20 +90,18 @@ import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
 import * as filePolicy from './server/services/filePolicy';
 import { isSafePublicUrl, IMAGE_TYPES } from './server/services/urlSafety';
 import * as reportRules from './server/services/reportRules.ts';
-import * as razorpayService from './server/services/razorpayService.ts';
+import * as phonepeService from './server/services/phonepeService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import { buildFeeReceiptPdf, feeReceiptFileName } from './server/services/feeReceiptPdf.ts';
 import { MIN_ONLINE_PAYMENT_PAISE, allocatePayment, billPendingPaise, openBillsOldestFirst, toPaise, toRupees, totalPendingPaise } from './server/services/feeSettlement.ts';
 import {
   KeyedMutex,
   ORDER_TTL_MS,
-  checkCapturedPayment,
+  checkCompletedOrder,
   isOpen,
-  legacyStatus,
   nextOpenStatus,
-  summarizeGatewayPayments,
+  summarizeAttempts,
   transition,
-  type GatewayPayment,
   type PaymentAttempt,
   type PaymentOrderRecord,
   type PaymentOrderStatus,
@@ -2079,9 +2077,9 @@ async function startServer() {
   app.use('/api/mock-r2-storage/upload', express.raw({ type: '*/*', limit: '50mb' }));
   app.use('/api/files/stream-upload', express.raw({ type: '*/*', limit: '50mb' }));
 
-  // Razorpay webhook needs raw body for HMAC signature verification.
+  // PhonePe webhook needs the raw body (HMAC authentication and duplicate detection).
   // Must be registered BEFORE express.json() so the raw body is captured.
-  app.use('/api/payments/razorpay/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use('/api/payments/phonepe/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 
   app.use(express.json({ limit: '50mb' }));
 
@@ -8765,7 +8763,8 @@ async function startServer() {
             amountPaid: p.amount,
             balance: p.balanceDue || 0,
             paymentMode: p.paymentMethod || p.paymentMode || 'CASH',
-            razorpayPaymentId: (p as any).razorpayPaymentId || '',
+            razorpayPaymentId: (p as any).razorpayPaymentId || '', // older receipts
+            phonepeTransactionId: (p as any).phonepeTransactionId || '',
             transactionReference: p.transactionReference || '',
             collectedBy: p.collectedBy || 'Accounts Office',
             status: 'COMPLETED',
@@ -19130,15 +19129,16 @@ async function startServer() {
   });
 
   // =========================================================================
-  // RAZORPAY ONLINE PAYMENT ENDPOINTS
+  // ONLINE FEE PAYMENT — PHONEPE STANDARD CHECKOUT
   // =========================================================================
 
   // ---------------------------------------------------------------------------------------------------------
-  // THE RULE: a fee becomes PAID only after this server has confirmed with Razorpay that the exact amount was
-  // CAPTURED, in INR, for an order this server created for that student. Every order is stored with its
-  // lifecycle (INITIATED → PENDING → SUCCESS / FAILED / CANCELLED / EXPIRED → REFUNDED). The browser/app
-  // only ever passes Razorpay's ids back to us; which bill, which child and how much always come from the
-  // stored order. verify, the webhook and reconciliation all book through settleOrder(), one child at a time.
+  // THE RULE: a fee becomes PAID only after this server has asked PhonePe's Order Status API itself and PhonePe
+  // says the order this server created for that student is COMPLETED for exactly the stored amount. Every order
+  // is stored with its lifecycle (INITIATED → PENDING → SUCCESS / FAILED / CANCELLED / EXPIRED → REFUNDED).
+  // The website/app only ever pass back OUR merchantOrderId; which bill, which child and how much always come
+  // from the stored order. The status check, the webhook and reconciliation all book through settleOrder(),
+  // one child at a time, so an order is booked exactly once.
   // ---------------------------------------------------------------------------------------------------------
 
   let paymentOrders: PaymentOrderRecord[] = [];
@@ -19146,13 +19146,14 @@ async function startServer() {
   let webhookEventLog: any[] = [];
   const paymentMutex = new KeyedMutex();
   try {
-    paymentOrders = (await persistentStorage.loadPaymentOrders()) as PaymentOrderRecord[];
+    // Older documents from the previous gateway stay in the database untouched; only PhonePe orders are worked on.
+    paymentOrders = ((await persistentStorage.loadPaymentOrders()) as PaymentOrderRecord[]).filter((o: any) => o && o.gateway === 'PHONEPE');
     (await persistentStorage.loadProcessedWebhookEventIds()).forEach((id) => processedWebhookEvents.add(id));
-    webhookEventLog = persistentStorage.loadJsonData<any[]>('razorpayWebhookEvents.json', []);
+    webhookEventLog = persistentStorage.loadJsonData<any[]>('paymentWebhookEvents.json', []);
     await persistentStorage.ensureOnlinePaymentIndexes();
-    console.log(`[Razorpay] ${paymentOrders.length} payment order(s) loaded; mode: ${razorpayService.getMode().toUpperCase()}${razorpayService.isRazorpayConfigured() ? '' : ' (not configured)'}${razorpayService.isRazorpayConfigured() && !razorpayService.isWebhookConfigured() ? ' — WARNING: RAZORPAY_WEBHOOK_SECRET is not set, captured payments are only booked when the payer returns to the app/site' : ''}`);
+    console.log(`[PhonePe] ${paymentOrders.length} payment order(s) loaded; environment: ${phonepeService.getEnv().toUpperCase()}${phonepeService.isConfigured() ? '' : ' (not configured)'}${phonepeService.isConfigured() && !phonepeService.isWebhookConfigured() ? ' — WARNING: PhonePe webhook credentials are not set; payments are confirmed by status checks only' : ''}`);
   } catch (err: any) {
-    console.error('[Razorpay] could not load payment orders:', err?.message);
+    console.error('[PhonePe] could not load payment orders:', err?.message);
   }
 
   const findOrder = (orderId: string): PaymentOrderRecord | undefined => paymentOrders.find((o) => o.orderId === orderId);
@@ -19172,80 +19173,45 @@ async function startServer() {
     const cur = findOrder(orderId);
     if (!cur) return undefined;
     const moved = transition(cur, to, reason);
-    const changedPatch = Object.keys(patch).length > 0;
-    if (moved === cur && !changedPatch) return cur;
+    if (moved === cur && Object.keys(patch).length === 0) return cur;
     const next = { ...moved, ...patch, updatedAt: new Date().toISOString() };
     await storeOrder(next);
     if (moved !== cur) {
-      logAudit('Razorpay', 'SYSTEM', `RAZORPAY_ORDER_${to}`, 'PaymentOrder', orderId, `Order ${orderId} (${next.studentName || next.studentId}) ${cur.status} → ${to}: ${reason}`);
+      logAudit('PhonePe', 'SYSTEM', `PHONEPE_ORDER_${to}`, 'PaymentOrder', orderId, `Order ${orderId} (${next.studentName || next.studentId}) ${cur.status} → ${to}: ${reason}`);
     }
     return next;
   }
 
-  /** Remembers each payment attempt Razorpay reports for an order (for the office and for support). */
-  function mergeAttempts(rec: PaymentOrderRecord, list: any[]): PaymentAttempt[] {
+  function mergeAttempts(rec: PaymentOrderRecord, status: phonepeService.PhonePeOrderStatus | null): PaymentAttempt[] {
     const out = [...(rec.attempts || [])];
-    for (const p of list) {
-      if (!p || !p.id) continue;
+    for (const p of status?.paymentDetails || []) {
+      if (!p?.transactionId) continue;
       const a: PaymentAttempt = {
-        paymentId: String(p.id),
-        status: String(p.status || ''),
-        amountPaise: Number(p.amount) || 0,
-        method: p.method,
-        errorCode: p.error_code || undefined,
-        errorDescription: p.error_description || undefined,
+        transactionId: String(p.transactionId),
+        state: String(p.state || ''),
+        amountPaise: Math.round(Number(p.amount) || 0),
+        paymentMode: p.paymentMode,
+        errorCode: p.errorCode || undefined,
         at: new Date().toISOString(),
       };
-      const i = out.findIndex((x) => x.paymentId === a.paymentId);
+      const i = out.findIndex((x) => x.transactionId === a.transactionId);
       if (i === -1) out.push(a);
-      else if (out[i].status !== a.status) out[i] = { ...out[i], ...a };
+      else if (out[i].state !== a.state) out[i] = { ...out[i], ...a };
     }
     return out;
   }
 
-  /**
-   * The stored order for a Razorpay order id. Orders created before this lifecycle existed are rebuilt from the
-   * order itself at Razorpay — its notes were written by this server when it created the order, so they are
-   * trusted. Payment notes (which the checkout page could set) are never used.
-   */
-  async function getOrderRecord(orderId: string): Promise<PaymentOrderRecord | null> {
-    if (!orderId || typeof orderId !== 'string' || !/^order_[A-Za-z0-9]+$/.test(orderId)) return null;
+  /** Our stored order for a merchantOrderId (memory first, then the database). Unknown ids are never asked about. */
+  async function getOrderRecord(orderId: unknown): Promise<PaymentOrderRecord | null> {
+    if (!phonepeService.isValidMerchantId(orderId)) return null;
     const mem = findOrder(orderId);
     if (mem) return mem;
-    const fromDb = await persistentStorage.findPaymentOrderInDb(orderId);
-    if (fromDb) {
-      paymentOrders.unshift(fromDb as PaymentOrderRecord);
-      return fromDb as PaymentOrderRecord;
+    const fromDb = (await persistentStorage.findPaymentOrderInDb(orderId)) as PaymentOrderRecord | null;
+    if (fromDb && fromDb.gateway === 'PHONEPE') {
+      paymentOrders.unshift(fromDb);
+      return fromDb;
     }
-    if (!razorpayService.isRazorpayConfigured()) return null;
-    let gw: razorpayService.RazorpayOrder;
-    try {
-      gw = await razorpayService.fetchOrder(orderId);
-    } catch {
-      return null;
-    }
-    const notes = gw.notes || {};
-    if (!notes.studentId) return null;
-    const now = new Date().toISOString();
-    const rec: PaymentOrderRecord = {
-      id: `po-${orderId}`,
-      orderId,
-      studentId: String(notes.studentId),
-      studentName: notes.studentName ? String(notes.studentName) : undefined,
-      payAll: notes.payAll === '1',
-      ledgerIds: notes.ledgerId ? [String(notes.ledgerId)] : [],
-      amountPaise: Math.round(Number(gw.amount) || 0),
-      currency: String(gw.currency || 'INR'),
-      status: 'INITIATED',
-      attempts: [],
-      history: [{ from: null, to: 'INITIATED', at: now, reason: 'Rebuilt from an order created before payment tracking' }],
-      createdBy: { userId: '', role: 'UNKNOWN', name: 'Legacy order' },
-      createdAt: gw.created_at ? new Date(gw.created_at * 1000).toISOString() : now,
-      updatedAt: now,
-      expiresAt: new Date(Date.now() + ORDER_TTL_MS).toISOString(),
-      legacy: true,
-    };
-    return storeOrder(rec);
+    return null;
   }
 
   type SettleOutcome =
@@ -19254,56 +19220,57 @@ async function startServer() {
     | { kind: 'rejected'; order: PaymentOrderRecord; code: string; message: string };
 
   /**
-   * Books ONE captured payment against the order's bill(s). Runs one child at a time, so verify, the webhook
-   * and reconciliation can arrive together and the payment is still booked exactly once. Never books more than
-   * what is still owed; any excess (the office collected meanwhile) is flagged for refund, never lost.
+   * Books ONE completed PhonePe order against its bill(s). Runs one child at a time, so the status check, the
+   * webhook and reconciliation can arrive together and the order is still booked exactly once. Never books more
+   * than what is still owed; any excess (the office collected meanwhile) is flagged for refund, never lost.
    */
-  function settleOrder(orderId: string, payment: razorpayService.RazorpayPayment | GatewayPayment, source: 'verify' | 'webhook' | 'reconcile', actor: string, role: string): Promise<SettleOutcome> {
+  function settleOrder(orderId: string, status: phonepeService.PhonePeOrderStatus, source: 'status' | 'webhook' | 'reconcile', actor: string, role: string): Promise<SettleOutcome> {
     const studentKey = findOrder(orderId)?.studentId || orderId;
     return paymentMutex.run(`student:${studentKey}`, async (): Promise<SettleOutcome> => {
       const cur = findOrder(orderId);
       if (!cur) throw new Error(`Unknown order ${orderId}`);
-      const paymentId = String(payment.id || '');
 
-      // 1. Already settled?
-      const booked = feePayments.find((p) => (p as any).razorpayPaymentId === paymentId);
+      // 1. Already booked?
+      const booked = feePayments.find((p) => (p as any).merchantOrderId === orderId);
       if (cur.status === 'SUCCESS' || cur.status === 'REFUNDED') {
-        if (cur.paymentId === paymentId) {
-          return { kind: 'replay', order: cur, payment: booked || null, ledgers: booked ? feeLedgers.filter((l) => l.receiptNumber === booked.receiptNumber) : [] };
-        }
-        logAudit(actor, role, 'RAZORPAY_EXTRA_PAYMENT', 'PaymentOrder', orderId, `A second captured payment ${paymentId} arrived for order ${orderId}, which was already settled by ${cur.paymentId}. Not booked; refund it from the Razorpay dashboard.`);
-        await setOrderStatus(orderId, cur.status, 'extra payment', { reconciliationRequired: true, reconciliationNote: `Second payment ${paymentId} on an already settled order — refund it.` });
-        return { kind: 'rejected', order: cur, code: 'ALREADY_SETTLED', message: 'This order was already paid. If money was taken twice, the school office will refund it.' };
+        return { kind: 'replay', order: cur, payment: booked || null, ledgers: booked ? feeLedgers.filter((l) => l.receiptNumber === booked.receiptNumber) : [] };
       }
       if (booked) {
-        const fixed = await setOrderStatus(orderId, 'SUCCESS', 'receipt already existed', { paymentId, receiptNumber: booked.receiptNumber, verifiedVia: source });
+        const fixed = await setOrderStatus(orderId, 'SUCCESS', 'receipt already existed', { receiptNumber: booked.receiptNumber, verifiedVia: source });
         return { kind: 'replay', order: fixed || cur, payment: booked, ledgers: feeLedgers.filter((l) => l.receiptNumber === booked.receiptNumber) };
       }
 
-      // 2. Is this really the full, captured, INR payment for this order?
-      const check = checkCapturedPayment(cur, payment as GatewayPayment) as { ok: boolean; code?: string; message?: string };
+      // 2. Does PhonePe's own answer prove this order was paid in full?
+      const check = checkCompletedOrder(cur, status) as { ok: boolean; code?: string; message?: string; transactionId?: string; paymentMode?: string; amountPaise?: number };
       if (!check.ok) {
-        logAudit(actor, role, `RAZORPAY_${check.code}`, 'PaymentOrder', orderId, `${check.message} (payment ${paymentId}, gateway status ${(payment as any).status}, amount ${(payment as any).amount} paise, expected ${cur.amountPaise})`);
+        if (check.code !== 'NOT_COMPLETED') {
+          logAudit(actor, role, `PHONEPE_${check.code}`, 'PaymentOrder', orderId, `${check.message} (state ${status?.state}, amount ${status?.amount} paise, expected ${cur.amountPaise})`);
+        }
         return { kind: 'rejected', order: cur, code: String(check.code), message: String(check.message) };
       }
+      const transactionId = String(check.transactionId);
+      const paymentMode = String(check.paymentMode || 'ONLINE');
+      const paidPaise = Number(check.amountPaise);
 
       // 3. Work out what it pays, from the bills as they are right now.
-      const paidPaise = Math.round(Number(payment.amount) || 0);
       const bills = cur.payAll
         ? openBillsOldestFirst(feeLedgers, cur.studentId)
         : feeLedgers.filter((l) => cur.ledgerIds.includes(l.id) && l.studentId === cur.studentId && billPendingPaise(l) > 0);
       const { allocations, unallocatedPaise } = allocatePayment(bills, paidPaise);
       const nowIso = new Date().toISOString();
+      const attempts = mergeAttempts(cur, status);
 
       if (allocations.length === 0) {
         const order: PaymentOrderRecord = {
-          ...transition(cur, 'SUCCESS', `captured (${source}) but nothing was left to pay`),
-          paymentId,
+          ...transition(cur, 'SUCCESS', `completed (${source}) but nothing was left to pay`),
+          paymentId: transactionId,
+          paymentMode,
+          attempts,
           paidPaise,
           appliedPaise: 0,
           unappliedPaise: paidPaise,
           reconciliationRequired: true,
-          reconciliationNote: `₹${toRupees(paidPaise)} captured but the bill(s) were already paid. Refund or adjust.`,
+          reconciliationNote: `₹${toRupees(paidPaise)} received but the bill(s) were already paid. Refund or adjust.`,
           verifiedVia: source,
           updatedAt: nowIso,
         };
@@ -19311,22 +19278,21 @@ async function startServer() {
           await persistentStorage.commitOnlineSettlement({ order, ledgers: [], payment: null });
         } catch (err: any) {
           if (err?.code === 'SETTLEMENT_CONFLICT') {
-            const fromDb = await persistentStorage.findPaymentOrderInDb(orderId);
-            if (fromDb) await storeOrder(fromDb as PaymentOrderRecord);
-            return { kind: 'replay', order: (fromDb as PaymentOrderRecord) || cur, payment: null, ledgers: [] };
+            const fromDb = (await persistentStorage.findPaymentOrderInDb(orderId)) as PaymentOrderRecord | null;
+            if (fromDb) await storeOrder(fromDb);
+            return { kind: 'replay', order: fromDb || cur, payment: null, ledgers: [] };
           }
-          console.error('[Razorpay] could not store unapplied payment:', err?.message);
+          console.error('[PhonePe] could not store unapplied payment:', err?.message);
         }
-        const idx = paymentOrders.findIndex((o) => o.orderId === orderId);
-        paymentOrders[idx] = order;
+        paymentOrders[paymentOrders.findIndex((o) => o.orderId === orderId)] = order;
         persistentStorage.saveJsonData('paymentOrders.json', paymentOrders);
-        logAudit(actor, role, 'RAZORPAY_PAYMENT_UNAPPLIED', 'PaymentOrder', orderId, `₹${toRupees(paidPaise)} captured (payment ${paymentId}) for ${cur.studentName || cur.studentId}, but nothing was due any more. Manual reconciliation / refund required.`);
+        logAudit(actor, role, 'PHONEPE_PAYMENT_UNAPPLIED', 'PaymentOrder', orderId, `₹${toRupees(paidPaise)} received (txn ${transactionId}) for ${cur.studentName || cur.studentId}, but nothing was due any more. Manual reconciliation / refund required.`);
         return { kind: 'unapplied', order };
       }
 
       const pDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       const today = new Date(new Date().toDateString());
-      const note = `${source === 'webhook' ? 'Webhook: ' : source === 'reconcile' ? 'Reconciled: ' : ''}Online payment via Razorpay (Order: ${orderId})`;
+      const note = `${source === 'webhook' ? 'Webhook: ' : source === 'reconcile' ? 'Reconciled: ' : ''}Online payment via PhonePe (Order: ${orderId})`;
       const receiptNumber = allocateReceiptNumber();
       const previous: { idx: number; before: any; after: any }[] = [];
       const touched: any[] = [];
@@ -19337,18 +19303,18 @@ async function startServer() {
         const updatedPending = toRupees(a.pendingAfterPaise);
         const updatedPaid = toRupees(toPaise(ledger.paidAmount) + a.paidPaise);
         const pastDue = ledger.dueDate ? new Date(ledger.dueDate) < today : false;
-        const status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
+        const st: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
           updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : pastDue ? 'OVERDUE' : 'PENDING';
         const after = {
           ...ledger,
           paidAmount: updatedPaid,
           pendingAmount: updatedPending,
-          status,
+          status: st,
           paymentDate: pDate,
           receiptNumber,
           paymentMethod: 'ONLINE',
-          transactionReference: paymentId,
-          collectedBy: 'Razorpay Online',
+          transactionReference: transactionId,
+          collectedBy: 'PhonePe Online',
           remarks: note,
           updatedAt: nowIso,
         } as any;
@@ -19361,7 +19327,7 @@ async function startServer() {
       const first = touched[0];
       const single = !cur.payAll && touched.length === 1;
       const feePayment = {
-        id: `fp-rzp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        id: `fp-pp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
         receiptNumber,
         studentId: cur.studentId,
         studentName: first.studentName,
@@ -19373,9 +19339,10 @@ async function startServer() {
         academicSession: first.academicSession,
         paymentMethod: 'ONLINE',
         paymentMode: 'ONLINE',
-        transactionReference: paymentId,
+        onlinePaymentMode: paymentMode, // UPI_INTENT, UPI_QR, CARD, NET_BANKING … as reported by PhonePe
+        transactionReference: transactionId,
         paymentDate: pDate,
-        collectedBy: 'Razorpay Online',
+        collectedBy: 'PhonePe Online',
         discount: 0,
         fine: 0,
         remarks: note,
@@ -19387,13 +19354,18 @@ async function startServer() {
         billingPeriod: touched.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
         ...(single ? {} : { breakdown }),
         status: 'SUCCESS',
-        razorpayOrderId: orderId,
-        razorpayPaymentId: paymentId,
+        gateway: 'PHONEPE',
+        merchantOrderId: orderId,
+        phonepeOrderId: cur.gatewayOrderId || '',
+        phonepeTransactionId: transactionId,
+        refundStatus: 'NONE',
         createdAt: nowIso,
       } as unknown as FeePayment;
       const order: PaymentOrderRecord = {
-        ...transition(cur, 'SUCCESS', `captured and verified (${source})`),
-        paymentId,
+        ...transition(cur, 'SUCCESS', `completed and verified with PhonePe (${source})`),
+        paymentId: transactionId,
+        paymentMode,
+        attempts,
         receiptNumber,
         paidPaise,
         appliedPaise,
@@ -19405,15 +19377,16 @@ async function startServer() {
       };
 
       // 4. Apply in memory in one synchronous step (nothing else can run in between), then write it all to the
-      //    database as one transaction. If another server instance booked this payment first, undo and replay.
+      //    database as one transaction. If another server instance booked this order first, undo and replay.
       const orderIdx = paymentOrders.findIndex((o) => o.orderId === orderId);
       for (const p of previous) feeLedgers[p.idx] = p.after;
       feePayments.unshift(feePayment);
       paymentOrders[orderIdx] = order;
-      (feePayment as any).balanceDue = toRupees(totalPendingPaise(openBillsOldestFirst(feeLedgers, cur.studentId)));
-      if (single) (feePayment as any).balanceDue = toRupees(billPendingPaise(first));
+      (feePayment as any).balanceDue = single
+        ? toRupees(billPendingPaise(first))
+        : toRupees(totalPendingPaise(openBillsOldestFirst(feeLedgers, cur.studentId)));
 
-      let mode: string = 'local';
+      let mode = 'local';
       try {
         mode = await persistentStorage.commitOnlineSettlement({ order, ledgers: touched, payment: feePayment });
       } catch (err: any) {
@@ -19421,14 +19394,14 @@ async function startServer() {
           for (const p of previous) if (feeLedgers[p.idx] === p.after) feeLedgers[p.idx] = p.before;
           const pi = feePayments.indexOf(feePayment);
           if (pi !== -1) feePayments.splice(pi, 1);
-          const fromDb = await persistentStorage.findPaymentOrderInDb(orderId);
+          const fromDb = (await persistentStorage.findPaymentOrderInDb(orderId)) as PaymentOrderRecord | null;
           const oi = paymentOrders.findIndex((o) => o.orderId === orderId);
-          if (oi !== -1) paymentOrders[oi] = (fromDb as PaymentOrderRecord) || cur;
-          logAudit(actor, role, 'RAZORPAY_SETTLEMENT_CONFLICT', 'PaymentOrder', orderId, `Payment ${paymentId} was already booked elsewhere; this attempt was undone.`);
+          if (oi !== -1) paymentOrders[oi] = fromDb || cur;
+          logAudit(actor, role, 'PHONEPE_SETTLEMENT_CONFLICT', 'PaymentOrder', orderId, `Order ${orderId} was already booked elsewhere; this attempt was undone.`);
           return { kind: 'replay', order: paymentOrders[oi] || cur, payment: null, ledgers: [] };
         }
-        console.error('[Razorpay] settlement could not be written to MongoDB (kept in memory and on disk):', err?.message);
-        logAudit(actor, role, 'RAZORPAY_PERSIST_FAILED', 'PaymentOrder', orderId, `Payment ${paymentId} booked (${receiptNumber}) but the database write failed: ${err?.message}. It is kept on disk; check the database.`);
+        console.error('[PhonePe] settlement could not be written to MongoDB (kept in memory and on disk):', err?.message);
+        logAudit(actor, role, 'PHONEPE_PERSIST_FAILED', 'PaymentOrder', orderId, `Order ${orderId} booked (${receiptNumber}) but the database write failed: ${err?.message}. It is kept on disk; check the database.`);
       }
       persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
       persistentStorage.saveJsonData('feePayments.json', feePayments);
@@ -19437,13 +19410,13 @@ async function startServer() {
       logAudit(
         actor,
         role,
-        cur.payAll ? 'RAZORPAY_PAYALL_VERIFIED' : 'RAZORPAY_PAYMENT_VERIFIED',
+        cur.payAll ? 'PHONEPE_PAYALL_VERIFIED' : 'PHONEPE_PAYMENT_VERIFIED',
         'FeePayment',
         receiptNumber,
-        `Online payment ₹${toRupees(appliedPaise)} verified (${source}, ${mode}) and booked to ${touched.length} bill(s) — ${first.studentName} (${receiptNumber}, ${paymentId}, ${orderId})`
+        `Online payment ₹${toRupees(appliedPaise)} verified with PhonePe (${source}, ${mode}) and booked to ${touched.length} bill(s) — ${first.studentName} (${receiptNumber}, ${orderId}, txn ${transactionId})`
       );
       if (unallocatedPaise > 0) {
-        logAudit(actor, role, cur.payAll ? 'RAZORPAY_PAYALL_EXTRA' : 'RAZORPAY_PAYMENT_EXTRA', 'FeePayment', paymentId, `₹${toRupees(unallocatedPaise)} of payment ${paymentId} could not be applied (dues changed while paying). Manual reconciliation required.`);
+        logAudit(actor, role, 'PHONEPE_PAYMENT_EXTRA', 'FeePayment', orderId, `₹${toRupees(unallocatedPaise)} of order ${orderId} could not be applied (dues changed while paying). Manual reconciliation required.`);
       }
       broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', feePayment, {
         studentId: cur.studentId,
@@ -19455,49 +19428,39 @@ async function startServer() {
   }
 
   /**
-   * Asks Razorpay what really happened to an order and moves it on. A captured payment is booked; an authorised
-   * one only makes it PENDING; what the payer's browser/app said can only make it LESS paid (CANCELLED/FAILED).
+   * Asks PhonePe (Order Status API) what really happened to an order and moves it on. COMPLETED for the right
+   * amount is booked; PENDING only marks money on its way; what the payer's browser/app said can only make it
+   * LESS paid (CANCELLED / FAILED).
    */
-  async function reconcileOrder(orderId: string, opts: { payerSaid?: 'dismissed' | 'failed'; throttle?: boolean; actor?: string; role?: string } = {}): Promise<PaymentOrderRecord | undefined> {
+  async function reconcileOrder(orderId: string, opts: { payerSaid?: 'dismissed' | 'failed'; throttle?: boolean; source?: 'status' | 'webhook' | 'reconcile'; actor?: string; role?: string } = {}): Promise<PaymentOrderRecord | undefined> {
     const cur = findOrder(orderId);
-    if (!cur || !razorpayService.isRazorpayConfigured()) return cur;
-    if (cur.status === 'REFUNDED') return cur;
-    // Lists and the hosted page poll; they re-ask Razorpay at most every few seconds per order.
-    if (opts.throttle && cur.lastReconciledAt && Date.now() - new Date(cur.lastReconciledAt).getTime() < 4000) return cur;
-    let list: razorpayService.RazorpayPayment[];
+    if (!cur || !phonepeService.isConfigured()) return cur;
+    if (cur.status === 'SUCCESS' || cur.status === 'REFUNDED') return cur;
+    if (opts.throttle && cur.lastReconciledAt && Date.now() - new Date(cur.lastReconciledAt).getTime() < 1500) return cur;
+    let status: phonepeService.PhonePeOrderStatus;
     try {
-      list = await razorpayService.fetchOrderPayments(orderId);
+      status = await phonepeService.getOrderStatus(orderId);
     } catch (err: any) {
-      console.warn('[Razorpay] reconcile: could not read payments of', orderId, err?.message);
+      console.warn('[PhonePe] status check failed for', orderId, err?.message);
       return cur;
     }
-    const attempts = mergeAttempts(cur, list);
-    const g = summarizeGatewayPayments(cur, list as GatewayPayment[]);
-    const actor = opts.actor || 'Razorpay Reconciliation';
+    const actor = opts.actor || 'PhonePe Status Check';
     const role = opts.role || 'SYSTEM';
-    if (cur.status === 'SUCCESS') {
-      const refunded = list.find((p) => p.id === cur.paymentId && (p.status === 'refunded' || Number((p as any).amount_refunded) >= Number(p.amount)));
-      if (refunded) {
-        return setOrderStatus(orderId, 'REFUNDED', 'payment refunded at Razorpay', { attempts, lastReconciledAt: new Date().toISOString(), reconciliationRequired: true, reconciliationNote: 'Refunded at Razorpay. Reverse the receipt in Fees → Refund if the fee should be owed again.' });
+    await setOrderStatus(orderId, cur.status, 'status checked', { attempts: mergeAttempts(cur, status), lastReconciledAt: new Date().toISOString() });
+    if (status.state === 'COMPLETED') {
+      const r = await settleOrder(orderId, status, opts.source || 'reconcile', actor, role);
+      if (r.kind === 'rejected' && r.code !== 'NOT_COMPLETED') {
+        return setOrderStatus(orderId, 'PENDING', `PhonePe says completed but ${r.message} — NOT booked`, { reconciliationRequired: true, reconciliationNote: `${r.message} Check in the PhonePe dashboard and refund if needed.` });
       }
-      return setOrderStatus(orderId, 'SUCCESS', 'reconciled', { attempts, lastReconciledAt: new Date().toISOString() });
-    }
-    await setOrderStatus(orderId, cur.status, 'reconciled', { attempts, lastReconciledAt: new Date().toISOString() });
-    if (g.captured) {
-      await settleOrder(orderId, g.captured, 'reconcile', actor, role);
       return findOrder(orderId);
-    }
-    if (g.capturedMismatch) {
-      logAudit(actor, role, 'RAZORPAY_AMOUNT_MISMATCH', 'PaymentOrder', orderId, `Captured payment ${g.capturedMismatch.id} does not match order ${orderId} (amount ${g.capturedMismatch.amount} ${g.capturedMismatch.currency}, expected ${cur.amountPaise} ${cur.currency}). NOT booked.`);
-      return setOrderStatus(orderId, 'PENDING', 'captured with a wrong amount — not booked', { reconciliationRequired: true, reconciliationNote: `Payment ${g.capturedMismatch.id} captured with a wrong amount; not booked. Check and refund.` });
     }
     if (!isOpen(cur)) {
       // A closed order is only re-opened by money on its way; otherwise it keeps its final state.
-      if (g.authorized) return setOrderStatus(orderId, 'PENDING', `payment ${g.authorized.id} authorised after the order was ${cur.status.toLowerCase()}`);
+      if (summarizeAttempts(status).pending) return setOrderStatus(orderId, 'PENDING', `a payment is processing after the order was ${cur.status.toLowerCase()}`);
       return findOrder(orderId);
     }
-    const next = nextOpenStatus(cur, g, { payerSaid: opts.payerSaid });
-    if (next !== cur.status) return setOrderStatus(orderId, next, opts.payerSaid ? `payer reported "${opts.payerSaid}", gateway has no captured payment` : 'gateway status');
+    const next = nextOpenStatus(cur, status, { payerSaid: opts.payerSaid });
+    if (next !== cur.status) return setOrderStatus(orderId, next, opts.payerSaid ? `payer reported "${opts.payerSaid}", PhonePe state ${status.state}` : `PhonePe state ${status.state}`);
     return findOrder(orderId);
   }
 
@@ -19506,7 +19469,7 @@ async function startServer() {
     const payment = rec.receiptNumber ? feePayments.find((p) => p.receiptNumber === rec.receiptNumber) || null : null;
     const messages: Record<PaymentOrderStatus, string> = {
       INITIATED: 'Payment not completed yet.',
-      PENDING: 'Your bank has not confirmed this payment yet. Your fee will update automatically once it is confirmed — please do not pay again.',
+      PENDING: 'Your payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.',
       SUCCESS: rec.receiptNumber ? `Payment successful. Receipt: ${rec.receiptNumber}` : 'Payment received. The school office will adjust it against your fees.',
       FAILED: 'Payment failed. No fee was marked as paid. You can try again.',
       CANCELLED: 'Payment was cancelled. No fee was marked as paid.',
@@ -19516,7 +19479,6 @@ async function startServer() {
     return {
       success: true,
       orderId: rec.orderId,
-      status: legacyStatus(rec), // older app builds read this; 'paid' only after server verification
       paymentStatus: rec.status,
       studentId: rec.studentId,
       payAll: rec.payAll,
@@ -19524,9 +19486,11 @@ async function startServer() {
       amount: toRupees(rec.amountPaise),
       amountPaise: rec.amountPaise,
       receiptNumber: rec.receiptNumber || null,
-      paymentId: rec.paymentId || null,
+      transactionId: rec.paymentId || null,
+      paymentMode: rec.paymentMode || null,
       payment,
       receipt: payment,
+      refundStatus: rec.refund?.state || null,
       reconciliationRequired: !!rec.reconciliationRequired,
       createdAt: rec.createdAt,
       updatedAt: rec.updatedAt,
@@ -19534,7 +19498,7 @@ async function startServer() {
     };
   }
 
-  // Who may pay for a child's fees: the child, a parent linked to the child, or staff (staff are limited by the route).
+  // Who may pay for a child's fees: the child, a parent linked to the child, or staff who collect fees.
   function studentFeeAccessError(user: User | null, session: ServerSession | null, studentId: string): string | null {
     if (!user || !session) return 'Unauthorized';
     if (session.role === 'PARENT') {
@@ -19568,138 +19532,74 @@ async function startServer() {
     return null;
   }
 
-  /** A short-lived token for the phone's hosted checkout page, so the app never puts its login token in a URL. */
-  const CHECKOUT_TOKEN_TTL = '30m';
-  const checkoutTokenFor = (rec: PaymentOrderRecord, user: User) =>
-    jwt.sign({ typ: 'rzp-checkout', oid: rec.orderId, sid: rec.studentId, uid: user.id, un: user.name || user.username || 'Parent' }, JWT_SECRET, { expiresIn: CHECKOUT_TOKEN_TTL });
-
-  function readCheckoutToken(token: unknown, orderId?: string): { oid: string; sid: string; uid: string; un: string } | null {
+  /** A short-lived token for the phone browser's return page, so the app never puts its login token in a URL. */
+  const returnTokenFor = (rec: PaymentOrderRecord) =>
+    jwt.sign({ typ: 'pp-return', oid: rec.orderId, sid: rec.studentId }, JWT_SECRET, { expiresIn: '2h' });
+  function readReturnToken(token: unknown, orderId: string): { oid: string; sid: string } | null {
     try {
       const d = jwt.verify(String(token || ''), JWT_SECRET) as any;
-      if (d?.typ !== 'rzp-checkout' || !d.oid || (orderId && d.oid !== orderId)) return null;
-      return d;
+      return d?.typ === 'pp-return' && d.oid === orderId ? d : null;
     } catch {
       return null;
     }
   }
 
-  type VerifyResponse = { status: number; body: any };
+  const paymentReturnBase = (req: Request): string =>
+    String(process.env.PHONEPE_RETURN_BASE_URL || process.env.PUBLIC_SITE_URL || requestOrigin(req)).replace(/\/+$/, '');
 
-  /** Shared by the website/app (/verify) and the phone's hosted checkout page (/checkout-verify). */
-  async function verifyCheckout(
-    input: { orderId: string; paymentId: string; signature: string },
-    who: { actor: string; role: string; mayPayFor: (studentId: string) => string | null }
-  ): Promise<VerifyResponse> {
-    const { orderId, paymentId, signature } = input;
-    if (!orderId || !paymentId || !signature || typeof orderId !== 'string' || typeof paymentId !== 'string' || typeof signature !== 'string') {
-      return { status: 400, body: { success: false, error: 'Missing Razorpay payment details.' } };
-    }
-    const rec = await getOrderRecord(orderId);
-    if (!rec) {
-      logAudit(who.actor, who.role, 'RAZORPAY_UNKNOWN_ORDER', 'PaymentOrder', orderId, `Verification for an order this school did not create (${orderId}, payment ${paymentId}). Rejected.`);
-      return { status: 404, body: { success: false, error: 'Unknown payment order. Payment not recorded.' } };
-    }
-    const accessError = who.mayPayFor(rec.studentId);
-    if (accessError) return { status: 403, body: { success: false, error: accessError } };
-
-    let signatureValid = false;
-    try {
-      signatureValid = razorpayService.verifyPaymentSignature({ razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature });
-    } catch {
-      signatureValid = false;
-    }
-    if (!signatureValid) {
-      logAudit(who.actor, who.role, 'RAZORPAY_SIGNATURE_FAILED', 'FeePayment', paymentId, `Signature verification FAILED for order ${orderId}, payment ${paymentId}`);
-      return { status: 400, body: { success: false, error: 'Payment signature verification failed. Payment not recorded.' } };
-    }
-
-    let rp: razorpayService.RazorpayPayment;
-    try {
-      rp = await razorpayService.fetchPayment(paymentId);
-    } catch (err: any) {
-      console.error('[Razorpay] verify: could not fetch payment', paymentId, err?.message);
-      const pending = await setOrderStatus(orderId, 'PENDING', 'signed callback received; gateway not reachable to confirm capture');
-      return { status: 202, body: { ...orderView(pending || rec), success: false, pending: true, error: 'We could not confirm the payment with the bank yet. Your fee will update automatically once it is confirmed — please do not pay again.' } };
-    }
-    await setOrderStatus(orderId, findOrder(orderId)!.status, 'attempt recorded', { attempts: mergeAttempts(findOrder(orderId)!, [rp]) });
-    if (rp.order_id !== orderId) {
-      logAudit(who.actor, who.role, 'RAZORPAY_ORDER_MISMATCH', 'FeePayment', paymentId, `Payment ${paymentId} belongs to order ${rp.order_id}, not ${orderId}. Rejected.`);
-      return { status: 400, body: { success: false, error: 'Order ID mismatch. Payment not recorded.' } };
-    }
-    if (rp.status === 'authorized' || rp.status === 'created') {
-      const pending = await setOrderStatus(orderId, 'PENDING', `payment ${paymentId} is ${rp.status}, not captured`);
-      return { status: 202, body: { ...orderView(pending || rec), success: false, pending: true, error: orderView(pending || rec).message } };
-    }
-    if (rp.status === 'failed') {
-      const failed = await setOrderStatus(orderId, 'FAILED', `payment ${paymentId} failed: ${rp.error_description || 'unknown reason'}`);
-      return { status: 400, body: { ...orderView(failed || rec), success: false, error: 'Payment failed. No fee was marked as paid.' } };
-    }
-
-    const outcome = await settleOrder(orderId, rp, 'verify', who.actor, who.role);
-    if (outcome.kind === 'rejected') {
-      return { status: 400, body: { ...orderView(outcome.order), success: false, error: `${outcome.message} Payment not recorded.`, code: outcome.code } };
-    }
-    if (outcome.kind === 'unapplied') {
-      return { status: 409, body: { ...orderView(outcome.order), success: false, error: `Your payment of ₹${toRupees(outcome.order.paidPaise || 0)} was received, but there was nothing left to pay. The school office will settle it. Payment ID: ${paymentId}` } };
-    }
-    const view = orderView(outcome.order);
-    const pay = outcome.payment || view.payment;
-    return {
-      status: 200,
-      body: {
-        ...view,
-        success: true,
-        payAll: outcome.order.payAll,
-        receiptNumber: outcome.order.receiptNumber,
-        payment: pay,
-        receipt: pay,
-        ledger: outcome.ledgers[0],
-        ledgers: outcome.ledgers,
-        paidAmount: toRupees(outcome.order.appliedPaise || 0),
-        unallocatedAmount: toRupees(outcome.order.unappliedPaise || 0),
-        ...(outcome.kind === 'replay' ? { isIdempotentReplay: true, message: 'Payment was already recorded.' } : {}),
-      },
-    };
-  }
-
-  const mayPayFor = (req: Request) => {
-    const { user, session } = getAuthContext(req);
-    return (studentId: string) => studentFeeAccessError(user, session, studentId);
+  // Light per-user limit on starting payments (stops accidental loops and order spam).
+  const orderStarts = new Map<string, number[]>();
+  const tooManyStarts = (userId: string): boolean => {
+    const now = Date.now();
+    const list = (orderStarts.get(userId) || []).filter((t) => now - t < 60_000);
+    list.push(now);
+    orderStarts.set(userId, list);
+    return list.length > 30;
   };
 
-  // GET /api/payments/razorpay/config — safe public key for frontend Checkout init (never the secret)
-  app.get('/api/payments/razorpay/config', requireAuth, (_req: Request, res: Response) => {
-    if (!razorpayService.isRazorpayConfigured()) {
-      return res.json({ enabled: false });
-    }
+  const orderAccess = async (req: Request, res: Response): Promise<PaymentOrderRecord | null> => {
+    const { user, session } = getAuthContext(req);
+    if (!user || !session) { res.status(401).json({ success: false, error: 'Unauthorized' }); return null; }
+    const rec = await getOrderRecord(String(req.params.orderId || ''));
+    if (!rec) { res.status(404).json({ success: false, error: 'Payment order not found.' }); return null; }
+    const accessError = studentFeeAccessError(user, session, rec.studentId);
+    if (accessError) { res.status(403).json({ success: false, error: accessError }); return null; }
+    return rec;
+  };
+
+  // GET /api/payments/phonepe/config — is online payment on? (never any credential)
+  app.get('/api/payments/phonepe/config', requireAuth, (_req: Request, res: Response) => {
+    if (!phonepeService.isConfigured()) return res.json({ enabled: false });
     return res.json({
       enabled: true,
-      mode: razorpayService.getMode(),
-      keyId: razorpayService.getPublicKeyId(),
+      gateway: 'PHONEPE',
+      environment: phonepeService.getEnv(),
+      checkoutScript: phonepeService.checkoutScriptUrl(),
       schoolName: schoolSettings.schoolName,
-      schoolLogo: schoolSettings.schoolLogo || '',
     });
   });
 
-  // POST /api/payments/razorpay/create-order — one bill ({ledgerId, studentId[, amount]}) or everything ({studentId, payAll:true}).
-  // The amount always comes from the server's own ledger; an `amount` from the client may only LOWER a single bill's
-  // payment (part payment), never raise it.
-  app.post('/api/payments/razorpay/create-order', requireAuth, async (req: Request, res: Response) => {
+  // POST /api/payments/phonepe/create-order — one bill ({ledgerId, studentId[, amount]}) or everything
+  // ({studentId, payAll:true}); channel 'web' (PayPage in an iframe on the website) or 'app' (phone browser).
+  // The amount always comes from the server's own ledger; an `amount` may only LOWER a single bill's payment.
+  app.post('/api/payments/phonepe/create-order', requireAuth, async (req: Request, res: Response) => {
     try {
-      if (!razorpayService.isRazorpayConfigured()) {
-        return res.status(503).json({ error: 'Online payment is not configured. Please contact school administration.' });
+      if (!phonepeService.isConfigured()) {
+        return res.status(503).json({ success: false, error: 'Online payment is not configured. Please contact school administration.' });
       }
       const { user, session } = getAuthContext(req);
-      if (!user || !session) return res.status(401).json({ error: 'Unauthorized' });
+      if (!user || !session) return res.status(401).json({ success: false, error: 'Unauthorized' });
+      if (tooManyStarts(user.id)) return res.status(429).json({ success: false, error: 'Too many payment attempts. Please wait a minute.' });
 
       const ledgerId = typeof req.body?.ledgerId === 'string' ? req.body.ledgerId : '';
       const studentId = typeof req.body?.studentId === 'string' ? req.body.studentId : '';
       const payAll = req.body?.payAll === true || req.body?.payAll === 'true';
+      const channel: 'web' | 'app' = req.body?.channel === 'app' ? 'app' : 'web';
       if ((!ledgerId && !payAll) || !studentId) {
-        return res.status(400).json({ error: payAll ? 'studentId is required.' : 'ledgerId and studentId are required.' });
+        return res.status(400).json({ success: false, error: payAll ? 'studentId is required.' : 'ledgerId and studentId are required.' });
       }
       const accessError = studentFeeAccessError(user, session, studentId);
-      if (accessError) return res.status(403).json({ error: accessError });
+      if (accessError) return res.status(403).json({ success: false, error: accessError });
 
       const student = students.find((s) => s.id === studentId);
       let bills: any[];
@@ -19707,87 +19607,42 @@ async function startServer() {
       if (payAll) {
         bills = openBillsOldestFirst(feeLedgers, studentId);
         amountPaise = totalPendingPaise(bills);
-        if (amountPaise <= 0) return res.status(400).json({ error: 'Nothing is due. All bills are already paid.' });
+        if (amountPaise <= 0) return res.status(400).json({ success: false, error: 'Nothing is due. All bills are already paid.' });
       } else {
         const ledger = feeLedgers.find((l) => l.id === ledgerId && l.studentId === studentId);
-        if (!ledger) return res.status(404).json({ error: 'Fee bill not found for this student.' });
+        if (!ledger) return res.status(404).json({ success: false, error: 'Fee bill not found for this student.' });
         const pendingPaise = billPendingPaise(ledger);
-        if (pendingPaise <= 0) return res.status(400).json({ error: 'This bill is already fully paid.' });
+        if (pendingPaise <= 0) return res.status(400).json({ success: false, error: 'This bill is already fully paid.' });
         bills = [ledger];
         amountPaise = pendingPaise;
         if (req.body?.amount !== undefined && req.body?.amount !== null && req.body?.amount !== '') {
           const wanted = toPaise(req.body.amount);
           if (!Number.isFinite(wanted) || wanted < MIN_ONLINE_PAYMENT_PAISE || wanted > pendingPaise) {
-            return res.status(400).json({ error: `Enter an amount between ₹1 and ₹${toRupees(pendingPaise)}.` });
+            return res.status(400).json({ success: false, error: `Enter an amount between ₹1 and ₹${toRupees(pendingPaise)}.` });
           }
           amountPaise = wanted;
         }
       }
       if (amountPaise < MIN_ONLINE_PAYMENT_PAISE) {
-        return res.status(400).json({ error: 'The balance is below ₹1 and cannot be paid online. Please pay at the school office.' });
+        return res.status(400).json({ success: false, error: 'The balance is below ₹1 and cannot be paid online. Please pay at the school office.' });
       }
       const ledgerIds = bills.map((b) => b.id);
       const studentName = String(bills[0]?.studentName || (student as any)?.name || '');
 
-      // A payment for any of these bills is already waiting for the bank: do not let the parent pay twice.
+      // A payment for any of these bills is already being confirmed: do not let the parent pay twice.
       const overlaps = (o: PaymentOrderRecord) => o.studentId === studentId && (o.payAll || payAll || o.ledgerIds.some((id) => ledgerIds.includes(id)));
-      for (const o of paymentOrders.filter((o) => o.status === 'PENDING' && overlaps(o))) {
-        await reconcileOrder(o.orderId);
-      }
+      for (const o of paymentOrders.filter((o) => o.status === 'PENDING' && overlaps(o))) await reconcileOrder(o.orderId);
       const waiting = paymentOrders.find((o) => o.status === 'PENDING' && overlaps(o));
       if (waiting) {
-        return res.status(409).json({ error: 'An earlier payment for these fees is still being confirmed by the bank. Please wait a few minutes before paying again.', pendingOrderId: waiting.orderId });
+        return res.status(409).json({ success: false, error: 'An earlier payment for these fees is still being confirmed. Please wait a few minutes before paying again.', pendingOrderId: waiting.orderId });
       }
 
-      const summary = {
-        success: true,
-        payAll,
-        amount: toRupees(amountPaise),
-        amountPaise,
-        currency: 'INR',
-        keyId: razorpayService.getPublicKeyId(),
-        studentName,
-        studentEmail: (student as any)?.email || (student as any)?.parentEmail || '',
-        studentPhone: (student as any)?.fatherMobile || (student as any)?.parentPhone || (student as any)?.mobile || '',
-        ledgerId: payAll ? undefined : ledgerIds[0],
-        billCount: bills.length,
-        feeMonth: payAll
-          ? bills.length === 1 ? (bills[0].feeMonth || bills[0].feeType || 'School fee') : `All pending fees (${bills.length} bills)`
-          : bills[0].feeMonth || bills[0].feeType,
-        schoolName: schoolSettings.schoolName,
-      };
-
-      // Reuse an unpaid order for exactly the same bills and amount (prevents piles of orders on double taps).
-      const reusable = paymentOrders.find(
-        (o) => o.status === 'INITIATED' && o.studentId === studentId && o.payAll === payAll && o.amountPaise === amountPaise &&
-          o.ledgerIds.length === ledgerIds.length && o.ledgerIds.every((id) => ledgerIds.includes(id)) &&
-          new Date(o.expiresAt).getTime() > Date.now() + 5 * 60 * 1000
-      );
-      if (reusable) {
-        return res.json({ ...summary, orderId: reusable.orderId, paymentStatus: reusable.status, isReused: true, checkoutToken: checkoutTokenFor(reusable, user) });
-      }
-
-      const notes: Record<string, string> = {
-        studentId,
-        studentName,
-        admissionNumber: String(bills[0]?.admissionNumber || ''),
-        className: String(bills[0]?.className || ''),
-        section: String(bills[0]?.section || ''),
-      };
-      if (payAll) { notes.payAll = '1'; notes.billCount = String(bills.length); } else { notes.ledgerId = ledgerIds[0]; notes.feeMonth = String(bills[0].feeMonth || bills[0].feeType || ''); }
-      const order = await razorpayService.createOrder({
-        amount: amountPaise,
-        currency: 'INR',
-        receipt: `${payAll ? `ALL-${studentId}` : bills[0].invoiceNumber || bills[0].id}-${Date.now()}`.substring(0, 40),
-        notes,
-      });
-      if (Math.round(Number(order.amount)) !== amountPaise || String(order.currency || 'INR').toUpperCase() !== 'INR') {
-        throw new Error('Razorpay returned an order with a different amount or currency.');
-      }
+      const merchantOrderId = phonepeService.newMerchantOrderId();
       const now = new Date();
       const rec: PaymentOrderRecord = {
-        id: `po-${order.id}`,
-        orderId: order.id,
+        id: `po-${merchantOrderId}`,
+        gateway: 'PHONEPE',
+        orderId: merchantOrderId,
         studentId,
         studentName,
         payAll,
@@ -19796,150 +19651,169 @@ async function startServer() {
         currency: 'INR',
         status: 'INITIATED',
         attempts: [],
-        history: [{ from: null, to: 'INITIATED', at: now.toISOString(), reason: 'order created' }],
+        history: [{ from: null, to: 'INITIATED', at: now.toISOString(), reason: `order created (${channel})` }],
         createdBy: { userId: user.id, role: String(session.role), name: user.name || user.username || '' },
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
         expiresAt: new Date(now.getTime() + ORDER_TTL_MS).toISOString(),
       };
+      const base = paymentReturnBase(req);
+      const redirectUrl = channel === 'app'
+        ? `${base}/api/payments/phonepe/return?mo=${encodeURIComponent(merchantOrderId)}&t=${encodeURIComponent(returnTokenFor(rec))}`
+        : `${base}/fees?phonepeOrder=${encodeURIComponent(merchantOrderId)}`;
+      // Stored BEFORE PhonePe is asked, so a completed payment can always be matched to its order.
       await storeOrder(rec);
+      let created: { orderId: string; redirectUrl: string; expireAt?: number };
+      try {
+        created = await phonepeService.createPayment({
+          merchantOrderId,
+          amountPaise,
+          redirectUrl,
+          expireAfterSeconds: Math.round(ORDER_TTL_MS / 1000),
+          metaInfo: {
+            udf1: studentId,
+            udf2: String(bills[0]?.admissionNumber || ''),
+            udf3: payAll ? `ALL (${bills.length} bills)` : String(bills[0]?.feeMonth || bills[0]?.feeType || ''),
+          },
+        });
+      } catch (err: any) {
+        await setOrderStatus(merchantOrderId, 'FAILED', `PhonePe did not create the payment: ${err?.message}`);
+        console.error('[PhonePe] create payment failed:', err?.message);
+        return res.status(502).json({ success: false, error: 'Could not start the payment with PhonePe. Please try again.' });
+      }
+      await setOrderStatus(merchantOrderId, 'INITIATED', 'payment page created', { gatewayOrderId: created.orderId });
       logAudit(
         user.name || user.username || 'Online',
         session.role || 'PARENT',
-        'RAZORPAY_ORDER_CREATED',
+        'PHONEPE_ORDER_CREATED',
         'PaymentOrder',
-        order.id,
-        `Razorpay order ${order.id} created for ₹${toRupees(amountPaise)} — ${studentName} (${payAll ? `${bills.length} bill(s), full balance` : summary.feeMonth}). Fee stays unpaid until the payment is verified.`
+        merchantOrderId,
+        `PhonePe order ${merchantOrderId} created for ₹${toRupees(amountPaise)} — ${studentName} (${payAll ? `${bills.length} bill(s), full balance` : bills[0].feeMonth || bills[0].feeType}). Fee stays unpaid until PhonePe confirms the payment.`
       );
-      return res.json({ ...summary, orderId: order.id, paymentStatus: rec.status, checkoutToken: checkoutTokenFor(rec, user) });
+      return res.json({
+        success: true,
+        gateway: 'PHONEPE',
+        orderId: merchantOrderId,
+        paymentStatus: 'INITIATED',
+        payAll,
+        amount: toRupees(amountPaise),
+        amountPaise,
+        billCount: bills.length,
+        feeMonth: payAll ? (bills.length === 1 ? bills[0].feeMonth || bills[0].feeType : `All pending fees (${bills.length} bills)`) : bills[0].feeMonth || bills[0].feeType,
+        studentName,
+        checkoutUrl: created.redirectUrl, // PhonePe PayPage (tokenUrl for the iframe, or open in the phone browser)
+        checkoutScript: phonepeService.checkoutScriptUrl(),
+      });
     } catch (err: any) {
-      console.error('[Razorpay] create-order error:', err);
-      return res.status(500).json({ error: 'Could not start the payment. Please try again.' });
+      console.error('[PhonePe] create-order error:', err);
+      return res.status(500).json({ success: false, error: 'Could not start the payment. Please try again.' });
     }
   });
 
-  // POST /api/payments/razorpay/verify — the browser/app sends ONLY Razorpay's three ids. Which bill, which child
-  // and how much always come from the stored order; the payment is fetched from Razorpay and must be captured.
-  app.post('/api/payments/razorpay/verify', requireAuth, async (req: Request, res: Response) => {
-    try {
-      const { user, session } = getAuthContext(req);
-      if (!user || !session) return res.status(401).json({ error: 'Unauthorized' });
-      const out = await verifyCheckout(
-        { orderId: req.body?.razorpay_order_id, paymentId: req.body?.razorpay_payment_id, signature: req.body?.razorpay_signature },
-        { actor: user.name || user.username || 'Online', role: String(session.role || 'PARENT'), mayPayFor: mayPayFor(req) }
-      );
-      return res.status(out.status).json(out.body);
-    } catch (err: any) {
-      console.error('[Razorpay] verify error:', err);
-      return res.status(500).json({ success: false, error: 'Payment verification failed. If money was deducted, it will be confirmed automatically.' });
-    }
-  });
-
-  // POST /api/payments/razorpay/checkout-verify — same as /verify, for the phone's hosted checkout page, which
-  // carries the short-lived checkout token from create-order instead of the app's login token.
-  app.post('/api/payments/razorpay/checkout-verify', async (req: Request, res: Response) => {
-    try {
-      const tok = readCheckoutToken(req.body?.checkoutToken, req.body?.razorpay_order_id);
-      if (!tok) return res.status(401).json({ success: false, error: 'This payment page has expired. Open Fees in the app again.' });
-      const out = await verifyCheckout(
-        { orderId: req.body?.razorpay_order_id, paymentId: req.body?.razorpay_payment_id, signature: req.body?.razorpay_signature },
-        { actor: tok.un || 'Parent (app)', role: 'PARENT', mayPayFor: (sid) => (sid === tok.sid ? null : 'Forbidden: this payment page is for another student.') }
-      );
-      return res.status(out.status).json(out.body);
-    } catch (err: any) {
-      console.error('[Razorpay] checkout-verify error:', err);
-      return res.status(500).json({ success: false, error: 'Payment verification failed. If money was deducted, it will be confirmed automatically.' });
-    }
-  });
-
-  const orderAccess = async (req: Request, res: Response): Promise<PaymentOrderRecord | null> => {
-    const { user, session } = getAuthContext(req);
-    if (!user || !session) { res.status(401).json({ success: false, error: 'Unauthorized' }); return null; }
-    const orderId = String(req.params.orderId || '');
-    const rec = findOrder(orderId) || (await persistentStorage.findPaymentOrderInDb(orderId)) || null;
-    if (!rec) { res.status(404).json({ success: false, error: 'Payment order not found.' }); return null; }
-    if (!findOrder(orderId)) paymentOrders.unshift(rec as PaymentOrderRecord);
-    const accessError = studentFeeAccessError(user, session, rec.studentId);
-    if (accessError) { res.status(403).json({ success: false, error: accessError }); return null; }
-    return rec as PaymentOrderRecord;
-  };
-
-  // GET /api/payments/razorpay/orders/:orderId — the SERVER's verified status (reconciled with Razorpay if still open)
-  const orderStatusHandler = async (req: Request, res: Response) => {
+  // GET /api/payments/phonepe/orders/:orderId — the SERVER's verified status (asks PhonePe while still open)
+  app.get('/api/payments/phonepe/orders/:orderId', requireAuth, async (req: Request, res: Response) => {
     try {
       const rec = await orderAccess(req, res);
       if (!rec) return;
-      const refreshed = (rec.status !== 'SUCCESS' && rec.status !== 'REFUNDED') || req.query.refresh === '1'
-        ? await reconcileOrder(rec.orderId)
-        : rec;
-      return res.json(orderView(refreshed || rec));
-    } catch (err: any) {
-      console.error('[Razorpay] status error:', err);
-      return res.status(500).json({ success: false, error: 'Could not check the payment.' });
-    }
-  };
-  app.get('/api/payments/razorpay/orders/:orderId', requireAuth, orderStatusHandler);
-  // Kept for app builds already installed; now answers from the server's own record, not Razorpay's order status.
-  app.get('/api/payments/razorpay/status/:orderId', requireAuth, orderStatusHandler);
-
-  // POST /api/payments/razorpay/orders/:orderId/cancel — the payer closed checkout (or it reported a failure).
-  // The gateway is checked first: if the money was in fact captured, the payment is booked instead.
-  app.post('/api/payments/razorpay/orders/:orderId/cancel', requireAuth, async (req: Request, res: Response) => {
-    try {
-      const rec = await orderAccess(req, res);
-      if (!rec) return;
-      const payerSaid = req.body?.reason === 'failed' ? 'failed' : 'dismissed';
       const { user, session } = getAuthContext(req);
-      const next = isOpen(rec) ? await reconcileOrder(rec.orderId, { payerSaid, actor: user?.name || 'Online', role: String(session?.role || 'PARENT') }) : rec;
+      const next = rec.status === 'SUCCESS' || rec.status === 'REFUNDED'
+        ? rec
+        : await reconcileOrder(rec.orderId, { source: 'status', actor: user?.name || 'Online', role: String(session?.role || 'PARENT') });
       return res.json(orderView(next || rec));
     } catch (err: any) {
-      console.error('[Razorpay] cancel error:', err);
+      console.error('[PhonePe] status error:', err);
+      return res.status(500).json({ success: false, error: 'Could not check the payment.' });
+    }
+  });
+
+  // POST /api/payments/phonepe/orders/:orderId/cancel — the payer closed the PayPage (USER_CANCEL). PhonePe is
+  // asked first: if the money did go through, the payment is booked instead.
+  app.post('/api/payments/phonepe/orders/:orderId/cancel', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const rec = await orderAccess(req, res);
+      if (!rec) return;
+      const { user, session } = getAuthContext(req);
+      const payerSaid = req.body?.reason === 'failed' ? 'failed' : 'dismissed';
+      const next = isOpen(rec) ? await reconcileOrder(rec.orderId, { payerSaid, source: 'status', actor: user?.name || 'Online', role: String(session?.role || 'PARENT') }) : rec;
+      return res.json(orderView(next || rec));
+    } catch (err: any) {
+      console.error('[PhonePe] cancel error:', err);
       return res.status(500).json({ success: false, error: 'Could not update the payment.' });
     }
   });
 
-  // GET /api/payments/razorpay/orders?studentId= — this child's recent online payments, open ones re-checked.
-  // Lets the website/app show the real state after a refresh, a closed tab or a killed app.
-  app.get('/api/payments/razorpay/orders', requireAuth, async (req: Request, res: Response) => {
+  // GET /api/payments/phonepe/orders?studentId= — this child's online payments (last 30 days), open ones re-checked,
+  // so the website/app show the real state after a refresh, a closed tab or a killed app.
+  app.get('/api/payments/phonepe/orders', requireAuth, async (req: Request, res: Response) => {
     try {
       const { user, session } = getAuthContext(req);
       const studentId = String(req.query.studentId || '');
       if (!studentId) return res.status(400).json({ success: false, error: 'studentId is required.' });
       const accessError = studentFeeAccessError(user, session, studentId);
       if (accessError) return res.status(403).json({ success: false, error: accessError });
-      const since = Date.now() - 7 * 86400000;
-      const mine = paymentOrders.filter((o) => o.studentId === studentId && new Date(o.createdAt).getTime() >= since);
-      for (const o of mine.filter((o) => isOpen(o)).slice(0, 3)) await reconcileOrder(o.orderId, { throttle: true });
-      const list = paymentOrders
-        .filter((o) => o.studentId === studentId && new Date(o.createdAt).getTime() >= since)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 20)
-        .map(orderView);
+      const since = Date.now() - 30 * 86400000;
+      const mine = () => paymentOrders.filter((o) => o.studentId === studentId && new Date(o.createdAt).getTime() >= since);
+      for (const o of mine().filter((o) => isOpen(o)).slice(0, 3)) await reconcileOrder(o.orderId, { throttle: true });
+      const list = mine().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 30).map(orderView);
       return res.json({ success: true, orders: list, open: list.filter((o) => o.paymentStatus === 'INITIATED' || o.paymentStatus === 'PENDING') });
     } catch (err: any) {
-      console.error('[Razorpay] list orders error:', err);
+      console.error('[PhonePe] list orders error:', err);
       return res.status(500).json({ success: false, error: 'Could not load payments.' });
     }
   });
 
-  // POST /api/payments/razorpay/webhook — Razorpay server-to-server. Raw body (captured before express.json)
-  // is HMAC-checked with RAZORPAY_WEBHOOK_SECRET. Each event id is processed once; a processing error returns
-  // 500 so Razorpay retries. payment.authorized never clears a fee.
-  app.post('/api/payments/razorpay/webhook', async (req: Request, res: Response) => {
-    const signature = String(req.headers['x-razorpay-signature'] || '');
-    if (!Buffer.isBuffer(req.body)) {
-      return res.status(400).json({ error: 'Webhook body must be raw JSON.' });
+  // POST /api/payments/phonepe/orders/:orderId/refund — accounts office refunds a verified payment through PhonePe
+  // (needs fees.refund). The fee ledger is NOT changed automatically: once PhonePe completes the refund the order
+  // becomes REFUNDED and is flagged so the office reverses the receipt with the existing Refund action.
+  app.post('/api/payments/phonepe/orders/:orderId/refund', requirePermission('fees.refund'), async (req: Request, res: Response) => {
+    try {
+      const { user, session } = getAuthContext(req);
+      const rec = await getOrderRecord(String(req.params.orderId || ''));
+      if (!rec) return res.status(404).json({ success: false, error: 'Payment order not found.' });
+      if (rec.status !== 'SUCCESS') return res.status(400).json({ success: false, error: 'Only a successful payment can be refunded.' });
+      if (rec.refund && rec.refund.state !== 'FAILED') return res.status(409).json({ success: false, error: `A refund is already ${rec.refund.state.toLowerCase()}.`, refund: rec.refund });
+      const paid = rec.paidPaise || rec.amountPaise;
+      const amountPaise = req.body?.amount !== undefined ? toPaise(req.body.amount) : paid;
+      if (!Number.isFinite(amountPaise) || amountPaise < MIN_ONLINE_PAYMENT_PAISE || amountPaise > paid) {
+        return res.status(400).json({ success: false, error: `Refund must be between ₹1 and ₹${toRupees(paid)}.` });
+      }
+      const merchantRefundId = phonepeService.newMerchantOrderId('RF');
+      const r = await phonepeService.initiateRefund({ merchantRefundId, originalMerchantOrderId: rec.orderId, amountPaise });
+      const refund = { merchantRefundId, amountPaise, state: String(r.state || 'PENDING'), refundId: r.refundId, requestedBy: user?.name || '', at: new Date().toISOString() };
+      const next = await setOrderStatus(rec.orderId, rec.status, 'refund requested', { refund });
+      const fp = feePayments.find((p) => (p as any).merchantOrderId === rec.orderId);
+      if (fp) { (fp as any).refundStatus = `REFUND_${refund.state}`; persistentStorage.saveFeePayments([fp], false).catch(() => undefined); }
+      logAudit(user?.name || 'Admin', String(session?.role || 'ADMIN'), 'PHONEPE_REFUND_REQUESTED', 'PaymentOrder', rec.orderId, `Refund ${merchantRefundId} of ₹${toRupees(amountPaise)} requested for ${rec.receiptNumber || rec.orderId} (${rec.studentName}). PhonePe state ${refund.state}.`);
+      return res.json({ success: true, refund, order: orderView(next || rec) });
+    } catch (err: any) {
+      console.error('[PhonePe] refund error:', err?.message);
+      return res.status(502).json({ success: false, error: 'PhonePe could not start the refund. Please try again or use the PhonePe dashboard.' });
     }
+  });
+
+  /** Applies a refund state reported by PhonePe (webhook or status) to the order and its receipt. */
+  async function applyRefundState(rec: PaymentOrderRecord, state: string, source: string) {
+    if (!rec.refund) return;
+    const refund = { ...rec.refund, state };
+    if (state === 'COMPLETED' && rec.status === 'SUCCESS') {
+      await setOrderStatus(rec.orderId, 'REFUNDED', `refund completed at PhonePe (${source})`, { refund, reconciliationRequired: true, reconciliationNote: 'Refunded through PhonePe. Reverse the receipt in Fees → Refund if the fee should be owed again.' });
+    } else {
+      await setOrderStatus(rec.orderId, rec.status, `refund ${state.toLowerCase()} (${source})`, { refund });
+    }
+    const fp = feePayments.find((p) => (p as any).merchantOrderId === rec.orderId);
+    if (fp) { (fp as any).refundStatus = state === 'COMPLETED' ? 'REFUNDED' : `REFUND_${state}`; persistentStorage.saveFeePayments([fp], false).catch(() => undefined); }
+  }
+
+  // POST /api/payments/phonepe/webhook — PhonePe server-to-server. Raw body (captured before express.json).
+  // Authenticated with the dashboard's SHA (username/password) or HMAC credentials; anything else is rejected.
+  // An authentic webhook still never books a fee by itself: the server asks the Order Status API and books from
+  // PhonePe's answer. Repeats of the same delivery are acknowledged without doing anything again.
+  app.post('/api/payments/phonepe/webhook', async (req: Request, res: Response) => {
+    if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'Webhook body must be raw JSON.' });
     const rawBody: Buffer = req.body;
-    if (!signature || !razorpayService.verifyWebhookSignature(rawBody, signature)) {
-      console.warn('[Razorpay Webhook] Invalid signature — ignored');
-      logAudit('Razorpay Webhook', 'SYSTEM', 'RAZORPAY_WEBHOOK_REJECTED', 'Webhook', String(req.headers['x-razorpay-event-id'] || ''), 'Webhook with a missing or invalid signature was rejected.');
-      return res.status(400).json({ error: 'Invalid webhook signature' });
-    }
-    const eventId = String(req.headers['x-razorpay-event-id'] || '') || `sha256:${crypto.createHash('sha256').update(rawBody).digest('hex')}`;
-    if (processedWebhookEvents.has(eventId) || (await persistentStorage.isWebhookEventProcessed(eventId))) {
-      processedWebhookEvents.add(eventId);
-      return res.json({ status: 'ok', message: 'Already processed (duplicate event)' });
+    if (!phonepeService.verifyWebhook(req.headers as any, rawBody)) {
+      logAudit('PhonePe Webhook', 'SYSTEM', 'PHONEPE_WEBHOOK_REJECTED', 'Webhook', '', 'Webhook without valid PhonePe authentication was rejected.');
+      return res.status(401).json({ error: 'Unauthorized webhook' });
     }
     let event: any;
     try {
@@ -19947,214 +19821,112 @@ async function startServer() {
     } catch {
       return res.status(400).json({ error: 'Invalid JSON' });
     }
-    const eventType = String(event?.event || '');
-    const payment = event?.payload?.payment?.entity || null;
-    const orderEntity = event?.payload?.order?.entity || null;
-    const orderId = String(payment?.order_id || orderEntity?.id || '');
+    const eventType = String(event?.event || event?.type || '');
+    const payload = event?.payload || {};
+    const eventId = `sha256:${crypto.createHash('sha256').update(rawBody).digest('hex')}`;
+    if (processedWebhookEvents.has(eventId) || (await persistentStorage.isWebhookEventProcessed(eventId))) {
+      processedWebhookEvents.add(eventId);
+      return res.json({ status: 'ok', message: 'Already processed (duplicate event)' });
+    }
     try {
       let outcome = 'ignored';
       let receiptNumber: string | undefined;
-      const rec = orderId ? await getOrderRecord(orderId) : null;
-      if (!rec && ['payment.captured', 'order.paid', 'payment.authorized', 'payment.failed', 'refund.processed', 'payment.refunded'].includes(eventType)) {
-        outcome = 'unknown order';
-        logAudit('Razorpay Webhook', 'SYSTEM', 'RAZORPAY_WEBHOOK_UNKNOWN_ORDER', 'Webhook', eventId, `${eventType} for order ${orderId || '(none)'} that this school did not create. Nothing booked.`);
-      } else if (rec && (eventType === 'payment.captured' || eventType === 'order.paid') && payment) {
-        await setOrderStatus(rec.orderId, findOrder(rec.orderId)!.status, 'webhook attempt', { attempts: mergeAttempts(findOrder(rec.orderId)!, [payment]) });
-        const r = await settleOrder(rec.orderId, payment, 'webhook', 'Razorpay Webhook', 'SYSTEM');
-        outcome = r.kind === 'rejected' ? `rejected: ${r.code}` : r.kind;
-        receiptNumber = r.order.receiptNumber;
-        if (r.kind === 'rejected' && r.code === 'NOT_CAPTURED') await setOrderStatus(rec.orderId, 'PENDING', 'webhook: not captured yet');
-      } else if (rec && eventType === 'payment.authorized' && payment) {
-        // Authorised is NOT paid: the bank can still drop it. Only remember that money is on its way.
-        await setOrderStatus(rec.orderId, 'PENDING', `payment ${payment.id} authorised, waiting for capture`, { attempts: mergeAttempts(findOrder(rec.orderId)!, [payment]) });
-        outcome = 'pending';
-      } else if (rec && eventType === 'payment.failed' && payment) {
-        await setOrderStatus(rec.orderId, 'FAILED', `payment ${payment.id} failed: ${payment.error_description || 'unknown reason'}`, { attempts: mergeAttempts(findOrder(rec.orderId)!, [payment]) });
-        outcome = 'failed';
-      } else if (rec && (eventType === 'refund.processed' || eventType === 'payment.refunded') && payment) {
-        const cur = findOrder(rec.orderId)!;
-        const full = Number(payment.amount_refunded || 0) >= Number(payment.amount || 0);
-        if (cur.status === 'SUCCESS' && cur.paymentId === payment.id && full) {
-          await setOrderStatus(rec.orderId, 'REFUNDED', 'refunded at Razorpay', { reconciliationRequired: true, reconciliationNote: 'Refunded at Razorpay. Reverse the receipt in Fees → Refund if the fee should be owed again.' });
-          outcome = 'refunded';
+      if (eventType === 'checkout.order.completed' || eventType === 'checkout.order.failed') {
+        const rec = await getOrderRecord(payload.merchantOrderId);
+        if (!rec) {
+          outcome = 'unknown order';
+          logAudit('PhonePe Webhook', 'SYSTEM', 'PHONEPE_WEBHOOK_UNKNOWN_ORDER', 'Webhook', String(payload.merchantOrderId || ''), `${eventType} for an order this school did not create. Nothing booked.`);
         } else {
-          logAudit('Razorpay Webhook', 'SYSTEM', 'RAZORPAY_PARTIAL_REFUND', 'PaymentOrder', rec.orderId, `Refund of ₹${toRupees(Number(payment.amount_refunded || 0))} on payment ${payment.id}. Fee ledger not changed automatically.`);
-          outcome = 'refund noted';
+          const next = await reconcileOrder(rec.orderId, { source: 'webhook', actor: 'PhonePe Webhook', role: 'SYSTEM' });
+          outcome = String(next?.status || rec.status).toLowerCase();
+          receiptNumber = next?.receiptNumber;
+        }
+      } else if (eventType === 'pg.refund.completed' || eventType === 'pg.refund.failed') {
+        const rec = await getOrderRecord(payload.originalMerchantOrderId);
+        if (rec?.refund && rec.refund.merchantRefundId === payload.merchantRefundId) {
+          // Confirm with PhonePe instead of trusting the body.
+          let state = '';
+          try { state = String((await phonepeService.getRefundStatus(rec.refund.merchantRefundId)).state || ''); } catch { state = ''; }
+          if (state) { await applyRefundState(rec, state, 'webhook'); outcome = `refund ${state.toLowerCase()}`; }
+          else throw new Error('refund status not reachable');
+        } else {
+          outcome = 'unknown refund';
         }
       }
       processedWebhookEvents.add(eventId);
-      const entry = { eventId, event: eventType, orderId, paymentId: payment?.id || '', outcome, receivedAt: new Date().toISOString(), processedAt: new Date().toISOString() };
+      const entry = { eventId, event: eventType, orderId: String(payload.merchantOrderId || payload.originalMerchantOrderId || ''), paymentId: '', outcome, receivedAt: new Date().toISOString(), processedAt: new Date().toISOString() };
       webhookEventLog.push(entry);
       if (webhookEventLog.length > 5000) webhookEventLog = webhookEventLog.slice(-5000);
       await persistentStorage.recordWebhookEvent(entry, webhookEventLog);
       return res.json({ status: 'ok', outcome, ...(receiptNumber ? { receiptNumber } : {}) });
     } catch (err: any) {
-      console.error('[Razorpay Webhook] processing error (Razorpay will retry):', err);
+      console.error('[PhonePe Webhook] processing error (PhonePe will retry):', err?.message);
       return res.status(500).json({ status: 'error', message: 'Processing failed; please retry.' });
     }
   });
 
-  // Background reconciliation: open orders are re-checked with Razorpay, so a payment captured while the payer's
-  // browser/app was closed (and whose webhook was lost) is still booked, and abandoned orders expire.
+  // Background reconciliation: open orders (and refunds in progress) are re-checked with PhonePe, so a payment that
+  // completed while the payer's browser/app was closed (and whose webhook was lost) is still booked, and abandoned
+  // orders expire.
   const reconcileSweep = async () => {
-    if (!razorpayService.isRazorpayConfigured()) return;
+    if (!phonepeService.isConfigured()) return;
     const now = Date.now();
     const due = paymentOrders
       .filter((o) => {
         const age = now - new Date(o.createdAt).getTime();
         if (isOpen(o)) return age > 2 * 60 * 1000 && age < 7 * 86400000;
-        return (o.status === 'CANCELLED' || o.status === 'FAILED' || o.status === 'EXPIRED') && age < 2 * 86400000 &&
+        return (o.status === 'CANCELLED' || o.status === 'EXPIRED') && age < 86400000 &&
           (!o.lastReconciledAt || now - new Date(o.lastReconciledAt).getTime() > 30 * 60 * 1000);
       })
       .slice(0, 25);
     for (const o of due) {
-      try { await reconcileOrder(o.orderId); } catch (err: any) { console.warn('[Razorpay] sweep:', o.orderId, err?.message); }
+      try { await reconcileOrder(o.orderId); } catch (err: any) { console.warn('[PhonePe] sweep:', o.orderId, err?.message); }
+    }
+    for (const o of paymentOrders.filter((x) => x.refund && x.refund.state === 'PENDING').slice(0, 10)) {
+      try {
+        const st = await phonepeService.getRefundStatus(o.refund!.merchantRefundId);
+        if (st?.state && st.state !== 'PENDING') await applyRefundState(o, String(st.state), 'reconcile');
+      } catch { /* try again next sweep */ }
     }
   };
   const sweepTimer = setInterval(() => { reconcileSweep().catch(() => undefined); }, 5 * 60 * 1000);
   if (typeof (sweepTimer as any).unref === 'function') (sweepTimer as any).unref();
   setTimeout(() => { reconcileSweep().catch(() => undefined); }, 60 * 1000);
 
-  // Escape HTML entities for safe embedding in the checkout page template
   function escapeHtml(str: string): string {
     return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  const jsString = (v: unknown) => JSON.stringify(String(v ?? '')).replace(/</g, '\\u003c');
 
-  // GET /api/payments/razorpay/checkout-page?orderId=…&ct=… — the hosted checkout page the mobile app opens in
-  // the phone's browser. Amount, key and description come from the server's stored order, not from the URL.
-  // (Older app builds still send `token` and display params; those are accepted but the amount is still the server's.)
-  app.get('/api/payments/razorpay/checkout-page', async (req: Request, res: Response) => {
-    const q = req.query as Record<string, string>;
-    const orderId = String(q.orderId || '');
-    const ct = readCheckoutToken(q.ct, orderId);
-    const legacyToken = !ct ? String(q.token || '') : '';
+  // GET /api/payments/phonepe/return?mo=…&t=… — where PhonePe sends the PHONE BROWSER after paying (app flow).
+  // It shows the server's verified status (asking PhonePe), never what the browser was told.
+  app.get('/api/payments/phonepe/return', async (req: Request, res: Response) => {
+    const orderId = String(req.query.mo || '');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (!orderId || (!ct && !legacyToken)) return res.status(400).send('This payment link is not valid. Please open Fees in the app again.');
-    const rec = await getOrderRecord(orderId);
-    if (!rec || !razorpayService.isRazorpayConfigured()) return res.status(404).send('Payment order not found. Please open Fees in the app again.');
-    if (ct && ct.sid !== rec.studentId) return res.status(403).send('This payment link is not valid.');
-    const student = students.find((s) => s.id === rec.studentId) as any;
-    const name = schoolSettings.schoolName || 'School Fee Payment';
-    const description = rec.payAll ? `Full fee payment${rec.ledgerIds.length ? ` (${rec.ledgerIds.length} bill${rec.ledgerIds.length === 1 ? '' : 's'})` : ''}` : `Fee: ${feeLedgers.find((l) => l.id === rec.ledgerIds[0])?.feeMonth || 'School fee'}`;
-    const displayAmount = toRupees(rec.amountPaise).toLocaleString('en-IN', { minimumFractionDigits: 2 });
-    const statusUrl = `/api/payments/razorpay/checkout-status?orderId=${encodeURIComponent(orderId)}`;
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="referrer" content="no-referrer" />
-  <title>Fee Payment</title>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-    .card { background: #fff; border-radius: 16px; padding: 32px 24px; max-width: 400px; width: 100%; box-shadow: 0 2px 12px rgba(0,0,0,0.08); text-align: center; }
-    h1 { font-size: 20px; color: #1e293b; margin-bottom: 8px; }
-    .amount { font-size: 32px; font-weight: 700; color: #1e40af; margin: 16px 0; }
-    .desc { color: #64748b; font-size: 14px; margin-bottom: 24px; }
-    .btn { display: inline-block; padding: 14px 32px; background: #1e40af; color: #fff; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; }
-    .btn:disabled { background: #94a3b8; cursor: not-allowed; }
-    .result { margin-top: 24px; padding: 16px; border-radius: 12px; font-size: 14px; }
-    .success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-    .pending { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
-    .error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
-    .info { color: #64748b; font-size: 12px; margin-top: 16px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>${escapeHtml(name)}</h1>
-    <p class="desc">${escapeHtml(description)}${student?.name ? ` — ${escapeHtml(String(student.name))}` : ''}</p>
-    <div class="amount">₹${escapeHtml(displayAmount)}</div>
-    <button class="btn" id="payBtn" onclick="startPay()">Pay Now</button>
-    <div id="result"></div>
-    <p class="info" id="infoText">You will be redirected to Razorpay's secure payment page. Your fee is marked paid only after the school server confirms the payment with Razorpay.</p>
-  </div>
-  <script>
-    var CT = ${jsString(ct ? q.ct : '')};
-    var LEGACY = ${jsString(legacyToken)};
-    var ORDER = ${jsString(orderId)};
-    var finished = false;
-    function show(kind, html, info) {
-      document.getElementById('result').innerHTML = '<div class="result ' + kind + '">' + html + '</div>';
-      document.getElementById('infoText').textContent = info || '';
+    const tok = readReturnToken(req.query.t, orderId);
+    const rec = tok ? await getOrderRecord(orderId) : null;
+    let view = rec ? orderView(rec) : null;
+    if (rec && rec.studentId === tok?.sid && isOpen(rec)) {
+      const next = await reconcileOrder(orderId, { source: 'status' });
+      view = orderView(next || rec);
     }
-    function verifyCall(response) {
-      var body = { razorpay_order_id: response.razorpay_order_id, razorpay_payment_id: response.razorpay_payment_id, razorpay_signature: response.razorpay_signature };
-      if (CT) { body.checkoutToken = CT; return fetch('/api/payments/razorpay/checkout-verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-      return fetch('/api/payments/razorpay/verify', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + LEGACY }, body: JSON.stringify(body) });
-    }
-    function pollStatus(n) {
-      if (!CT) { show('pending', '<strong>Confirming your payment…</strong>', 'Return to the app; your fee will update once the bank confirms it. Please do not pay again.'); return; }
-      fetch(${jsString(statusUrl)} + '&ct=' + encodeURIComponent(CT)).then(function(r) { return r.json(); }).then(function(d) {
-        if (d && d.paymentStatus === 'SUCCESS') { show('success', '<strong>Payment successful!</strong><br/>' + (d.receiptNumber ? 'Receipt: ' + d.receiptNumber : ''), 'Close this tab to return to the app.'); finished = true; }
-        else if (n > 0) setTimeout(function() { pollStatus(n - 1); }, 3000);
-        else show('pending', '<strong>Payment is being confirmed</strong><br/>' + ((d && d.message) || ''), 'Return to the app. Please do not pay again.');
-      }).catch(function() { if (n > 0) setTimeout(function() { pollStatus(n - 1); }, 3000); });
-    }
-    function startPay() {
-      document.getElementById('payBtn').disabled = true;
-      var options = {
-        key: ${jsString(razorpayService.getPublicKeyId())},
-        amount: ${rec.amountPaise},
-        currency: 'INR',
-        name: ${jsString(name)},
-        description: ${jsString(description)},
-        order_id: ORDER,
-        prefill: { name: ${jsString(student?.name || '')}, email: ${jsString(student?.email || student?.parentEmail || '')}, contact: ${jsString(student?.fatherMobile || student?.parentPhone || student?.mobile || '')} },
-        theme: { color: '#1e40af' },
-        handler: function(response) {
-          finished = true;
-          show('pending', '<strong>Verifying your payment with the school server…</strong>', 'Please wait. Do not close this page.');
-          verifyCall(response)
-            .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, status: r.status, d: d }; }); })
-            .then(function(x) {
-              if (x.ok && x.d && x.d.success && x.d.paymentStatus === 'SUCCESS') {
-                show('success', '<strong>Payment successful!</strong><br/>Receipt: ' + (x.d.receiptNumber || ''), 'Payment verified. Close this tab to return to the app.');
-              } else if (x.status === 202) {
-                show('pending', '<strong>Payment is being confirmed</strong><br/>' + (x.d && (x.d.error || x.d.message) || ''), 'Return to the app. Please do not pay again.');
-              } else {
-                show('error', '<strong>Payment not confirmed</strong><br/>' + ((x.d && x.d.error) || 'Please contact the school office.'), 'If money was deducted, the school server will confirm it automatically.');
-              }
-            })
-            .catch(function() { pollStatus(5); });
-        },
-        modal: {
-          ondismiss: function() {
-            if (!finished) {
-              document.getElementById('payBtn').disabled = false;
-              show('error', 'Payment was not completed. No fee was marked as paid.', 'You can try again.');
-            }
-          },
-          confirm_close: true,
-        },
-      };
-      var rzp = new Razorpay(options);
-      rzp.on('payment.failed', function(response) {
-        show('error', '<strong>Payment failed</strong><br/>' + (response.error && response.error.description ? response.error.description : 'Please try again.'), 'No fee was marked as paid.');
-      });
-      rzp.open();
-    }
-  </script>
-</body>
-</html>`;
+    const ps = view?.paymentStatus;
+    const tone = ps === 'SUCCESS' ? 'success' : ps === 'PENDING' || ps === 'INITIATED' ? 'pending' : 'error';
+    const title = !view ? 'Payment link expired' : ps === 'SUCCESS' ? 'Payment successful' : ps === 'PENDING' || ps === 'INITIATED' ? 'Confirming your payment…' : 'Payment not completed';
+    const body = !view ? 'Open Fees in the school app to see your payment status.' : view.message;
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/>
+<title>Fee Payment</title>${tone === 'pending' && view ? '<meta http-equiv="refresh" content="4"/>' : ''}
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f5f7fa;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.card{background:#fff;border-radius:16px;padding:28px 22px;max-width:400px;width:100%;box-shadow:0 2px 12px rgba(0,0,0,.08);text-align:center}
+h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14px;border-radius:12px;font-size:14px;line-height:1.5}
+.success{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.pending{background:#fffbeb;color:#92400e;border:1px solid #fde68a}.error{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+.i{color:#64748b;font-size:13px;margin-top:16px}</style></head><body><div class="card">
+<h1>${escapeHtml(schoolSettings.schoolName || 'School Fee Payment')}</h1>
+<div class="r ${tone}"><strong>${escapeHtml(title)}</strong><br/>${escapeHtml(body || '')}${view?.amount ? `<br/>Amount: ₹${escapeHtml(view.amount.toLocaleString('en-IN'))}` : ''}</div>
+<p class="i">You can now close this page and go back to the school app. Your fees there show the confirmed status.</p>
+</div></body></html>`;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.send(html);
-  });
-
-  // GET /api/payments/razorpay/checkout-status?orderId=…&ct=… — status for the hosted checkout page (checkout token).
-  app.get('/api/payments/razorpay/checkout-status', async (req: Request, res: Response) => {
-    const orderId = String(req.query.orderId || '');
-    const tok = readCheckoutToken(req.query.ct, orderId);
-    if (!tok) return res.status(401).json({ success: false, error: 'This payment page has expired.' });
-    const rec = findOrder(orderId);
-    if (!rec || rec.studentId !== tok.sid) return res.status(404).json({ success: false, error: 'Payment order not found.' });
-    const next = isOpen(rec) ? await reconcileOrder(orderId, { throttle: true }) : rec;
-    const v = orderView(next || rec);
-    return res.json({ success: true, orderId: v.orderId, paymentStatus: v.paymentStatus, receiptNumber: v.receiptNumber, message: v.message });
   });
 
   // ---- Fee receipt PDF ----
@@ -20214,7 +19986,7 @@ async function startServer() {
   });
 
   // =========================================================================
-  // END RAZORPAY ENDPOINTS
+  // END ONLINE FEE PAYMENT (PHONEPE)
   // =========================================================================
 
   // Helper to synchronize exam notices and result notices without duplicates

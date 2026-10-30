@@ -53,7 +53,7 @@ cPanel → SSL/TLS Status → AutoSSL chalao (free). Domain → "Force HTTPS Red
 - cPanel app page par logs: `stderr.log` app folder me milega agar kuch fail ho.
 
 ## 5. Baaki services ko naya domain batao
-- **Razorpay** Dashboard → Webhooks → URL: `https://<domain>/api/payments/razorpay/webhook` (secret same rakho).
+- **PhonePe** Business Dashboard → Developer Settings → Webhook → URL: `https://<domain>/api/payments/phonepe/webhook` (Authentication SHA: username/password `.env` mein `PHONEPE_*_WEBHOOK_USERNAME/PASSWORD`). Details: `docs/ONLINE_PAYMENTS.md`.
 - **Mobile app:** naya build `EXPO_PUBLIC_API_URL=https://<domain>` ke saath banao, jaise
   `cd mobile && EXPO_PUBLIC_API_URL=https://<domain> eas build -p android --profile production`.
   Purane installed app Render URL use karte hain, isliye **Render ko tab tak band mat karo** jab tak sabke phone par naya app update na ho jaye.
@@ -66,7 +66,7 @@ cPanel → SSL/TLS Status → AutoSSL chalao (free). Domain → "Force HTTPS Red
 | `ID_CARD_QR_SECRET` | badla to **sab printed ID cards ke QR invalid**. Render par set nahi hai to `JWT_SECRET` bhi wahi rakho. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | badla to browser notifications dobara allow karne padenge |
 | `R2_*` | wahi file storage (photos, documents) |
-| `RAZORPAY_*`, `BREVO_*`, `SMS_*` | same accounts |
+| `PHONEPE_*`, `BREVO_*`, `SMS_*` | same accounts |
 
 ## Dhyan rakhne wali baatein
 - Shared hosting idle hone par app ko sula deta hai; pehli request 2-5 sec slow ho sakti hai. Startup par fee/salary jobs dobara chal jaate hain (ye idempotent hain).

@@ -103,9 +103,11 @@ const full: any = {
   amount: 11250,
   feeType: 'Full Settlement of All Outstanding Dues (5 Bills)',
   paymentMethod: 'ONLINE',
-  transactionReference: 'pay_TESTREF123',
+  transactionReference: 'OM2610231234TESTREF',
+  gateway: 'PHONEPE',
+  onlinePaymentMode: 'UPI_INTENT',
   paymentDate: '2026-10-23',
-  collectedBy: 'Razorpay Online',
+  collectedBy: 'PhonePe Online',
   balanceDue: 0,
   breakdown: ['April 2026', 'May 2026', 'June 2026', 'July 2026', 'August 2026'].map((head) => ({ head, amount: 2250 })),
 };
@@ -128,7 +130,7 @@ t('a full-settlement receipt is a real one-page A4 PDF listing every bill, the t
   assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
   const text = pdfText(bytes);
   assert.ok(text.length > 0, 'pdftotext produced nothing');
-  for (const want of ['FEE RECEIPT', 'Test Residential School', 'REC-2026-0099', 'ROHIT KUMAR', 'ADM-001', 'pay_TESTREF123', 'Online (Razorpay)',
+  for (const want of ['FEE RECEIPT', 'Test Residential School', 'REC-2026-0099', 'ROHIT KUMAR', 'ADM-001', 'OM2610231234TESTREF', 'Online - PhonePe (UPI)',
     'April 2026', 'May 2026', 'June 2026', 'July 2026', 'August 2026', '11,250.00', 'Eleven Thousand Two Hundred Fifty Rupees Only', 'No balance is due']) {
     assert.ok(text.includes(want), `missing "${want}" in:\n${text}`);
   }

@@ -66,13 +66,13 @@
     - **Idempotency:** Repeated page visits, scheduled jobs, retries, or payment attempts must not add duplicate penalties or duplicate payment records.
     - **Timezone:** Standard institutional timezone `Asia/Kolkata` must be used for all billing dates and overdue calculations.
 
-11. **Online Fee Payment (Razorpay) Invariants — see `docs/ONLINE_PAYMENTS.md`:**
-    - A fee becomes PAID only after the SERVER has fetched the payment from Razorpay and confirmed: it belongs to an order the server created (stored in `payment_orders`), `status === 'captured'`, the amount in paise equals the stored order amount, and the currency is INR. Nothing else may clear a fee: not a browser/app callback, a closed checkout, `payment.authorized`, or an unsigned webhook.
-    - Which bill, which child and how much always come from the stored order. `/verify` reads only `razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`; payment notes (settable by the checkout page) are never trusted.
-    - `verify`, the webhook and reconciliation all book through `settleOrder()` (one child at a time, idempotent on the Razorpay payment id). Never add a second booking path.
+11. **Online Fee Payment (PhonePe) Invariants — see `docs/ONLINE_PAYMENTS.md`:**
+    - PhonePe Standard Checkout is the only gateway. A fee becomes PAID only after the SERVER has called PhonePe's Order Status API itself and `checkCompletedOrder()` passed against the stored `payment_orders` record: state COMPLETED, exact amount in paise, a completed transaction. Nothing else may clear a fee: not the PayPage callback (CONCLUDED), a redirect back to the site, a pending payment, or a webhook body (an authenticated webhook only triggers the server's own status check).
+    - Which bill, which child and how much always come from the stored order (our `merchantOrderId`). The website/app never send an amount for "pay full"; for one bill an amount may only lower it.
+    - The status check, the webhook and reconciliation all book through `settleOrder()` (one child at a time, idempotent on the merchant order id, unique index `fee_payments.merchantOrderId`). Never add a second booking path.
     - Lifecycle: INITIATED → PENDING → SUCCESS / FAILED / CANCELLED / EXPIRED → REFUNDED. SUCCESS can only become REFUNDED. A refund never edits the receipt automatically; the office reverses it with the Refund action.
-    - Never pay more than what is owed: excess (dues changed while paying) is flagged `reconciliationRequired` and audited, never dropped and never booked twice.
-    - Key secret and webhook secret live only in server env vars (`RAZORPAY_*`). The website and the app only ever see the key id.
+    - Never book more than what is owed: excess is flagged `reconciliationRequired` and audited, never dropped.
+    - Client ID/secret and webhook credentials live only in server env vars (`PHONEPE_*`). The website and the app never see them. Historical receipts of the old gateway stay untouched.
 
 ---
 

@@ -23,6 +23,9 @@ export interface ReceiptPayment {
   billingPeriod?: string;
   paymentMethod?: string;
   paymentMode?: string;
+  /** Set on PhonePe receipts: the gateway and how the parent paid (UPI_INTENT, CARD, NET_BANKING …). */
+  gateway?: string;
+  onlinePaymentMode?: string;
   transactionReference?: string;
   paymentDate?: string;
   collectedBy?: string;
@@ -36,7 +39,7 @@ const money = (n: number) =>
   `Rs. ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const METHOD: Record<string, string> = {
-  ONLINE: 'Online (Razorpay)',
+  ONLINE: 'Online',
   CASH: 'Cash',
   UPI: 'UPI',
   BANK_TRANSFER: 'Bank Transfer',
@@ -84,7 +87,11 @@ export function buildFeeReceiptPdf(payment: ReceiptPayment, school: ReceiptSchoo
 
   // ---- Student + payment details
   const rawMode = String(payment.paymentMethod || payment.paymentMode || '');
-  const mode = METHOD[rawMode.toUpperCase()] || rawMode || '-';
+  const viaPhonePe = String(payment.gateway || '').toUpperCase() === 'PHONEPE';
+  const onlineHow = String(payment.onlinePaymentMode || '').replace(/_/g, ' ').replace(/\b(INTENT|COLLECT|QR)\b/g, '').trim();
+  const mode = viaPhonePe
+    ? `Online - PhonePe${onlineHow ? ` (${onlineHow})` : ''}`
+    : METHOD[rawMode.toUpperCase()] || rawMode || '-';
   const classText = [payment.className, payment.section ? `Sec ${payment.section}` : ''].filter(Boolean).join(' - ') || '-';
   const left: [string, string][] = [
     ['Student Name', String(payment.studentName || '-')],

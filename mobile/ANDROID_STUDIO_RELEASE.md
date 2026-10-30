@@ -76,7 +76,7 @@ Output: `mobile/android/app/build/outputs/apk/release/app-release.apk`. Copy it 
 3. **Testing > Internal testing > Create release**, accept **Play App Signing**, upload the `.aab`, add release notes, Save, Review, **Start rollout**. Add testers by email and install from the opt-in link.
 4. After testing: **Production > Create release** (or promote from testing). New personal developer accounts must first run a closed test with at least 12 testers for 14 days before production access; organisation accounts do not.
 
-**Data safety answers:** collects name, email, phone, address, photos (student photo), user IDs, payment info (handled by Razorpay, not stored by the app), app activity, device ID (push token). Encrypted in transit: yes. Users can request deletion: yes. Data shared: with service providers only. Data sold: no. Ads: none.
+**Data safety answers:** collects name, email, phone, address, photos (student photo), user IDs, payment info (handled by PhonePe on its own payment page, not stored by the app), app activity, device ID (push token). Encrypted in transit: yes. Users can request deletion: yes. Data shared: with service providers only. Data sold: no. Ads: none.
 **Permissions to declare:** CAMERA (scan ID cards for attendance) and POST_NOTIFICATIONS (school alerts). Storage, overlay and microphone are blocked in `app.json`.
 
 ## H. Problems and fixes

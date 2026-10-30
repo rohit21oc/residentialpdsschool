@@ -46,7 +46,7 @@ import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
 import { fileUploadService } from '../../services/fileUploadService';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
-import { useRazorpay } from '../../hooks/useRazorpay';
+import { usePhonePe, pollOrder } from '../../hooks/usePhonePe';
 import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface ParentFeesViewProps {
@@ -85,8 +85,8 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
   const [selectedLedgerForModal, setSelectedLedgerForModal] = useState<FeeLedgerEntry | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<string | null>(null);
 
-  // Razorpay online payment
-  const razorpay = useRazorpay();
+  // Online payment (PhonePe). The fee is shown as paid only when the server has verified it with PhonePe.
+  const phonepe = usePhonePe();
   const [payingLedgerId, setPayingLedgerId] = useState<string | null>(null);
   const [payingFull, setPayingFull] = useState<boolean>(false);
 
@@ -94,7 +94,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
   const handlePayFull = async () => {
     if (payingLedgerId || payingFull || !activeChildId) return;
     setPayingFull(true);
-    const result = await razorpay.payFull(activeChildId);
+    const result = await phonepe.payFull(activeChildId);
     setPayingFull(false);
     // Always reload from the server: it is the only source of truth for what is paid.
     loadChildFinancials(activeChildId, true);
@@ -104,29 +104,45 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
   const handlePayOnline = async (ledger: FeeLedgerEntry) => {
     if (payingLedgerId || payingFull) return;
     setPayingLedgerId(ledger.id);
-    const result = await razorpay.payLedger(ledger.id, activeChildId);
+    const result = await phonepe.payLedger(ledger.id, activeChildId);
     setPayingLedgerId(null);
     loadChildFinancials(activeChildId, true);
     if (result.status === 'PENDING' && result.orderId) setWatchOrderId(result.orderId);
   };
 
   // A payment the bank has not confirmed yet (or one left open when the tab was closed / refreshed):
-  // ask the server, which asks Razorpay, until it is settled. The fee only changes once the server says SUCCESS.
+  // ask the server, which asks PhonePe, until it is settled. The fee only changes once the server says SUCCESS.
   const [watchOrderId, setWatchOrderId] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    if (!activeChildId || !razorpay.enabled) return;
-    razorpay.fetchOpenPayments(activeChildId).then((open) => {
+    if (!activeChildId || !phonepe.enabled) return;
+    phonepe.fetchOpenPayments(activeChildId).then((open) => {
       if (cancelled) return;
       const pending = open.find((o) => o.paymentStatus === 'PENDING');
       if (pending) {
         setWatchOrderId(pending.orderId);
-        razorpay.setPaymentResult({ success: false, status: 'PENDING', orderId: pending.orderId, message: pending.message || 'A payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.' });
+        phonepe.setPaymentResult({ success: false, status: 'PENDING', orderId: pending.orderId, message: pending.message || 'A payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.' });
       }
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeChildId, razorpay.enabled]);
+  }, [activeChildId, phonepe.enabled]);
+
+  // Back from PhonePe's full-page PayPage (used when PhonePe's iframe script could not load): /fees?phonepeOrder=<id>.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const back = params.get('phonepeOrder');
+    if (!back || !/^[A-Za-z0-9_-]{1,63}$/.test(back)) return;
+    params.delete('phonepeOrder');
+    const rest = params.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+    phonepe.setPaymentResult({ success: false, status: 'PENDING', orderId: back, message: 'Confirming your payment with PhonePe…' });
+    pollOrder(back).then((r) => {
+      phonepe.setPaymentResult(r);
+      if (activeChildId) loadChildFinancials(activeChildId, true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!watchOrderId || !activeChildId) return;
     let stop = false;
@@ -134,10 +150,10 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
     const tick = async () => {
       if (stop) return;
       tries++;
-      const r = await razorpay.refreshPayment(watchOrderId);
+      const r = await phonepe.refreshPayment(watchOrderId);
       if (stop) return;
       if (r.status !== 'PENDING' || tries >= 24) {
-        razorpay.setPaymentResult(r);
+        phonepe.setPaymentResult(r);
         setWatchOrderId(null);
         loadChildFinancials(activeChildId, true);
         return;
@@ -707,17 +723,17 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                     {financialSummary.overdue > 0
                       ? `Includes ₹${financialSummary.overdue.toLocaleString(
                           'en-IN'
-                        )} in overdue charges. ${razorpay.enabled ? 'Pay online below or at the school accounts counter.' : 'Please pay at the school accounts counter or via official school bank transfer.'}`
-                      : `${razorpay.enabled ? 'Pay online below or visit the school office.' : 'Student has current fee invoices pending settlement at the school office.'}`}
+                        )} in overdue charges. ${phonepe.enabled ? 'Pay online below or at the school accounts counter.' : 'Please pay at the school accounts counter or via official school bank transfer.'}`
+                      : `${phonepe.enabled ? 'Pay online below or visit the school office.' : 'Student has current fee invoices pending settlement at the school office.'}`}
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {razorpay.enabled && (
+                {phonepe.enabled && (
                   <button
                     onClick={handlePayFull}
-                    disabled={payingFull || razorpay.paying || Boolean(payingLedgerId)}
+                    disabled={payingFull || phonepe.paying || Boolean(payingLedgerId)}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:cursor-wait"
                     title="Pay every unpaid bill in one payment and get one receipt"
                   >
@@ -736,32 +752,32 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
           )}
 
           {/* Online Payment Result Toast */}
-          {razorpay.paymentResult && (
+          {phonepe.paymentResult && (
             <div
               role="status"
               className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
-                razorpay.paymentResult.success
+                phonepe.paymentResult.success
                   ? 'bg-emerald-50 border-emerald-200'
-                  : razorpay.paymentResult.status === 'PENDING'
+                  : phonepe.paymentResult.status === 'PENDING'
                     ? 'bg-amber-50 border-amber-200'
                     : 'bg-red-50 border-red-200'
               }`}
             >
               <div className="flex items-center gap-3">
-                {razorpay.paymentResult.success ? (
+                {phonepe.paymentResult.success ? (
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                 ) : (
-                  <AlertCircle className={`w-5 h-5 shrink-0 ${razorpay.paymentResult.status === 'PENDING' ? 'text-amber-600' : 'text-red-600'}`} />
+                  <AlertCircle className={`w-5 h-5 shrink-0 ${phonepe.paymentResult.status === 'PENDING' ? 'text-amber-600' : 'text-red-600'}`} />
                 )}
-                <span className={`text-sm font-semibold ${razorpay.paymentResult.success ? 'text-emerald-800' : razorpay.paymentResult.status === 'PENDING' ? 'text-amber-800' : 'text-red-800'}`}>
-                  {razorpay.paymentResult.message}
+                <span className={`text-sm font-semibold ${phonepe.paymentResult.success ? 'text-emerald-800' : phonepe.paymentResult.status === 'PENDING' ? 'text-amber-800' : 'text-red-800'}`}>
+                  {phonepe.paymentResult.message}
                 </span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                {razorpay.paymentResult.success && razorpay.paymentResult.payment && (
+                {phonepe.paymentResult.success && phonepe.paymentResult.payment && (
                   <button
-                    onClick={() => handleDownloadReceiptPdf(razorpay.paymentResult!.payment as FeePayment)}
-                    disabled={isExportingPdf === (razorpay.paymentResult.payment.id || razorpay.paymentResult.payment.receiptNumber)}
+                    onClick={() => handleDownloadReceiptPdf(phonepe.paymentResult!.payment as FeePayment)}
+                    disabled={isExportingPdf === (phonepe.paymentResult.payment.id || phonepe.paymentResult.payment.receiptNumber)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-wait"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -769,7 +785,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                   </button>
                 )}
                 <button
-                  onClick={razorpay.clearResult}
+                  onClick={phonepe.clearResult}
                   className="text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
                   Dismiss
@@ -1158,10 +1174,10 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                               </td>
                               <td className="py-3 px-4 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
-                                  {razorpay.enabled && pendingAmt > 0 && (
+                                  {phonepe.enabled && pendingAmt > 0 && (
                                     <button
                                       onClick={() => handlePayOnline(l)}
-                                      disabled={payingLedgerId === l.id || razorpay.paying || payingFull}
+                                      disabled={payingLedgerId === l.id || phonepe.paying || payingFull}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:cursor-wait"
                                     >
                                       <CreditCard className="w-3 h-3" />
