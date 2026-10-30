@@ -5,7 +5,6 @@ import { T } from '../../components/teacher-home/T';
 import { Icon } from '../../components/teacher-home/Icon';
 import { Card, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
-import { authStorage } from '../../services/authStorage';
 import { useChildData, useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { Banner, Figure, ParentHeader, Pill, Screen, Segmented, SkeletonList, SPACE, StateBlock, Tone } from '../ui';
 import { formatDisplayDate, formatRupees, ledgerPending, ledgerState, ledgerTotal, LedgerState, summarizeFees } from '../../utils/parentRules';
@@ -42,10 +41,8 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
   const summary = useMemo(() => (fees.data ? summarizeFees(fees.data.ledgers, fees.data.payments) : null), [fees.data]);
   const openBillCount = useMemo(() => ledgers.filter((l: any) => ledgerPending(l) > 0).length, [ledgers]);
 
-  // Razorpay state
-  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
-  const [razorpayKey, setRazorpayKey] = useState('');
-  const [razorpaySchoolName, setRazorpaySchoolName] = useState('');
+  // Online payment (PhonePe) is offered only when the school server has it switched on.
+  const [onlineEnabled, setOnlineEnabled] = useState(false);
   // 'ALL' while the full balance is being paid, else the id of the one bill being paid.
   const [payingKey, setPayingKey] = useState<string | null>(null);
   // `success` is true ONLY when the school server says paymentStatus SUCCESS. `pending` = the bank has not confirmed yet.
@@ -60,17 +57,12 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
   paymentsRef.current = payments;
   const checkingRef = useRef(false);
 
-  // Fetch Razorpay config
   useEffect(() => {
-    apiService.getRazorpayConfig().then((cfg) => {
-      setRazorpayEnabled(cfg.enabled);
-      if (cfg.keyId) setRazorpayKey(cfg.keyId);
-      if (cfg.schoolName) setRazorpaySchoolName(cfg.schoolName);
-    });
+    apiService.getOnlinePaymentConfig().then((cfg) => setOnlineEnabled(cfg.enabled));
   }, []);
 
   /**
-   * Asks the school server what happened to an order (it re-checks with Razorpay). Nothing the browser showed is
+   * Asks the school server what happened to an order (it re-checks with PhonePe). Nothing the browser showed is
    * trusted: the fee is shown as paid only when the server answers SUCCESS with a receipt.
    */
   const checkOrder = useCallback(async (orderId: string, tries = 6) => {
@@ -93,7 +85,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
         for (let i = 0; i < 4; i++) {
           refreshRef.current();
           await new Promise((r) => setTimeout(r, 2500));
-          if (paymentsRef.current.some((p: any) => p.razorpayOrderId === orderId)) break;
+          if (paymentsRef.current.some((p: any) => p.merchantOrderId === orderId)) break;
         }
       } else if (last?.paymentStatus === 'PENDING' || (last?.paymentStatus === 'SUCCESS' && !last.receiptNumber)) {
         setPayResult({ success: false, pending: true, message: last.message || 'Your payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.' });
@@ -125,7 +117,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
 
   // Opening Fees (also after the app was killed mid-payment): pick up any payment the server is still confirming.
   useEffect(() => {
-    if (!activeChild?.id || !razorpayEnabled) return;
+    if (!activeChild?.id || !onlineEnabled) return;
     let cancelled = false;
     apiService.getOpenOnlinePayments(activeChild.id).then((r) => {
       if (cancelled) return;
@@ -136,37 +128,15 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
       }
     });
     return () => { cancelled = true; };
-  }, [activeChild?.id, razorpayEnabled, checkOrder]);
+  }, [activeChild?.id, onlineEnabled, checkOrder]);
 
-  /** Hands the order to Razorpay's checkout page in the phone's browser. */
-  const openCheckout = useCallback(
-    async (
-      order: { orderId?: string; amountPaise?: number; checkoutToken?: string; studentName?: string; studentEmail?: string; studentPhone?: string },
-      description: string,
-      extra: Record<string, string>
-    ) => {
-      if (!activeChild || !order.orderId) return;
-      // The hosted page reads the amount and bill from the server's own order. It gets a short-lived checkout
-      // token for this one order instead of the app's login token.
-      const params = new URLSearchParams(
-        order.checkoutToken
-          ? { orderId: order.orderId, ct: order.checkoutToken }
-          : {
-              orderId: order.orderId,
-              key: razorpayKey,
-              amount: String(order.amountPaise || 0),
-              name: razorpaySchoolName || 'School Fee Payment',
-              description,
-              studentId: activeChild.id,
-              token: authStorage.getToken() || '',
-              ...extra,
-            }
-      );
-      pendingOrderRef.current = { orderId: order.orderId };
-      await Linking.openURL(`${apiService.getBaseUrl()}/api/payments/razorpay/checkout-page?${params.toString()}`);
-    },
-    [activeChild, razorpayKey, razorpaySchoolName]
-  );
+  /** Opens PhonePe's PayPage in the phone's browser. PhonePe brings the browser back to the school's page, and the
+   * app asks the school server for the verified result when it comes back to the foreground. */
+  const openCheckout = useCallback(async (order: { orderId?: string; checkoutUrl?: string }) => {
+    if (!order.orderId || !order.checkoutUrl || !/^https:\/\//.test(order.checkoutUrl)) return;
+    pendingOrderRef.current = { orderId: order.orderId };
+    await Linking.openURL(order.checkoutUrl);
+  }, []);
 
   const handlePayOnline = useCallback(async (ledger: any) => {
     if (!activeChild || payingKey) return;
@@ -174,7 +144,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
     setPayResult(null);
     setPaidOrderId(null);
     try {
-      const orderRes = await apiService.createRazorpayOrder(ledger.id, activeChild.id);
+      const orderRes = await apiService.createBillPaymentOrder(ledger.id, activeChild.id);
       if (!orderRes.ok || !orderRes.orderId) {
         setPayingKey(null);
         if (orderRes.pendingOrderId) {
@@ -185,7 +155,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
         Alert.alert('Error', orderRes.error || 'Could not create payment order.');
         return;
       }
-      await openCheckout(orderRes, `Fee: ${orderRes.feeMonth || 'School Fee'} — ₹${orderRes.amount || 0}`, { ledgerId: ledger.id });
+      await openCheckout(orderRes);
     } catch (err: any) {
       setPayingKey(null);
       Alert.alert('Error', err.message || 'An error occurred.');
@@ -210,8 +180,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
         Alert.alert('Error', orderRes.error || 'Could not start the payment.');
         return;
       }
-      const bills = orderRes.billCount || 0;
-      await openCheckout(orderRes, `Full fee payment — ₹${orderRes.amount || 0}${bills ? ` (${bills} ${bills === 1 ? 'bill' : 'bills'})` : ''}`, { payAll: '1' });
+      await openCheckout(orderRes);
     } catch (err: any) {
       setPayingKey(null);
       Alert.alert('Error', err.message || 'An error occurred.');
@@ -240,7 +209,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
   );
 
   const paidReceipt = useMemo(
-    () => (paidOrderId ? payments.find((p: any) => p.razorpayOrderId === paidOrderId) || null : null),
+    () => (paidOrderId ? payments.find((p: any) => p.merchantOrderId === paidOrderId) || null : null),
     [paidOrderId, payments]
   );
 
@@ -276,7 +245,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
                 <Figure label="Total billed" value={formatRupees(summary.totalBilled)} />
                 <Figure label="Paid" value={formatRupees(summary.totalPaid)} tone="success" />
               </View>
-              {summary.totalPending > 0 && razorpayEnabled && (
+              {summary.totalPending > 0 && onlineEnabled && (
                 <View style={{ gap: SPACE.xs }}>
                   <TouchableOpacity
                     style={[styles.payFullBtn, !!payingKey && styles.payFullBtnBusy]}
@@ -294,7 +263,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
                   </T>
                 </View>
               )}
-              {summary.totalPending > 0 && !razorpayEnabled && (
+              {summary.totalPending > 0 && !onlineEnabled && (
                 <T style={styles.payNote}>Please pay at the school accounts office or by official school bank transfer.</T>
               )}
             </Card>
@@ -370,7 +339,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
                           <Pill label={LEDGER_UI[st].label} tone={LEDGER_UI[st].tone} />
                         </View>
                       </TouchableOpacity>
-                      {razorpayEnabled && ledgerPending(l) > 0 && (
+                      {onlineEnabled && ledgerPending(l) > 0 && (
                         <TouchableOpacity
                           style={styles.payBtn}
                           onPress={() => handlePayOnline(l)}

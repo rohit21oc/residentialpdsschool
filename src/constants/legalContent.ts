@@ -95,7 +95,7 @@ export function buildPrivacyPolicy(settings: SchoolSettings): LegalDocument {
         table: {
           head: ['Recipient', 'Purpose'],
           rows: [
-            ['Razorpay', 'Online fee payment processing'],
+            ['PhonePe', 'Online fee payment processing'],
             ['Brevo', 'Sending emails such as password resets and notices'],
             ['Fast2SMS', 'Sending SMS messages'],
             ['MongoDB Atlas', 'Hosted database where school records are stored'],

@@ -1,14 +1,17 @@
 import mongoose, { Schema } from 'mongoose';
 
 /**
- * One Razorpay order the server created for a student's fees, and its lifecycle
+ * One online-payment order the server created for a student's fees (PhonePe merchantOrderId; older documents
+ * from the previous gateway are kept as they are), and its lifecycle
  * (INITIATED → PENDING → SUCCESS / FAILED / CANCELLED / EXPIRED → REFUNDED).
  * The order id and the settling payment id are unique, so the same payment can never be booked twice.
  */
 const PaymentOrderSchema = new Schema(
   {
     id: { type: String, required: true, unique: true },
+    gateway: { type: String, index: true },
     orderId: { type: String, required: true, unique: true },
+    gatewayOrderId: { type: String },
     studentId: { type: String, required: true, index: true },
     studentName: { type: String },
     payAll: { type: Boolean, default: false },
@@ -22,7 +25,9 @@ const PaymentOrderSchema = new Schema(
       index: true,
     },
     paymentId: { type: String },
+    paymentMode: { type: String },
     receiptNumber: { type: String },
+    refund: Schema.Types.Mixed,
     paidPaise: { type: Number },
     appliedPaise: { type: Number },
     unappliedPaise: { type: Number },
@@ -44,8 +49,8 @@ PaymentOrderSchema.index(
 );
 PaymentOrderSchema.index({ status: 1, createdAt: 1 });
 
-/** Every verified Razorpay webhook delivery, keyed by Razorpay's event id, so retries are processed once. */
-const RazorpayWebhookEventSchema = new Schema(
+/** Every authenticated PhonePe webhook delivery, keyed by a hash of its body, so repeats are processed once. */
+const PaymentWebhookEventSchema = new Schema(
   {
     eventId: { type: String, required: true, unique: true },
     event: { type: String },
@@ -55,10 +60,10 @@ const RazorpayWebhookEventSchema = new Schema(
     receivedAt: { type: String },
     processedAt: { type: String },
   },
-  { collection: 'razorpay_webhook_events', strict: false }
+  { collection: 'payment_webhook_events', strict: false }
 );
 
 export const PaymentOrderModel: mongoose.Model<any> =
   mongoose.models.PaymentOrder || mongoose.model('PaymentOrder', PaymentOrderSchema);
-export const RazorpayWebhookEventModel: mongoose.Model<any> =
-  mongoose.models.RazorpayWebhookEvent || mongoose.model('RazorpayWebhookEvent', RazorpayWebhookEventSchema);
+export const PaymentWebhookEventModel: mongoose.Model<any> =
+  mongoose.models.PaymentWebhookEvent || mongoose.model('PaymentWebhookEvent', PaymentWebhookEventSchema);

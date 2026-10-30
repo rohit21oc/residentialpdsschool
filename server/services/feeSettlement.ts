@@ -83,5 +83,5 @@ export function allocatePayment(bills: readonly BillLike[], paidPaise: number): 
   return { allocations, unallocatedPaise: left };
 }
 
-/** Razorpay will not take an order below ₹1. */
+/** The payment gateway (PhonePe) does not take a payment below ₹1 (100 paise). */
 export const MIN_ONLINE_PAYMENT_PAISE = 100;

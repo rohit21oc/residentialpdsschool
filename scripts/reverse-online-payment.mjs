@@ -1,5 +1,5 @@
 /**
- * Reverses ONE online (Razorpay) fee payment that should not have been booked — e.g. one recorded by the old app
+ * Reverses ONE online fee payment (PhonePe, or an older gateway's) that should not have been booked — e.g. one recorded by the old app
  * before payments were verified on the server. The bill(s) go back to unpaid / due, and the receipt is removed
  * from the fee records, but NOTHING is lost: the receipt and the bills as they were are copied into backup
  * collections first, and an audit log entry is written.
@@ -120,11 +120,11 @@ try {
 
   const online = await db.collection('fee_payments').find({
     studentId: student.id,
-    $or: [{ razorpayPaymentId: { $exists: true, $ne: '' } }, { collectedBy: /razorpay/i }],
+    $or: [{ merchantOrderId: { $exists: true, $ne: '' } }, { razorpayPaymentId: { $exists: true, $ne: '' } }, { collectedBy: /phonepe|razorpay/i }],
   }).sort({ paymentDate: -1 }).toArray();
-  if (!online.length) throw new Error('This student has no online (Razorpay) payment records.');
+  if (!online.length) throw new Error('This student has no online payment records.');
   console.log('\nOnline payments of this student:');
-  for (const p of online) console.log(`  ${p.receiptNumber}  ₹${p.amount}  ${p.paymentDate}  ${p.razorpayPaymentId || p.transactionReference || ''}  ${p.feeMonth || p.feeType || ''}`);
+  for (const p of online) console.log(`  ${p.receiptNumber}  ₹${p.amount}  ${p.paymentDate}  ${p.phonepeTransactionId || p.razorpayPaymentId || p.transactionReference || ''}  ${p.feeMonth || p.feeType || ''}`);
 
   const ALL = args.includes('--all');
   const chosen = ALL ? online : receipt ? online.filter((p) => p.receiptNumber === receipt) : online.length === 1 ? online : [];
@@ -205,9 +205,9 @@ try {
       for (const u of updates) await db.collection('fee_ledgers').updateOne({ id: u.before.id }, { $set: u.set });
       for (const p of chosen) {
         await db.collection('fee_payments').deleteOne({ _id: p._id });
-        if (p.razorpayPaymentId) {
+        if (p.merchantOrderId || p.razorpayPaymentId) {
           await db.collection('payment_orders').updateOne(
-            { paymentId: p.razorpayPaymentId },
+            p.merchantOrderId ? { orderId: p.merchantOrderId } : { paymentId: p.razorpayPaymentId },
             { $set: { status: 'REFUNDED', reconciliationRequired: true, reconciliationNote: `Reversed by ${by} on ${today}: ${reason}`, updatedAt: now } }
           );
         }
@@ -223,7 +223,7 @@ try {
         entityId: [...receipts].join(', '),
         details: `Reversed online receipt(s) ${[...receipts].join(', ')} (₹${totalBack}) for ${student.name} (adm ${student.admissionNumber}). ${reason}. Copies kept in fee_payments_reversed / fee_ledgers_backup.`,
         ipAddress: '127.0.0.1',
-        metadata: { receipts: chosen.map((p) => ({ receiptNumber: p.receiptNumber, amount: p.amount, razorpayPaymentId: p.razorpayPaymentId || '' })), bills: updates.map((u) => ({ id: u.before.id, reversed: u.amt, before: { paidAmount: u.before.paidAmount, pendingAmount: u.before.pendingAmount, status: u.before.status }, after: { paidAmount: u.set.paidAmount, pendingAmount: u.set.pendingAmount, status: u.set.status } })) },
+        metadata: { receipts: chosen.map((p) => ({ receiptNumber: p.receiptNumber, amount: p.amount, transactionId: p.phonepeTransactionId || p.razorpayPaymentId || p.transactionReference || '' })), bills: updates.map((u) => ({ id: u.before.id, reversed: u.amt, before: { paidAmount: u.before.paidAmount, pendingAmount: u.before.pendingAmount, status: u.before.status }, after: { paidAmount: u.set.paidAmount, pendingAmount: u.set.pendingAmount, status: u.set.status } })) },
       });
       console.log('\nDone. The fee is due again. Start the app; it recalculates late fees on its next fee check.');
     }

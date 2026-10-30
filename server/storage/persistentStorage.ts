@@ -81,7 +81,7 @@ import {
   FileMetadataModel,
   HolidayModel,
   PaymentOrderModel,
-  RazorpayWebhookEventModel,
+  PaymentWebhookEventModel,
 } from '../models/index.ts';
 
 class PersistentStorageManager {
@@ -2935,7 +2935,7 @@ class PersistentStorageManager {
   }
 
   // ---------------------------------------------------------------------------
-  // Online payments (Razorpay): payment orders, webhook events, and the atomic settlement write
+  // Online payments (PhonePe): payment orders, webhook events, and the atomic settlement write
   // ---------------------------------------------------------------------------
 
   private stripMongo<T>(doc: any): T {
@@ -2984,19 +2984,19 @@ class PersistentStorageManager {
   public async loadProcessedWebhookEventIds(): Promise<string[]> {
     if (this.isReady()) {
       try {
-        const docs = await RazorpayWebhookEventModel.find({}, { eventId: 1 }).sort({ receivedAt: -1 }).limit(20000).lean();
+        const docs = await PaymentWebhookEventModel.find({}, { eventId: 1 }).sort({ receivedAt: -1 }).limit(20000).lean();
         return docs.map((d: any) => String(d.eventId));
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice querying webhook events from MongoDB:', err?.message);
       }
     }
-    return this.loadJsonData<any[]>('razorpayWebhookEvents.json', []).map((e: any) => String(e.eventId));
+    return this.loadJsonData<any[]>('paymentWebhookEvents.json', []).map((e: any) => String(e.eventId));
   }
 
   public async isWebhookEventProcessed(eventId: string): Promise<boolean> {
     if (!this.isReady()) return false;
     try {
-      return !!(await RazorpayWebhookEventModel.exists({ eventId }));
+      return !!(await PaymentWebhookEventModel.exists({ eventId }));
     } catch {
       return false;
     }
@@ -3004,10 +3004,10 @@ class PersistentStorageManager {
 
   /** Records a processed webhook event. Returns false if it was already recorded (a retry or a duplicate). */
   public async recordWebhookEvent(event: any, jsonLog: any[]): Promise<boolean> {
-    this.saveJsonData('razorpayWebhookEvents.json', jsonLog.slice(-5000));
+    this.saveJsonData('paymentWebhookEvents.json', jsonLog.slice(-5000));
     if (!this.isReady()) return true;
     try {
-      await RazorpayWebhookEventModel.create(this.stripMongo(event));
+      await PaymentWebhookEventModel.create(this.stripMongo(event));
       return true;
     } catch (err: any) {
       if (err?.code === 11000) return false;
@@ -3017,9 +3017,9 @@ class PersistentStorageManager {
   }
 
   /**
-   * Indexes that stop the same Razorpay order / payment / webhook event from being stored twice. Built without
-   * touching existing data: if old duplicates already exist, the index is skipped and the duplicates are logged
-   * for the accounts office instead of being deleted.
+   * Indexes that stop the same payment order / completed transaction / webhook delivery from being stored twice.
+   * Built without touching existing data: if old duplicates already exist, the index is skipped and logged for
+   * the accounts office instead of anything being deleted. Old receipts keep their own fields untouched.
    */
   public async ensureOnlinePaymentIndexes(): Promise<void> {
     if (!this.isReady()) return;
@@ -3032,11 +3032,11 @@ class PersistentStorageManager {
       }
     };
     await attempt('payment_orders', () => PaymentOrderModel.createIndexes());
-    await attempt('razorpay_webhook_events', () => RazorpayWebhookEventModel.createIndexes());
-    await attempt('fee_payments.razorpayPaymentId (unique)', () =>
+    await attempt('payment_webhook_events', () => PaymentWebhookEventModel.createIndexes());
+    await attempt('fee_payments.merchantOrderId (unique)', () =>
       FeePaymentModel.collection.createIndex(
-        { razorpayPaymentId: 1 },
-        { unique: true, name: 'uniq_razorpay_payment', partialFilterExpression: { razorpayPaymentId: { $type: 'string', $gt: '' } } }
+        { merchantOrderId: 1 },
+        { unique: true, name: 'uniq_merchant_order', partialFilterExpression: { merchantOrderId: { $type: 'string', $gt: '' } } }
       )
     );
   }
@@ -3081,10 +3081,10 @@ class PersistentStorageManager {
         );
       }
       if (input.payment) {
-        const { razorpayPaymentId, ...rest } = this.stripMongo<any>(input.payment);
-        const r = await FeePaymentModel.updateOne({ razorpayPaymentId }, { $setOnInsert: rest }, { upsert: true, ...opts });
+        const { merchantOrderId, ...rest } = this.stripMongo<any>(input.payment);
+        const r = await FeePaymentModel.updateOne({ merchantOrderId }, { $setOnInsert: rest }, { upsert: true, ...opts });
         if (!r.upsertedCount) {
-          const err: any = new Error(`Payment ${razorpayPaymentId} already has a receipt`);
+          const err: any = new Error(`Order ${merchantOrderId} already has a receipt`);
           err.code = 'SETTLEMENT_CONFLICT';
           throw err;
         }

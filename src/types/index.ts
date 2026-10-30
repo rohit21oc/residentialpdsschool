@@ -1038,8 +1038,13 @@ export interface FeePayment {
   billingPeriod?: string;
   remarks?: string;
   breakdown?: { head: string; amount: number }[];
-  razorpayOrderId?: string;
-  razorpayPaymentId?: string;
+  /** Online payments (PhonePe): our merchant order id and PhonePe's ids. Older receipts may carry other gateway ids. */
+  gateway?: 'PHONEPE' | string;
+  merchantOrderId?: string;
+  phonepeOrderId?: string;
+  phonepeTransactionId?: string;
+  onlinePaymentMode?: string;
+  refundStatus?: string;
 }
 
 export interface ExamScheduleItem {

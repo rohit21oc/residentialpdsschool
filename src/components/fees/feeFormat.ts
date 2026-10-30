@@ -52,7 +52,7 @@ const METHOD_LABELS: Record<string, string> = {
   UPI: 'UPI',
   ONLINE_UPI: 'UPI',
   ONLINE: 'Online',
-  RAZORPAY: 'Online',
+  PHONEPE: 'Online (PhonePe)',
   BANK_TRANSFER: 'Bank transfer',
   CHEQUE: 'Cheque / DD',
 };
