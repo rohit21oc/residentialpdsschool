@@ -1,5 +1,5 @@
-import { QualifiedClassesPicker } from './QualifiedClassesPicker';
-import { qualifiedClassNames, unifiedSubjectExpertise } from '../../utils/teacherSubjects';
+import { QualifiedClassesPicker, qualifiedSectionsError, qualifiedSectionsPayload } from './QualifiedClassesPicker';
+import { qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise } from '../../utils/teacherSubjects';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -207,6 +207,9 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const initialQualifiedClasses = useMemo(() => qualifiedClassNames(staff), [staff]);
 
   const [classesQualified, setClassesQualified] = useState<string[]>(initialQualifiedClasses);
+  // Sections taught in each qualified class (lower-case class name → sections). Filled from the saved record once
+  // the classes are loaded; an older record without a choice shows every active section ticked (what it had).
+  const [qualifiedSections, setQualifiedSections] = useState<Record<string, string[]>>({});
 
   // Department State Initialization
   const rawDept = staff.department || staff.academicDepartment || '';
@@ -403,10 +406,35 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   };
 
   const toggleQualifiedClass = (clsName: string) => {
+    const removing = classesQualified.includes(clsName);
     setClassesQualified((prev) =>
       prev.includes(clsName) ? prev.filter((c) => c !== clsName) : [...prev, clsName]
     );
+    setQualifiedSections((prev) => {
+      const next = { ...prev };
+      if (removing) delete next[clsName.toLowerCase()];
+      else if (!next[clsName.toLowerCase()]) next[clsName.toLowerCase()] = [];
+      return next;
+    });
   };
+  const setSectionsFor = (clsName: string, sections: string[]) =>
+    setQualifiedSections((prev) => ({ ...prev, [clsName.toLowerCase()]: sections }));
+  useEffect(() => {
+    if (academicClasses.length === 0) return;
+    setQualifiedSections((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const name of initialQualifiedClasses) {
+        const key = name.toLowerCase();
+        if (key in next) continue;
+        const cls = academicClasses.find((c) => c.name.toLowerCase() === key);
+        if (!cls) continue;
+        next[key] = qualifiedSectionsForClass(staff as any, cls as any);
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [academicClasses, initialQualifiedClasses, staff]);
 
   const isTeachingVisible = shouldShowTeachingFields(portalRole, alsoPerformsTeaching);
   const designationList = STAFF_ROLE_DESIGNATIONS[portalRole] || [];
@@ -418,6 +446,12 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
 
     if (isPhotoUploading) {
       setErrorMessage('The photo is still uploading. Please wait for it to finish before saving.');
+      return;
+    }
+
+    const sectionsErr = isTeachingVisible ? qualifiedSectionsError(academicClasses, classesQualified, qualifiedSections) : null;
+    if (sectionsErr) {
+      setErrorMessage(sectionsErr);
       return;
     }
 
@@ -540,6 +574,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         specializationSubjects: selectedSubjectExpertise,
         classesQualifiedToTeach: classesQualified.join(', '),
         qualifiedClasses: classesQualified,
+        qualifiedClassSections: qualifiedSectionsPayload(classesQualified, qualifiedSections),
         classTeacherOf: isTeachingVisible && isClassTeacher && inchargeValue ? inchargeValue : undefined,
         assignedClasses:
           assignedClassId && selectedClassObj
@@ -1172,7 +1207,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                   })}
                 </div>
               </div>
-              <QualifiedClassesPicker classes={academicClasses} value={classesQualified} onToggle={toggleQualifiedClass} />
+              <QualifiedClassesPicker classes={academicClasses} value={classesQualified} onToggle={toggleQualifiedClass} sectionsByClass={qualifiedSections} onSectionsChange={setSectionsFor} />
             </div>
           )}
 

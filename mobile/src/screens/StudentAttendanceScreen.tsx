@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import { BRAND_COLORS } from '../utils/branding';
 import { apiService, AttendanceScanResult } from '../services/apiService';
 import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
 import { loadScopedPickers } from '../utils/teacherScope';
+import { classSectionNames } from '../utils/classSections';
 import { createSubmitGuard } from '../utils/submitGuard';
 import { istTime } from '../utils/attendanceCalendarModel';
 import {
@@ -92,9 +93,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           // Set initial class
           const firstClass = res.classes[0];
           setSelectedClassId(firstClass.id || firstClass.name);
-          const sections = Array.isArray(firstClass.sections) ? firstClass.sections : ['A'];
-          const firstSection = typeof sections[0] === 'string' ? sections[0] : (sections[0] as any)?.name || 'A';
-          setSelectedSection(firstSection);
+          setSelectedSection(classSectionNames(firstClass)[0] || 'A');
         }
       } catch (err) {
         console.warn('[Attendance] Error fetching classes:', err);
@@ -103,6 +102,17 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
 
     fetchClasses();
   }, []);
+
+  // Sections of the chosen class, straight from Academics (no fixed A/B/C): all of them for the office, the
+  // incharge sections for a teacher.
+  const currentSections = useMemo(() => {
+    const cls = classes.find((c) => c.id === selectedClassId || c.name === selectedClassId);
+    const list = classSectionNames(cls);
+    return list.length ? list : ['A'];
+  }, [classes, selectedClassId]);
+  useEffect(() => {
+    if (!currentSections.includes(String(selectedSection).toUpperCase())) setSelectedSection(currentSections[0]);
+  }, [currentSections, selectedSection]);
 
   // 2. Load students & existing attendance for selected class, section & date
   const loadClassAttendance = async () => {
@@ -311,8 +321,8 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           <View style={styles.metaControlRow}>
             <View style={styles.sectionSelector}>
               <Text style={styles.metaControlLabel}>SECTION</Text>
-              <View style={styles.sectionButtonsRow}>
-                {['A', 'B', 'C'].map((sec) => (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionButtonsRow}>
+                {currentSections.map((sec) => (
                   <TouchableOpacity
                     key={sec}
                     style={[styles.secBtn, selectedSection === sec && styles.secBtnActive]}
@@ -324,7 +334,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                     </Text>
                   </TouchableOpacity>
                 ))}
-              </View>
+              </ScrollView>
             </View>
 
             <View style={styles.dateSelector}>
@@ -649,7 +659,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   secBtn: {
-    width: 32,
+    minWidth: 32,
+    paddingHorizontal: 8,
     height: 30,
     borderRadius: 6,
     backgroundColor: '#F1F5F9',

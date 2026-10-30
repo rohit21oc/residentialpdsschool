@@ -1,3 +1,4 @@
+import { qualifiedClassNames, qualifiedSectionsForClass } from '../../utils/teacherSubjects';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -183,17 +184,24 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
     let totalStudents = 0;
     let pendingAttendance = 0;
 
+    // Offline fallback only (the server's summary is the real source): qualified classes count only for the
+    // sections chosen for them on the staff form; other assignments name "Class-Section" explicitly.
+    const qualifiedLower = qualifiedClassNames(currentStaff as any).map((c) => c.toLowerCase());
     activeClasses.forEach((cls) => {
       const sections = cls.sections || ['A'];
+      const qualifiedSecs = qualifiedLower.includes(cls.name.toLowerCase()) ? qualifiedSectionsForClass(currentStaff as any, cls as any) : [];
       sections.forEach((sec) => {
         const isAssigned =
-          assignedClassNames.some(
-            (ac) =>
-              ac.toLowerCase().includes(cls.name.toLowerCase()) ||
-              ac.toLowerCase().includes(cls.id.toLowerCase())
-          ) || (cls.classTeacherId === currentStaff?.id && sec === 'A');
+          qualifiedSecs.includes(String(sec).toUpperCase()) ||
+          assignedClassNames
+            .filter((ac) => !qualifiedLower.includes(ac.toLowerCase()))
+            .some((ac) => {
+              const [c, sc] = ac.split(/[-:]/).map((x) => x.trim().toLowerCase());
+              return (c === cls.name.toLowerCase() || c === cls.id.toLowerCase()) && (!sc || sc === String(sec).toLowerCase());
+            }) ||
+          (cls.classTeacherId === currentStaff?.id && sec === 'A');
 
-        if (isAssigned || assignedDetails.length === 0) {
+        if (isAssigned) {
           const clsStudents = allStudents.filter(
             (s) => (s.classId === cls.id || s.className === cls.name) && s.section === sec
           );
