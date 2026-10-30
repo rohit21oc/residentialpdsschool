@@ -43,6 +43,8 @@ export interface EngagementDeps {
   getEvents: () => any[];
   saveEvents: (events: any[]) => Promise<void>;
   getSchoolName: () => string;
+  /** The school office number from School Settings (shown to parents as "School office" phone). */
+  getSchoolPhone?: () => string;
   getAcademicSession: () => string;
   logAudit: (userName: string, role: string, action: string, entity: string, entityId: string, details: string) => void;
   sms: {
@@ -522,13 +524,19 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
   };
 
   /** Who a parent may write to about this child. */
+  /** The staff member's own mobile number from the staff record, so a linked parent can call as well as chat. */
+  const staffPhoneOf = (st: any): string | undefined => {
+    const raw = String(st?.phone || st?.mobile || st?.contactNumber || '').trim();
+    return /\d{6,}/.test(raw.replace(/\D/g, '')) ? raw : undefined;
+  };
+
   const contactsForStudent = (stu: any) => {
-    const out: Array<{ staffId: string; name: string; title: string; group: 'TEACHER' | 'LEADERSHIP'; photo?: string }> = [];
+    const out: Array<{ staffId: string; name: string; title: string; group: 'TEACHER' | 'LEADERSHIP'; photo?: string; phone?: string }> = [];
     const seen = new Set<string>();
     const add = (st: any, title: string, group: 'TEACHER' | 'LEADERSHIP') => {
       if (!st?.id || seen.has(st.id) || !isActiveStaff(st)) return;
       seen.add(st.id);
-      out.push({ staffId: st.id, name: st.name, title, group, photo: st.photoFileKey || st.photo });
+      out.push({ staffId: st.id, name: st.name, title, group, photo: st.photoFileKey || st.photo, phone: staffPhoneOf(st) });
     };
     const teachers = d.teachersForStudent(stu).sort((x, y) => Number(y.isClassTeacher) - Number(x.isClassTeacher));
     for (const t of teachers) add(t.staff, t.isClassTeacher ? 'Class teacher' : `${t.staff.designation || 'Teacher'}`, 'TEACHER');
@@ -566,9 +574,9 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
   };
 
   const staffNameFor = (staffId: string) => {
-    if (staffId === SCHOOL) return { name: 'School office', title: 'Office' };
+    if (staffId === SCHOOL) return { name: 'School office', title: 'Office', phone: (d.getSchoolPhone?.() || '').trim() || undefined };
     const st = d.getStaff().find((x) => x.id === staffId);
-    return st ? { name: st.name, title: titleOf(st), photo: st.photoFileKey || st.photo } : { name: 'School', title: 'Staff' };
+    return st ? { name: st.name, title: titleOf(st), photo: st.photoFileKey || st.photo, phone: staffPhoneOf(st) } : { name: 'School', title: 'Staff' };
   };
 
   /** Parent: the people they can write to about one child, with unread counts and last message. */
@@ -585,7 +593,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       const sid = msgStaffId(m);
       if (!contacts.some((c) => c.staffId === sid)) {
         const n = staffNameFor(sid);
-        contacts.push({ staffId: sid, name: n.name, title: n.title, group: 'OTHER', photo: (n as any).photo });
+        contacts.push({ staffId: sid, name: n.name, title: n.title, group: 'OTHER', photo: (n as any).photo, phone: (n as any).phone });
       }
     }
     const withStats = contacts.map((c) => {

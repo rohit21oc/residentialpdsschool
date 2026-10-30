@@ -62,7 +62,7 @@ const listOf = (d: any): any[] => (Array.isArray(d) ? d : Array.isArray(d?.data)
 interface ChatMeta {
   student?: { id: string; name: string; className?: string; section?: string; admissionNumber?: string; photo?: string };
   parent?: { name?: string; phone?: string; photo?: string; children?: Array<{ id: string; name: string; className?: string; section?: string; admissionNumber?: string; photo?: string }> };
-  staff?: { name?: string; title?: string; photo?: string };
+  staff?: { name?: string; title?: string; photo?: string; phone?: string };
 }
 
 const ProfileCard: React.FC<{ meta: ChatMeta; side: 'PARENT' | 'SCHOOL'; onClose: () => void }> = ({ meta, side, onClose }) => {
@@ -123,6 +123,18 @@ const ProfileCard: React.FC<{ meta: ChatMeta; side: 'PARENT' | 'SCHOOL'; onClose
                 </div>
               </div>
             </>
+          )}
+          {side === 'PARENT' && (
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1">Mobile number</div>
+              {meta.staff?.phone ? (
+                <a href={`tel:${meta.staff.phone}`} className="inline-flex items-center gap-2 text-base font-semibold text-blue-800 hover:underline" aria-label={`Call ${person.name} on ${meta.staff.phone}`}>
+                  <Phone className="w-4 h-4" /> {meta.staff.phone}
+                </a>
+              ) : (
+                <span className="text-sm text-slate-500">Not on record. You can send a message instead.</span>
+              )}
+            </div>
           )}
           {side === 'PARENT' && meta.student && (
             <p className="text-sm text-slate-600">
@@ -224,6 +236,11 @@ const Conversation: React.FC<{ threadId: string; side: 'PARENT' | 'SCHOOL'; titl
           <div className="text-sm font-bold text-slate-900 truncate">{title}</div>
           {subtitle && <div className="text-xs text-slate-500 truncate">{subtitle}</div>}
         </button>
+        {side === 'PARENT' && meta.staff?.phone && (
+          <a href={`tel:${meta.staff.phone}`} className="ml-auto inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50" aria-label={`Call ${title} ${meta.staff.phone}`}>
+            <Phone className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Call</span>
+          </a>
+        )}
         {side === 'SCHOOL' && meta.parent?.phone && (
           <a href={`tel:${meta.parent.phone}`} className="ml-auto inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50" aria-label={`Call parent ${meta.parent.phone}`}>
             <Phone className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{meta.parent.phone}</span>

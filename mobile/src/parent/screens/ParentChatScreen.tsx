@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { FONT, TH } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
 import { Icon } from '../../components/teacher-home/Icon';
@@ -77,9 +77,20 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
             <T style={styles.threadName} numberOfLines={1}>{open.name}</T>
             <T style={styles.threadSub} numberOfLines={1}>{open.title}{activeChild ? ` · about ${activeChild.name}` : ''}</T>
           </Pressable>
+          {!!(meta.staff?.phone || open.phone) && (
+            <Pressable
+              onPress={() => Linking.openURL(`tel:${meta.staff?.phone || open.phone}`)}
+              style={styles.callBtn}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${open.name}`}
+            >
+              <Icon name="phone" size={20} color={TH.royal} />
+            </Pressable>
+          )}
         </View>
         <ChatThread key={open.threadId} threadId={open.threadId} side="PARENT" onOpenFees={onOpenFees} onMeta={setMeta} />
-        <ProfileSheet visible={profileOpen} meta={{ ...meta, staff: { name: open.name, title: open.title, ...(meta.staff || {}), photo: meta.staff?.photo || open.photo } }} side="PARENT" onClose={() => setProfileOpen(false)} />
+        <ProfileSheet visible={profileOpen} meta={{ ...meta, staff: { name: open.name, title: open.title, ...(meta.staff || {}), photo: meta.staff?.photo || open.photo, phone: meta.staff?.phone || open.phone } }} side="PARENT" onClose={() => setProfileOpen(false)} />
       </View>
     );
   }
@@ -157,6 +168,7 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
 };
 
 const styles = StyleSheet.create({
+  callBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: TH.tile },
   screen: { flex: 1, backgroundColor: TH.bg },
   content: { padding: SPACE.lg, gap: SPACE.sm, paddingBottom: 40 },
   heading: { fontFamily: FONT.semibold, fontSize: 13, color: TH.muted, marginTop: SPACE.sm, textTransform: 'uppercase', letterSpacing: 0.5 },

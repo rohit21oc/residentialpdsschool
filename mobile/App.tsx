@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { AnimatedSplash, AppReadyContext } from './src/components/AnimatedSplash';
+import { AppUpdatePrompt } from './src/components/AppUpdatePrompt';
 import { SystemBarsProvider, useSystemBarsState } from './src/components/SystemBars';
 import { FONT_ASSETS } from './src/theme/teacherHome';
 import { KeyboardFrame } from './src/components/ui/KeyboardFrame';
@@ -67,6 +68,7 @@ export default function App() {
               </RootFrame>
             )}
             {!splashDone && <AnimatedSplash ready={appReady} onFinish={finishSplash} />}
+            {splashDone && <AppUpdatePrompt />}
           </View>
         </AppReadyContext.Provider>
       </SystemBarsProvider>
