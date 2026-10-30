@@ -48,7 +48,8 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
   const [razorpaySchoolName, setRazorpaySchoolName] = useState('');
   // 'ALL' while the full balance is being paid, else the id of the one bill being paid.
   const [payingKey, setPayingKey] = useState<string | null>(null);
-  const [payResult, setPayResult] = useState<{ success: boolean; message: string } | null>(null);
+  // `success` is true ONLY when the school server says paymentStatus SUCCESS. `pending` = the bank has not confirmed yet.
+  const [payResult, setPayResult] = useState<{ success: boolean; pending?: boolean; message: string } | null>(null);
   const [paidOrderId, setPaidOrderId] = useState<string | null>(null);
   const [receiptBusy, setReceiptBusy] = useState(false);
   const pendingOrderRef = useRef<{ orderId: string } | null>(null);
@@ -57,6 +58,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
   refreshRef.current = fees.refresh;
   const paymentsRef = useRef<any[]>([]);
   paymentsRef.current = payments;
+  const checkingRef = useRef(false);
 
   // Fetch Razorpay config
   useEffect(() => {
@@ -67,61 +69,99 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
     });
   }, []);
 
-  // When the app comes back to the foreground after checkout, check the order and fetch the receipt
+  /**
+   * Asks the school server what happened to an order (it re-checks with Razorpay). Nothing the browser showed is
+   * trusted: the fee is shown as paid only when the server answers SUCCESS with a receipt.
+   */
+  const checkOrder = useCallback(async (orderId: string, tries = 6) => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    try {
+      let last: { ok: boolean; paymentStatus?: string; receiptNumber?: string | null; message?: string } | null = null;
+      for (let i = 0; i < tries; i++) {
+        await new Promise((r) => setTimeout(r, i === 0 ? 1500 : 2500));
+        const s = await apiService.getOnlinePaymentStatus(orderId);
+        if (s.ok) {
+          last = s;
+          if (s.paymentStatus === 'SUCCESS' || s.paymentStatus === 'FAILED' || s.paymentStatus === 'CANCELLED' || s.paymentStatus === 'EXPIRED') break;
+        }
+      }
+      if (last?.paymentStatus === 'SUCCESS' && last.receiptNumber) {
+        setPayResult({ success: true, message: 'Payment successful!' });
+        setPaidOrderId(orderId);
+        // Reload until the receipt shows up (a few seconds at most)
+        for (let i = 0; i < 4; i++) {
+          refreshRef.current();
+          await new Promise((r) => setTimeout(r, 2500));
+          if (paymentsRef.current.some((p: any) => p.razorpayOrderId === orderId)) break;
+        }
+      } else if (last?.paymentStatus === 'PENDING' || (last?.paymentStatus === 'SUCCESS' && !last.receiptNumber)) {
+        setPayResult({ success: false, pending: true, message: last.message || 'Your payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.' });
+      } else if (last?.paymentStatus === 'FAILED') {
+        setPayResult({ success: false, message: 'Payment failed. No fee was marked as paid. You can try again.' });
+      } else if (last) {
+        setPayResult({ success: false, message: 'Payment was not completed. No fee was marked as paid. You can try again.' });
+      } else {
+        setPayResult({ success: false, pending: true, message: 'Could not check the payment. Pull down to refresh; if money was deducted your fee will update automatically.' });
+      }
+      refreshRef.current();
+    } finally {
+      checkingRef.current = false;
+    }
+  }, []);
+
+  // When the app comes back to the foreground after checkout, ask the server (never the browser) what happened.
   useEffect(() => {
-    const sub = AppState.addEventListener('change', async (state) => {
+    const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active' && pendingOrderRef.current) {
         const { orderId } = pendingOrderRef.current;
         pendingOrderRef.current = null;
         setPayingKey(null);
-        try {
-          // Give the school server a moment to book the payment
-          await new Promise((r) => setTimeout(r, 2000));
-          const statusRes = await apiService.request<any>(`/api/payments/razorpay/status/${encodeURIComponent(orderId)}`);
-          if (statusRes.ok && statusRes.data?.status === 'paid') {
-            setPayResult({ success: true, message: 'Payment successful!' });
-            setPaidOrderId(orderId);
-            // Reload until the receipt shows up (a few seconds at most)
-            for (let i = 0; i < 4; i++) {
-              refreshRef.current();
-              await new Promise((r) => setTimeout(r, 2500));
-              if (paymentsRef.current.some((p: any) => p.razorpayOrderId === orderId)) break;
-            }
-          } else if (statusRes.ok && statusRes.data?.status === 'attempted') {
-            setPayResult({ success: false, message: 'Payment may still be processing. Please check back in a few minutes.' });
-          } else {
-            // Order still 'created' — user likely cancelled
-            setPayResult({ success: false, message: 'Payment was not completed. You can try again.' });
-          }
-        } catch {
-          setPayResult({ success: false, message: 'Could not check payment status. Please pull to refresh.' });
-        }
+        checkOrder(orderId);
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [checkOrder]);
+
+  // Opening Fees (also after the app was killed mid-payment): pick up any payment the server is still confirming.
+  useEffect(() => {
+    if (!activeChild?.id || !razorpayEnabled) return;
+    let cancelled = false;
+    apiService.getOpenOnlinePayments(activeChild.id).then((r) => {
+      if (cancelled) return;
+      const pending = r.open.find((o) => o.paymentStatus === 'PENDING');
+      if (pending) {
+        setPayResult({ success: false, pending: true, message: pending.message || 'A payment is being confirmed by the bank. Your fee will update automatically — please do not pay again.' });
+        checkOrder(pending.orderId, 8);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [activeChild?.id, razorpayEnabled, checkOrder]);
 
   /** Hands the order to Razorpay's checkout page in the phone's browser. */
   const openCheckout = useCallback(
     async (
-      order: { orderId?: string; amountPaise?: number; studentName?: string; studentEmail?: string; studentPhone?: string },
+      order: { orderId?: string; amountPaise?: number; checkoutToken?: string; studentName?: string; studentEmail?: string; studentPhone?: string },
       description: string,
       extra: Record<string, string>
     ) => {
       if (!activeChild || !order.orderId) return;
-      const params = new URLSearchParams({
-        orderId: order.orderId,
-        key: razorpayKey,
-        amount: String(order.amountPaise || 0),
-        name: razorpaySchoolName || 'School Fee Payment',
-        description,
-        prefillName: order.studentName || '',
-        prefillEmail: order.studentEmail || '',
-        prefillContact: order.studentPhone || '',
-        studentId: activeChild.id,
-        token: authStorage.getToken() || '',
-        ...extra,
-      });
+      // The hosted page reads the amount and bill from the server's own order. It gets a short-lived checkout
+      // token for this one order instead of the app's login token.
+      const params = new URLSearchParams(
+        order.checkoutToken
+          ? { orderId: order.orderId, ct: order.checkoutToken }
+          : {
+              orderId: order.orderId,
+              key: razorpayKey,
+              amount: String(order.amountPaise || 0),
+              name: razorpaySchoolName || 'School Fee Payment',
+              description,
+              studentId: activeChild.id,
+              token: authStorage.getToken() || '',
+              ...extra,
+            }
+      );
       pendingOrderRef.current = { orderId: order.orderId };
       await Linking.openURL(`${apiService.getBaseUrl()}/api/payments/razorpay/checkout-page?${params.toString()}`);
     },
@@ -137,6 +177,11 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
       const orderRes = await apiService.createRazorpayOrder(ledger.id, activeChild.id);
       if (!orderRes.ok || !orderRes.orderId) {
         setPayingKey(null);
+        if (orderRes.pendingOrderId) {
+          setPayResult({ success: false, pending: true, message: orderRes.error || 'An earlier payment is still being confirmed.' });
+          checkOrder(orderRes.pendingOrderId, 4);
+          return;
+        }
         Alert.alert('Error', orderRes.error || 'Could not create payment order.');
         return;
       }
@@ -145,7 +190,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
       setPayingKey(null);
       Alert.alert('Error', err.message || 'An error occurred.');
     }
-  }, [activeChild, payingKey, openCheckout]);
+  }, [activeChild, payingKey, openCheckout, checkOrder]);
 
   /** Pays everything this child owes in one go; the server works out the amount and issues one receipt. */
   const handlePayFull = useCallback(async () => {
@@ -157,6 +202,11 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
       const orderRes = await apiService.createFullPaymentOrder(activeChild.id);
       if (!orderRes.ok || !orderRes.orderId) {
         setPayingKey(null);
+        if (orderRes.pendingOrderId) {
+          setPayResult({ success: false, pending: true, message: orderRes.error || 'An earlier payment is still being confirmed.' });
+          checkOrder(orderRes.pendingOrderId, 4);
+          return;
+        }
         Alert.alert('Error', orderRes.error || 'Could not start the payment.');
         return;
       }
@@ -166,7 +216,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
       setPayingKey(null);
       Alert.alert('Error', err.message || 'An error occurred.');
     }
-  }, [activeChild, payingKey, openCheckout]);
+  }, [activeChild, payingKey, openCheckout, checkOrder]);
 
   /** The phone's browser downloads the server-made receipt PDF from a short-lived link. */
   const downloadReceipt = useCallback(
@@ -254,8 +304,8 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
           {payResult && (
             <Card gap={SPACE.sm}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.sm }}>
-                <Icon name={payResult.success ? 'check' : 'circle-alert'} size={20} color={payResult.success ? '#16803C' : '#B42318'} />
-                <T style={[styles.payNote, { color: payResult.success ? '#065F46' : '#991B1B', flex: 1 }]}>{payResult.message}</T>
+                <Icon name={payResult.success ? 'check' : 'circle-alert'} size={20} color={payResult.success ? '#16803C' : payResult.pending ? '#B45309' : '#B42318'} />
+                <T style={[styles.payNote, { color: payResult.success ? '#065F46' : payResult.pending ? '#92400E' : '#991B1B', flex: 1 }]}>{payResult.message}</T>
                 <TouchableOpacity onPress={() => { setPayResult(null); setPaidOrderId(null); }} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Dismiss">
                   <Icon name="x" size={16} color={TH.muted} />
                 </TouchableOpacity>

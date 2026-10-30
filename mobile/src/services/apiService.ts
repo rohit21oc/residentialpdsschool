@@ -1316,21 +1316,37 @@ class ApiService {
   public async createRazorpayOrder(ledgerId: string, studentId: string): Promise<{
     ok: boolean; orderId?: string; amountPaise?: number; amount?: number;
     currency?: string; feeMonth?: string; studentName?: string;
-    studentEmail?: string; studentPhone?: string; error?: string;
+    studentEmail?: string; studentPhone?: string; checkoutToken?: string; pendingOrderId?: string; error?: string;
   }> {
     const res = await this.request<any>('/api/payments/razorpay/create-order', 'POST', { ledgerId, studentId });
-    if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Could not create payment order.' };
+    if (!res.ok || !res.data?.success) return { ok: false, pendingOrderId: res.data?.pendingOrderId, error: res.data?.error || res.error || 'Could not create payment order.' };
     return { ok: true, ...res.data };
   }
 
   /** One order for everything this child still owes. The server adds up the bills itself; no amount is sent. */
   public async createFullPaymentOrder(studentId: string): Promise<{
     ok: boolean; orderId?: string; amountPaise?: number; amount?: number; billCount?: number;
-    studentName?: string; studentEmail?: string; studentPhone?: string; error?: string;
+    studentName?: string; studentEmail?: string; studentPhone?: string; checkoutToken?: string; pendingOrderId?: string; error?: string;
   }> {
     const res = await this.request<any>('/api/payments/razorpay/create-order', 'POST', { studentId, payAll: true });
-    if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Could not start the payment.' };
+    if (!res.ok || !res.data?.success) return { ok: false, pendingOrderId: res.data?.pendingOrderId, error: res.data?.error || res.error || 'Could not start the payment.' };
     return { ok: true, ...res.data };
+  }
+
+  /**
+   * The SERVER's verdict on an online payment (it re-checks with Razorpay). Only paymentStatus === 'SUCCESS'
+   * means the fee was paid; the app never decides that from what the browser or Razorpay's page showed.
+   */
+  public async getOnlinePaymentStatus(orderId: string): Promise<{ ok: boolean; paymentStatus?: string; receiptNumber?: string | null; message?: string; error?: string }> {
+    const res = await this.request<any>(`/api/payments/razorpay/orders/${encodeURIComponent(orderId)}`, 'GET', undefined, { skipCache: true });
+    if (!res.ok || !res.data) return { ok: false, error: res.data?.error || res.error || 'Could not check the payment.' };
+    return { ok: true, paymentStatus: res.data.paymentStatus, receiptNumber: res.data.receiptNumber, message: res.data.message };
+  }
+
+  /** This child's unfinished online payments (e.g. the app was closed while paying). */
+  public async getOpenOnlinePayments(studentId: string): Promise<{ ok: boolean; open: Array<{ orderId: string; paymentStatus: string; amount: number; message?: string }> }> {
+    const res = await this.request<any>(`/api/payments/razorpay/orders?studentId=${encodeURIComponent(studentId)}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, open: res.ok && Array.isArray(res.data?.open) ? res.data.open : [] };
   }
 
   /** Short-lived link to the server-made receipt PDF (the phone's browser downloads it). */
@@ -1340,13 +1356,19 @@ class ApiService {
     return { ok: true, url: `${this.getBaseUrl()}${res.data.url}` };
   }
 
+  /** Sends ONLY Razorpay's three ids; the server works out the bill, the child and the amount from its own order. */
   public async verifyRazorpayPayment(params: {
-    razorpay_order_id: string; razorpay_payment_id: string;
-    razorpay_signature: string; ledgerId: string; studentId: string;
-  }): Promise<{ ok: boolean; receiptNumber?: string; error?: string }> {
-    const res = await this.request<any>('/api/payments/razorpay/verify', 'POST', params);
-    if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Payment verification failed.' };
-    return { ok: true, receiptNumber: res.data.receiptNumber };
+    razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string;
+  }): Promise<{ ok: boolean; paymentStatus?: string; receiptNumber?: string; error?: string }> {
+    const res = await this.request<any>('/api/payments/razorpay/verify', 'POST', {
+      razorpay_order_id: params.razorpay_order_id,
+      razorpay_payment_id: params.razorpay_payment_id,
+      razorpay_signature: params.razorpay_signature,
+    });
+    if (!res.ok || !res.data?.success || res.data?.paymentStatus !== 'SUCCESS') {
+      return { ok: false, paymentStatus: res.data?.paymentStatus, error: res.data?.error || res.error || 'Payment verification failed.' };
+    }
+    return { ok: true, paymentStatus: 'SUCCESS', receiptNumber: res.data.receiptNumber };
   }
 
   // ---------------------------------------------------------------------------

@@ -14,14 +14,23 @@ export async function startFakeRazorpay({ port = 4599, keySecret = 'testsecret12
   let seq = 0;
 
   /** The customer pays an order: a captured payment with EMPTY notes (like the real one may have) + a valid signature. */
-  const capture = (orderId, amountPaise) => {
+  const sign = (orderId, paymentId) => crypto.createHmac('sha256', keySecret).update(`${orderId}|${paymentId}`).digest('hex');
+  /** A payment attempt on an order. status: captured (default) | authorized | failed. */
+  const pay = (orderId, { status = 'captured', amount, currency = 'INR', notes = {} } = {}) => {
     const order = orders.get(orderId);
     if (!order) throw new Error(`unknown order ${orderId}`);
-    const payment = { id: `pay_T${++seq}`, entity: 'payment', amount: amountPaise ?? order.amount, currency: 'INR', status: 'captured', order_id: orderId, method: 'upi', captured: true, notes: {}, created_at: Date.now() };
+    const payment = {
+      id: `pay_T${++seq}`, entity: 'payment', amount: amount ?? order.amount, currency, status, order_id: orderId, method: 'upi',
+      captured: status === 'captured', amount_refunded: 0, notes, created_at: Math.floor(Date.now() / 1000),
+      ...(status === 'failed' ? { error_code: 'BAD_REQUEST_ERROR', error_description: 'Payment failed (test)' } : {}),
+    };
     payments.set(payment.id, payment);
-    const signature = crypto.createHmac('sha256', keySecret).update(`${orderId}|${payment.id}`).digest('hex');
-    return { payment, signature };
+    return { payment, signature: sign(orderId, payment.id) };
   };
+  const capture = (orderId, amountPaise) => pay(orderId, { amount: amountPaise });
+  /** The bank completes an authorised payment. */
+  const capturePayment = (paymentId) => { const p = payments.get(paymentId); p.status = 'captured'; p.captured = true; return p; };
+  const refund = (paymentId) => { const p = payments.get(paymentId); p.status = 'refunded'; p.amount_refunded = p.amount; return p; };
 
   const server = http.createServer((req, res) => {
     let body = '';
@@ -44,17 +53,25 @@ export async function startFakeRazorpay({ port = 4599, keySecret = 'testsecret12
       if (req.method === 'POST' && url.pathname === '/orders') {
         const o = JSON.parse(body);
         const id = `order_T${++seq}`;
-        const order = { id, entity: 'order', amount: o.amount, amount_paid: 0, amount_due: o.amount, currency: o.currency, receipt: o.receipt, status: 'created', notes: o.notes || {}, created_at: Date.now() };
+        const order = { id, entity: 'order', amount: o.amount, amount_paid: 0, amount_due: o.amount, currency: o.currency, receipt: o.receipt, status: 'created', notes: o.notes || {}, created_at: Math.floor(Date.now() / 1000) };
         orders.set(id, order);
         return send(200, order);
+      }
+      const op = /^\/orders\/([^/]+)\/payments$/.exec(url.pathname);
+      if (req.method === 'GET' && op) {
+        if (!orders.has(op[1])) return send(404, { error: 'not found' });
+        const items = [...payments.values()].filter((p) => p.order_id === op[1]);
+        return send(200, { entity: 'collection', count: items.length, items });
       }
       const m = /^\/(orders|payments)\/([^/]+)$/.exec(url.pathname);
       if (req.method === 'GET' && m) {
         const hit = (m[1] === 'orders' ? orders : payments).get(m[2]);
         if (hit && m[1] === 'orders') {
           // like Razorpay, an order whose payment was captured reads back as paid
-          const paid = [...payments.values()].find((p) => p.order_id === hit.id && p.captured);
+          const mine = [...payments.values()].filter((p) => p.order_id === hit.id);
+          const paid = mine.find((p) => p.captured);
           if (paid) { hit.status = 'paid'; hit.amount_paid = paid.amount; hit.amount_due = 0; }
+          else if (mine.length) hit.status = 'attempted';
         }
         return hit ? send(200, hit) : send(404, { error: 'not found' });
       }
@@ -62,7 +79,7 @@ export async function startFakeRazorpay({ port = 4599, keySecret = 'testsecret12
     });
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { orders, payments, capture, close: () => new Promise((r) => server.close(r)), port };
+  return { orders, payments, capture, pay, capturePayment, refund, sign, close: () => new Promise((r) => server.close(r)), port };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

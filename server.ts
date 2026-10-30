@@ -95,6 +95,20 @@ import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.t
 import { buildFeeReceiptPdf, feeReceiptFileName } from './server/services/feeReceiptPdf.ts';
 import { MIN_ONLINE_PAYMENT_PAISE, allocatePayment, billPendingPaise, openBillsOldestFirst, toPaise, toRupees, totalPendingPaise } from './server/services/feeSettlement.ts';
 import {
+  KeyedMutex,
+  ORDER_TTL_MS,
+  checkCapturedPayment,
+  isOpen,
+  legacyStatus,
+  nextOpenStatus,
+  summarizeGatewayPayments,
+  transition,
+  type GatewayPayment,
+  type PaymentAttempt,
+  type PaymentOrderRecord,
+  type PaymentOrderStatus,
+} from './server/services/onlinePayments.ts';
+import {
   UserModel,
   StaffModel,
   StudentModel,
@@ -19093,24 +19107,405 @@ async function startServer() {
   // RAZORPAY ONLINE PAYMENT ENDPOINTS
   // =========================================================================
 
-  // Map to track Razorpay orders in-memory for idempotency & duplicate prevention
-  const razorpayOrdersMap = new Map<string, {
-    orderId: string;
-    ledgerId: string;
-    studentId: string;
-    amountPaise: number;
-    status: 'created' | 'paid' | 'failed';
-    paymentId?: string;
-    receiptNumber?: string;
-    createdAt: number;
-  }>();
+  // ---------------------------------------------------------------------------------------------------------
+  // THE RULE: a fee becomes PAID only after this server has confirmed with Razorpay that the exact amount was
+  // CAPTURED, in INR, for an order this server created for that student. Every order is stored with its
+  // lifecycle (INITIATED → PENDING → SUCCESS / FAILED / CANCELLED / EXPIRED → REFUNDED). The browser/app
+  // only ever passes Razorpay's ids back to us; which bill, which child and how much always come from the
+  // stored order. verify, the webhook and reconciliation all book through settleOrder(), one child at a time.
+  // ---------------------------------------------------------------------------------------------------------
 
-  // Clean up stale Razorpay orders older than 24 hours
-  function cleanupRazorpayOrders() {
-    const cutoff = Date.now() - 86400000;
-    for (const [k, v] of razorpayOrdersMap.entries()) {
-      if (v.createdAt < cutoff) razorpayOrdersMap.delete(k);
+  let paymentOrders: PaymentOrderRecord[] = [];
+  const processedWebhookEvents = new Set<string>();
+  let webhookEventLog: any[] = [];
+  const paymentMutex = new KeyedMutex();
+  try {
+    paymentOrders = (await persistentStorage.loadPaymentOrders()) as PaymentOrderRecord[];
+    (await persistentStorage.loadProcessedWebhookEventIds()).forEach((id) => processedWebhookEvents.add(id));
+    webhookEventLog = persistentStorage.loadJsonData<any[]>('razorpayWebhookEvents.json', []);
+    await persistentStorage.ensureOnlinePaymentIndexes();
+    console.log(`[Razorpay] ${paymentOrders.length} payment order(s) loaded; mode: ${razorpayService.getMode().toUpperCase()}${razorpayService.isRazorpayConfigured() ? '' : ' (not configured)'}${razorpayService.isRazorpayConfigured() && !razorpayService.isWebhookConfigured() ? ' — WARNING: RAZORPAY_WEBHOOK_SECRET is not set, captured payments are only booked when the payer returns to the app/site' : ''}`);
+  } catch (err: any) {
+    console.error('[Razorpay] could not load payment orders:', err?.message);
+  }
+
+  const findOrder = (orderId: string): PaymentOrderRecord | undefined => paymentOrders.find((o) => o.orderId === orderId);
+
+  /** Stores one order record in memory, the JSON file and MongoDB. */
+  async function storeOrder(rec: PaymentOrderRecord): Promise<PaymentOrderRecord> {
+    const idx = paymentOrders.findIndex((o) => o.orderId === rec.orderId);
+    if (idx === -1) paymentOrders.unshift(rec);
+    else paymentOrders[idx] = rec;
+    persistentStorage.saveJsonData('paymentOrders.json', paymentOrders);
+    await persistentStorage.savePaymentOrder(rec);
+    return rec;
+  }
+
+  /** Moves the CURRENT stored record to `to` if the lifecycle allows it. */
+  async function setOrderStatus(orderId: string, to: PaymentOrderStatus, reason: string, patch: Partial<PaymentOrderRecord> = {}): Promise<PaymentOrderRecord | undefined> {
+    const cur = findOrder(orderId);
+    if (!cur) return undefined;
+    const moved = transition(cur, to, reason);
+    const changedPatch = Object.keys(patch).length > 0;
+    if (moved === cur && !changedPatch) return cur;
+    const next = { ...moved, ...patch, updatedAt: new Date().toISOString() };
+    await storeOrder(next);
+    if (moved !== cur) {
+      logAudit('Razorpay', 'SYSTEM', `RAZORPAY_ORDER_${to}`, 'PaymentOrder', orderId, `Order ${orderId} (${next.studentName || next.studentId}) ${cur.status} → ${to}: ${reason}`);
     }
+    return next;
+  }
+
+  /** Remembers each payment attempt Razorpay reports for an order (for the office and for support). */
+  function mergeAttempts(rec: PaymentOrderRecord, list: any[]): PaymentAttempt[] {
+    const out = [...(rec.attempts || [])];
+    for (const p of list) {
+      if (!p || !p.id) continue;
+      const a: PaymentAttempt = {
+        paymentId: String(p.id),
+        status: String(p.status || ''),
+        amountPaise: Number(p.amount) || 0,
+        method: p.method,
+        errorCode: p.error_code || undefined,
+        errorDescription: p.error_description || undefined,
+        at: new Date().toISOString(),
+      };
+      const i = out.findIndex((x) => x.paymentId === a.paymentId);
+      if (i === -1) out.push(a);
+      else if (out[i].status !== a.status) out[i] = { ...out[i], ...a };
+    }
+    return out;
+  }
+
+  /**
+   * The stored order for a Razorpay order id. Orders created before this lifecycle existed are rebuilt from the
+   * order itself at Razorpay — its notes were written by this server when it created the order, so they are
+   * trusted. Payment notes (which the checkout page could set) are never used.
+   */
+  async function getOrderRecord(orderId: string): Promise<PaymentOrderRecord | null> {
+    if (!orderId || typeof orderId !== 'string' || !/^order_[A-Za-z0-9]+$/.test(orderId)) return null;
+    const mem = findOrder(orderId);
+    if (mem) return mem;
+    const fromDb = await persistentStorage.findPaymentOrderInDb(orderId);
+    if (fromDb) {
+      paymentOrders.unshift(fromDb as PaymentOrderRecord);
+      return fromDb as PaymentOrderRecord;
+    }
+    if (!razorpayService.isRazorpayConfigured()) return null;
+    let gw: razorpayService.RazorpayOrder;
+    try {
+      gw = await razorpayService.fetchOrder(orderId);
+    } catch {
+      return null;
+    }
+    const notes = gw.notes || {};
+    if (!notes.studentId) return null;
+    const now = new Date().toISOString();
+    const rec: PaymentOrderRecord = {
+      id: `po-${orderId}`,
+      orderId,
+      studentId: String(notes.studentId),
+      studentName: notes.studentName ? String(notes.studentName) : undefined,
+      payAll: notes.payAll === '1',
+      ledgerIds: notes.ledgerId ? [String(notes.ledgerId)] : [],
+      amountPaise: Math.round(Number(gw.amount) || 0),
+      currency: String(gw.currency || 'INR'),
+      status: 'INITIATED',
+      attempts: [],
+      history: [{ from: null, to: 'INITIATED', at: now, reason: 'Rebuilt from an order created before payment tracking' }],
+      createdBy: { userId: '', role: 'UNKNOWN', name: 'Legacy order' },
+      createdAt: gw.created_at ? new Date(gw.created_at * 1000).toISOString() : now,
+      updatedAt: now,
+      expiresAt: new Date(Date.now() + ORDER_TTL_MS).toISOString(),
+      legacy: true,
+    };
+    return storeOrder(rec);
+  }
+
+  type SettleOutcome =
+    | { kind: 'settled' | 'replay'; order: PaymentOrderRecord; payment: FeePayment | null; ledgers: any[] }
+    | { kind: 'unapplied'; order: PaymentOrderRecord }
+    | { kind: 'rejected'; order: PaymentOrderRecord; code: string; message: string };
+
+  /**
+   * Books ONE captured payment against the order's bill(s). Runs one child at a time, so verify, the webhook
+   * and reconciliation can arrive together and the payment is still booked exactly once. Never books more than
+   * what is still owed; any excess (the office collected meanwhile) is flagged for refund, never lost.
+   */
+  function settleOrder(orderId: string, payment: razorpayService.RazorpayPayment | GatewayPayment, source: 'verify' | 'webhook' | 'reconcile', actor: string, role: string): Promise<SettleOutcome> {
+    const studentKey = findOrder(orderId)?.studentId || orderId;
+    return paymentMutex.run(`student:${studentKey}`, async (): Promise<SettleOutcome> => {
+      const cur = findOrder(orderId);
+      if (!cur) throw new Error(`Unknown order ${orderId}`);
+      const paymentId = String(payment.id || '');
+
+      // 1. Already settled?
+      const booked = feePayments.find((p) => (p as any).razorpayPaymentId === paymentId);
+      if (cur.status === 'SUCCESS' || cur.status === 'REFUNDED') {
+        if (cur.paymentId === paymentId) {
+          return { kind: 'replay', order: cur, payment: booked || null, ledgers: booked ? feeLedgers.filter((l) => l.receiptNumber === booked.receiptNumber) : [] };
+        }
+        logAudit(actor, role, 'RAZORPAY_EXTRA_PAYMENT', 'PaymentOrder', orderId, `A second captured payment ${paymentId} arrived for order ${orderId}, which was already settled by ${cur.paymentId}. Not booked; refund it from the Razorpay dashboard.`);
+        await setOrderStatus(orderId, cur.status, 'extra payment', { reconciliationRequired: true, reconciliationNote: `Second payment ${paymentId} on an already settled order — refund it.` });
+        return { kind: 'rejected', order: cur, code: 'ALREADY_SETTLED', message: 'This order was already paid. If money was taken twice, the school office will refund it.' };
+      }
+      if (booked) {
+        const fixed = await setOrderStatus(orderId, 'SUCCESS', 'receipt already existed', { paymentId, receiptNumber: booked.receiptNumber, verifiedVia: source });
+        return { kind: 'replay', order: fixed || cur, payment: booked, ledgers: feeLedgers.filter((l) => l.receiptNumber === booked.receiptNumber) };
+      }
+
+      // 2. Is this really the full, captured, INR payment for this order?
+      const check = checkCapturedPayment(cur, payment as GatewayPayment) as { ok: boolean; code?: string; message?: string };
+      if (!check.ok) {
+        logAudit(actor, role, `RAZORPAY_${check.code}`, 'PaymentOrder', orderId, `${check.message} (payment ${paymentId}, gateway status ${(payment as any).status}, amount ${(payment as any).amount} paise, expected ${cur.amountPaise})`);
+        return { kind: 'rejected', order: cur, code: String(check.code), message: String(check.message) };
+      }
+
+      // 3. Work out what it pays, from the bills as they are right now.
+      const paidPaise = Math.round(Number(payment.amount) || 0);
+      const bills = cur.payAll
+        ? openBillsOldestFirst(feeLedgers, cur.studentId)
+        : feeLedgers.filter((l) => cur.ledgerIds.includes(l.id) && l.studentId === cur.studentId && billPendingPaise(l) > 0);
+      const { allocations, unallocatedPaise } = allocatePayment(bills, paidPaise);
+      const nowIso = new Date().toISOString();
+
+      if (allocations.length === 0) {
+        const order: PaymentOrderRecord = {
+          ...transition(cur, 'SUCCESS', `captured (${source}) but nothing was left to pay`),
+          paymentId,
+          paidPaise,
+          appliedPaise: 0,
+          unappliedPaise: paidPaise,
+          reconciliationRequired: true,
+          reconciliationNote: `₹${toRupees(paidPaise)} captured but the bill(s) were already paid. Refund or adjust.`,
+          verifiedVia: source,
+          updatedAt: nowIso,
+        };
+        try {
+          await persistentStorage.commitOnlineSettlement({ order, ledgers: [], payment: null });
+        } catch (err: any) {
+          if (err?.code === 'SETTLEMENT_CONFLICT') {
+            const fromDb = await persistentStorage.findPaymentOrderInDb(orderId);
+            if (fromDb) await storeOrder(fromDb as PaymentOrderRecord);
+            return { kind: 'replay', order: (fromDb as PaymentOrderRecord) || cur, payment: null, ledgers: [] };
+          }
+          console.error('[Razorpay] could not store unapplied payment:', err?.message);
+        }
+        const idx = paymentOrders.findIndex((o) => o.orderId === orderId);
+        paymentOrders[idx] = order;
+        persistentStorage.saveJsonData('paymentOrders.json', paymentOrders);
+        logAudit(actor, role, 'RAZORPAY_PAYMENT_UNAPPLIED', 'PaymentOrder', orderId, `₹${toRupees(paidPaise)} captured (payment ${paymentId}) for ${cur.studentName || cur.studentId}, but nothing was due any more. Manual reconciliation / refund required.`);
+        return { kind: 'unapplied', order };
+      }
+
+      const pDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const today = new Date(new Date().toDateString());
+      const note = `${source === 'webhook' ? 'Webhook: ' : source === 'reconcile' ? 'Reconciled: ' : ''}Online payment via Razorpay (Order: ${orderId})`;
+      const receiptNumber = allocateReceiptNumber();
+      const previous: { idx: number; before: any; after: any }[] = [];
+      const touched: any[] = [];
+      const breakdown: { head: string; amount: number }[] = [];
+      for (const a of allocations) {
+        const idx = feeLedgers.findIndex((l) => l.id === a.ledgerId);
+        const ledger = feeLedgers[idx];
+        const updatedPending = toRupees(a.pendingAfterPaise);
+        const updatedPaid = toRupees(toPaise(ledger.paidAmount) + a.paidPaise);
+        const pastDue = ledger.dueDate ? new Date(ledger.dueDate) < today : false;
+        const status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
+          updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : pastDue ? 'OVERDUE' : 'PENDING';
+        const after = {
+          ...ledger,
+          paidAmount: updatedPaid,
+          pendingAmount: updatedPending,
+          status,
+          paymentDate: pDate,
+          receiptNumber,
+          paymentMethod: 'ONLINE',
+          transactionReference: paymentId,
+          collectedBy: 'Razorpay Online',
+          remarks: note,
+          updatedAt: nowIso,
+        } as any;
+        previous.push({ idx, before: ledger, after });
+        touched.push(after);
+        breakdown.push({ head: ledger.feeMonth || ledger.feeType || 'School fee', amount: toRupees(a.paidPaise) });
+      }
+      const appliedPaise = allocations.reduce((sum, a) => sum + a.paidPaise, 0);
+      const dueBeforePaise = allocations.reduce((sum, a) => sum + a.pendingBeforePaise, 0);
+      const first = touched[0];
+      const single = !cur.payAll && touched.length === 1;
+      const feePayment = {
+        id: `fp-rzp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        receiptNumber,
+        studentId: cur.studentId,
+        studentName: first.studentName,
+        admissionNumber: first.admissionNumber,
+        className: first.className,
+        section: first.section,
+        amount: toRupees(appliedPaise),
+        feeType: touched.length === 1 ? (first.feeType || 'School Fee') : `Full Settlement of All Outstanding Dues (${touched.length} Bills)`,
+        academicSession: first.academicSession,
+        paymentMethod: 'ONLINE',
+        paymentMode: 'ONLINE',
+        transactionReference: paymentId,
+        paymentDate: pDate,
+        collectedBy: 'Razorpay Online',
+        discount: 0,
+        fine: 0,
+        remarks: note,
+        invoiceNumber: touched.map((l) => l.invoiceNumber || l.id).filter(Boolean).join(', '),
+        ledgerId: first.id,
+        totalBill: single ? Number(first.total) || Number(first.amount) || 0 : toRupees(dueBeforePaise),
+        baseDue: toRupees(dueBeforePaise),
+        feeMonth: touched.map((l) => l.feeMonth || l.monthYear || l.feeType).filter(Boolean).join(', '),
+        billingPeriod: touched.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
+        ...(single ? {} : { breakdown }),
+        status: 'SUCCESS',
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        createdAt: nowIso,
+      } as unknown as FeePayment;
+      const order: PaymentOrderRecord = {
+        ...transition(cur, 'SUCCESS', `captured and verified (${source})`),
+        paymentId,
+        receiptNumber,
+        paidPaise,
+        appliedPaise,
+        unappliedPaise: unallocatedPaise,
+        reconciliationRequired: unallocatedPaise > 0,
+        reconciliationNote: unallocatedPaise > 0 ? `₹${toRupees(unallocatedPaise)} could not be applied (dues changed while paying). Refund or adjust.` : undefined,
+        verifiedVia: source,
+        updatedAt: nowIso,
+      };
+
+      // 4. Apply in memory in one synchronous step (nothing else can run in between), then write it all to the
+      //    database as one transaction. If another server instance booked this payment first, undo and replay.
+      const orderIdx = paymentOrders.findIndex((o) => o.orderId === orderId);
+      for (const p of previous) feeLedgers[p.idx] = p.after;
+      feePayments.unshift(feePayment);
+      paymentOrders[orderIdx] = order;
+      (feePayment as any).balanceDue = toRupees(totalPendingPaise(openBillsOldestFirst(feeLedgers, cur.studentId)));
+      if (single) (feePayment as any).balanceDue = toRupees(billPendingPaise(first));
+
+      let mode: string = 'local';
+      try {
+        mode = await persistentStorage.commitOnlineSettlement({ order, ledgers: touched, payment: feePayment });
+      } catch (err: any) {
+        if (err?.code === 'SETTLEMENT_CONFLICT') {
+          for (const p of previous) if (feeLedgers[p.idx] === p.after) feeLedgers[p.idx] = p.before;
+          const pi = feePayments.indexOf(feePayment);
+          if (pi !== -1) feePayments.splice(pi, 1);
+          const fromDb = await persistentStorage.findPaymentOrderInDb(orderId);
+          const oi = paymentOrders.findIndex((o) => o.orderId === orderId);
+          if (oi !== -1) paymentOrders[oi] = (fromDb as PaymentOrderRecord) || cur;
+          logAudit(actor, role, 'RAZORPAY_SETTLEMENT_CONFLICT', 'PaymentOrder', orderId, `Payment ${paymentId} was already booked elsewhere; this attempt was undone.`);
+          return { kind: 'replay', order: paymentOrders[oi] || cur, payment: null, ledgers: [] };
+        }
+        console.error('[Razorpay] settlement could not be written to MongoDB (kept in memory and on disk):', err?.message);
+        logAudit(actor, role, 'RAZORPAY_PERSIST_FAILED', 'PaymentOrder', orderId, `Payment ${paymentId} booked (${receiptNumber}) but the database write failed: ${err?.message}. It is kept on disk; check the database.`);
+      }
+      persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
+      persistentStorage.saveJsonData('feePayments.json', feePayments);
+      persistentStorage.saveJsonData('paymentOrders.json', paymentOrders);
+
+      logAudit(
+        actor,
+        role,
+        cur.payAll ? 'RAZORPAY_PAYALL_VERIFIED' : 'RAZORPAY_PAYMENT_VERIFIED',
+        'FeePayment',
+        receiptNumber,
+        `Online payment ₹${toRupees(appliedPaise)} verified (${source}, ${mode}) and booked to ${touched.length} bill(s) — ${first.studentName} (${receiptNumber}, ${paymentId}, ${orderId})`
+      );
+      if (unallocatedPaise > 0) {
+        logAudit(actor, role, cur.payAll ? 'RAZORPAY_PAYALL_EXTRA' : 'RAZORPAY_PAYMENT_EXTRA', 'FeePayment', paymentId, `₹${toRupees(unallocatedPaise)} of payment ${paymentId} could not be applied (dues changed while paying). Manual reconciliation required.`);
+      }
+      broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', feePayment, {
+        studentId: cur.studentId,
+        description: `Online fee ₹${toRupees(appliedPaise)} received from ${first.studentName} (${receiptNumber})`,
+      });
+      for (const ledger of touched) broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, { studentId: ledger.studentId });
+      return { kind: 'settled', order, payment: feePayment, ledgers: touched };
+    });
+  }
+
+  /**
+   * Asks Razorpay what really happened to an order and moves it on. A captured payment is booked; an authorised
+   * one only makes it PENDING; what the payer's browser/app said can only make it LESS paid (CANCELLED/FAILED).
+   */
+  async function reconcileOrder(orderId: string, opts: { payerSaid?: 'dismissed' | 'failed'; throttle?: boolean; actor?: string; role?: string } = {}): Promise<PaymentOrderRecord | undefined> {
+    const cur = findOrder(orderId);
+    if (!cur || !razorpayService.isRazorpayConfigured()) return cur;
+    if (cur.status === 'REFUNDED') return cur;
+    // Lists and the hosted page poll; they re-ask Razorpay at most every few seconds per order.
+    if (opts.throttle && cur.lastReconciledAt && Date.now() - new Date(cur.lastReconciledAt).getTime() < 4000) return cur;
+    let list: razorpayService.RazorpayPayment[];
+    try {
+      list = await razorpayService.fetchOrderPayments(orderId);
+    } catch (err: any) {
+      console.warn('[Razorpay] reconcile: could not read payments of', orderId, err?.message);
+      return cur;
+    }
+    const attempts = mergeAttempts(cur, list);
+    const g = summarizeGatewayPayments(cur, list as GatewayPayment[]);
+    const actor = opts.actor || 'Razorpay Reconciliation';
+    const role = opts.role || 'SYSTEM';
+    if (cur.status === 'SUCCESS') {
+      const refunded = list.find((p) => p.id === cur.paymentId && (p.status === 'refunded' || Number((p as any).amount_refunded) >= Number(p.amount)));
+      if (refunded) {
+        return setOrderStatus(orderId, 'REFUNDED', 'payment refunded at Razorpay', { attempts, lastReconciledAt: new Date().toISOString(), reconciliationRequired: true, reconciliationNote: 'Refunded at Razorpay. Reverse the receipt in Fees → Refund if the fee should be owed again.' });
+      }
+      return setOrderStatus(orderId, 'SUCCESS', 'reconciled', { attempts, lastReconciledAt: new Date().toISOString() });
+    }
+    await setOrderStatus(orderId, cur.status, 'reconciled', { attempts, lastReconciledAt: new Date().toISOString() });
+    if (g.captured) {
+      await settleOrder(orderId, g.captured, 'reconcile', actor, role);
+      return findOrder(orderId);
+    }
+    if (g.capturedMismatch) {
+      logAudit(actor, role, 'RAZORPAY_AMOUNT_MISMATCH', 'PaymentOrder', orderId, `Captured payment ${g.capturedMismatch.id} does not match order ${orderId} (amount ${g.capturedMismatch.amount} ${g.capturedMismatch.currency}, expected ${cur.amountPaise} ${cur.currency}). NOT booked.`);
+      return setOrderStatus(orderId, 'PENDING', 'captured with a wrong amount — not booked', { reconciliationRequired: true, reconciliationNote: `Payment ${g.capturedMismatch.id} captured with a wrong amount; not booked. Check and refund.` });
+    }
+    if (!isOpen(cur)) {
+      // A closed order is only re-opened by money on its way; otherwise it keeps its final state.
+      if (g.authorized) return setOrderStatus(orderId, 'PENDING', `payment ${g.authorized.id} authorised after the order was ${cur.status.toLowerCase()}`);
+      return findOrder(orderId);
+    }
+    const next = nextOpenStatus(cur, g, { payerSaid: opts.payerSaid });
+    if (next !== cur.status) return setOrderStatus(orderId, next, opts.payerSaid ? `payer reported "${opts.payerSaid}", gateway has no captured payment` : 'gateway status');
+    return findOrder(orderId);
+  }
+
+  /** What the website and the app are told about an order. "paid" only ever means: verified and booked here. */
+  function orderView(rec: PaymentOrderRecord) {
+    const payment = rec.receiptNumber ? feePayments.find((p) => p.receiptNumber === rec.receiptNumber) || null : null;
+    const messages: Record<PaymentOrderStatus, string> = {
+      INITIATED: 'Payment not completed yet.',
+      PENDING: 'Your bank has not confirmed this payment yet. Your fee will update automatically once it is confirmed — please do not pay again.',
+      SUCCESS: rec.receiptNumber ? `Payment successful. Receipt: ${rec.receiptNumber}` : 'Payment received. The school office will adjust it against your fees.',
+      FAILED: 'Payment failed. No fee was marked as paid. You can try again.',
+      CANCELLED: 'Payment was cancelled. No fee was marked as paid.',
+      EXPIRED: 'This payment session expired. No fee was marked as paid.',
+      REFUNDED: 'This payment was refunded.',
+    };
+    return {
+      success: true,
+      orderId: rec.orderId,
+      status: legacyStatus(rec), // older app builds read this; 'paid' only after server verification
+      paymentStatus: rec.status,
+      studentId: rec.studentId,
+      payAll: rec.payAll,
+      ledgerIds: rec.ledgerIds,
+      amount: toRupees(rec.amountPaise),
+      amountPaise: rec.amountPaise,
+      receiptNumber: rec.receiptNumber || null,
+      paymentId: rec.paymentId || null,
+      payment,
+      receipt: payment,
+      reconciliationRequired: !!rec.reconciliationRequired,
+      createdAt: rec.createdAt,
+      updatedAt: rec.updatedAt,
+      message: messages[rec.status],
+    };
   }
 
   // Who may pay for a child's fees: the child, a parent linked to the child, or staff (staff are limited by the route).
@@ -19141,888 +19536,490 @@ async function startServer() {
       if (!isLinked) return 'Forbidden: This student is not linked to your account.';
     } else if (session.role === 'STUDENT') {
       if (session.studentId !== studentId) return 'Forbidden: You can only pay your own fees.';
+    } else if (!['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(String(session.role)) && !hasPermission(user, 'fees.collect')) {
+      return 'Forbidden: You do not have permission to take fee payments.';
     }
     return null;
   }
 
-  type FullPaymentOutcome = {
-    payment: FeePayment;
-    ledgers: any[];
-    paidRupees: number;
-    unallocatedRupees: number;
-    replay: boolean;
-  };
+  /** A short-lived token for the phone's hosted checkout page, so the app never puts its login token in a URL. */
+  const CHECKOUT_TOKEN_TTL = '30m';
+  const checkoutTokenFor = (rec: PaymentOrderRecord, user: User) =>
+    jwt.sign({ typ: 'rzp-checkout', oid: rec.orderId, sid: rec.studentId, uid: user.id, un: user.name || user.username || 'Parent' }, JWT_SECRET, { expiresIn: CHECKOUT_TOKEN_TTL });
 
-  /**
-   * Books one captured online payment against all of a child's open bills, oldest due date first, the same way
-   * the accounts office settles a full balance at the counter: ONE receipt number and ONE payment record
-   * (with a per-bill breakdown) for the whole payment, and every bill it touches points at that receipt.
-   * Safe to call twice for the same Razorpay payment (the verify call and the webhook can both arrive): the
-   * second call returns what the first one booked. Everything in memory is changed before the first `await`,
-   * so two calls cannot interleave.
-   */
-  async function settleFullPayment(input: {
-    studentId: string;
-    orderId: string;
-    paymentId: string;
-    paidPaise: number;
-    source: 'verify' | 'webhook';
-    actor: string;
-    role: string;
-  }): Promise<FullPaymentOutcome | { error: string; status: number }> {
-    const { studentId, orderId, paymentId, paidPaise, source, actor, role } = input;
-
-    const already = feePayments.find((p) => (p as any).razorpayPaymentId === paymentId);
-    if (already) {
-      return {
-        payment: already,
-        ledgers: feeLedgers.filter((l) => l.receiptNumber === already.receiptNumber),
-        paidRupees: Number(already.amount) || 0,
-        unallocatedRupees: 0,
-        replay: true,
-      };
-    }
-
-    const open = openBillsOldestFirst(feeLedgers, studentId);
-    const { allocations, unallocatedPaise } = allocatePayment(open, paidPaise);
-    if (allocations.length === 0) {
-      logAudit(
-        actor,
-        role,
-        'RAZORPAY_PAYALL_NO_DUES',
-        'FeePayment',
-        paymentId,
-        `Full payment ₹${toRupees(paidPaise)} captured (order ${orderId}) but student ${studentId} has no pending bills. Manual reconciliation required.`
-      );
-      return {
-        error: `Your payment of ₹${toRupees(paidPaise)} was received, but there was nothing left to pay. The school office will settle it. Payment ID: ${paymentId}`,
-        status: 409,
-      };
-    }
-
-    const pDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    const today = new Date(new Date().toDateString());
-    const nowIso = new Date().toISOString();
-    const note = `${source === 'webhook' ? 'Webhook: ' : ''}Online full payment via Razorpay (Order: ${orderId})`;
-    const receiptNumber = allocateReceiptNumber();
-    const touched: any[] = [];
-    const breakdown: { head: string; amount: number }[] = [];
-
-    for (const a of allocations) {
-      const idx = feeLedgers.findIndex((l) => l.id === a.ledgerId);
-      const ledger = feeLedgers[idx];
-      const updatedPending = toRupees(a.pendingAfterPaise);
-      const updatedPaid = toRupees(toPaise(ledger.paidAmount) + a.paidPaise);
-      const pastDue = ledger.dueDate ? new Date(ledger.dueDate) < today : false;
-      const status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
-        updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : pastDue ? 'OVERDUE' : 'PENDING';
-      feeLedgers[idx] = {
-        ...ledger,
-        paidAmount: updatedPaid,
-        pendingAmount: updatedPending,
-        status,
-        paymentDate: pDate,
-        receiptNumber,
-        paymentMethod: 'ONLINE',
-        transactionReference: paymentId,
-        collectedBy: 'Razorpay Online',
-        remarks: note,
-        updatedAt: nowIso,
-      };
-      touched.push(feeLedgers[idx]);
-      breakdown.push({ head: ledger.feeMonth || ledger.feeType || 'School fee', amount: toRupees(a.paidPaise) });
-    }
-
-    const paidRupees = toRupees(allocations.reduce((sum, a) => sum + a.paidPaise, 0));
-    const dueBeforeRupees = toRupees(allocations.reduce((sum, a) => sum + a.pendingBeforePaise, 0));
-    const stillOwedRupees = toRupees(totalPendingPaise(openBillsOldestFirst(feeLedgers, studentId)));
-    const first = touched[0];
-    const payment = {
-      id: `fp-rzp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      receiptNumber,
-      studentId: first.studentId,
-      studentName: first.studentName,
-      admissionNumber: first.admissionNumber,
-      className: first.className,
-      section: first.section,
-      amount: paidRupees,
-      feeType: touched.length === 1 ? (first.feeType || 'School Fee') : `Full Settlement of All Outstanding Dues (${touched.length} Bills)`,
-      academicSession: first.academicSession,
-      paymentMethod: 'ONLINE',
-      paymentMode: 'ONLINE',
-      transactionReference: paymentId,
-      paymentDate: pDate,
-      collectedBy: 'Razorpay Online',
-      discount: 0,
-      fine: 0,
-      remarks: note,
-      invoiceNumber: touched.map((l) => l.invoiceNumber || l.id).filter(Boolean).join(', '),
-      ledgerId: first.id,
-      balanceDue: stillOwedRupees,
-      totalBill: dueBeforeRupees,
-      baseDue: dueBeforeRupees,
-      feeMonth: touched.map((l) => l.feeMonth || l.monthYear || l.feeType).filter(Boolean).join(', '),
-      billingPeriod: touched.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
-      breakdown,
-      razorpayOrderId: orderId,
-      razorpayPaymentId: paymentId,
-    } as unknown as FeePayment;
-    feePayments.unshift(payment);
-
-    for (const [, v] of razorpayOrdersMap.entries()) {
-      if (v.orderId === orderId) {
-        v.status = 'paid';
-        v.paymentId = paymentId;
-        v.receiptNumber = receiptNumber;
-        break;
-      }
-    }
-
+  function readCheckoutToken(token: unknown, orderId?: string): { oid: string; sid: string; uid: string; un: string } | null {
     try {
-      await persistentStorage.saveFeeLedgers(touched, false);
-      await persistentStorage.saveFeePayments([payment], false);
-      persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
-      persistentStorage.saveJsonData('feePayments.json', feePayments);
-    } catch (saveErr) {
-      console.error('[Razorpay] full-payment save error:', saveErr);
-      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
-      persistentStorage.saveFeePaymentsToDisk(feePayments);
+      const d = jwt.verify(String(token || ''), JWT_SECRET) as any;
+      if (d?.typ !== 'rzp-checkout' || !d.oid || (orderId && d.oid !== orderId)) return null;
+      return d;
+    } catch {
+      return null;
     }
-
-    logAudit(
-      actor,
-      role,
-      'RAZORPAY_PAYALL_VERIFIED',
-      'FeePayment',
-      receiptNumber,
-      `Online full payment ₹${paidRupees} recorded across ${touched.length} bill(s) — ${first.studentName} (${receiptNumber}, ${paymentId})`
-    );
-    if (unallocatedPaise > 0) {
-      logAudit(
-        actor,
-        role,
-        'RAZORPAY_PAYALL_EXTRA',
-        'FeePayment',
-        paymentId,
-        `₹${toRupees(unallocatedPaise)} of payment ${paymentId} could not be applied (dues changed while paying). Manual reconciliation required.`
-      );
-    }
-    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', payment, {
-      studentId: payment.studentId,
-      description: `Online fee ₹${paidRupees} received from ${payment.studentName} (${receiptNumber})`,
-    });
-    for (const ledger of touched) {
-      broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, { studentId: ledger.studentId });
-    }
-
-    return { payment, ledgers: touched, paidRupees, unallocatedRupees: toRupees(unallocatedPaise), replay: false };
   }
 
-  // GET /api/payments/razorpay/config — safe public key for frontend Checkout init
+  type VerifyResponse = { status: number; body: any };
+
+  /** Shared by the website/app (/verify) and the phone's hosted checkout page (/checkout-verify). */
+  async function verifyCheckout(
+    input: { orderId: string; paymentId: string; signature: string },
+    who: { actor: string; role: string; mayPayFor: (studentId: string) => string | null }
+  ): Promise<VerifyResponse> {
+    const { orderId, paymentId, signature } = input;
+    if (!orderId || !paymentId || !signature || typeof orderId !== 'string' || typeof paymentId !== 'string' || typeof signature !== 'string') {
+      return { status: 400, body: { success: false, error: 'Missing Razorpay payment details.' } };
+    }
+    const rec = await getOrderRecord(orderId);
+    if (!rec) {
+      logAudit(who.actor, who.role, 'RAZORPAY_UNKNOWN_ORDER', 'PaymentOrder', orderId, `Verification for an order this school did not create (${orderId}, payment ${paymentId}). Rejected.`);
+      return { status: 404, body: { success: false, error: 'Unknown payment order. Payment not recorded.' } };
+    }
+    const accessError = who.mayPayFor(rec.studentId);
+    if (accessError) return { status: 403, body: { success: false, error: accessError } };
+
+    let signatureValid = false;
+    try {
+      signatureValid = razorpayService.verifyPaymentSignature({ razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature });
+    } catch {
+      signatureValid = false;
+    }
+    if (!signatureValid) {
+      logAudit(who.actor, who.role, 'RAZORPAY_SIGNATURE_FAILED', 'FeePayment', paymentId, `Signature verification FAILED for order ${orderId}, payment ${paymentId}`);
+      return { status: 400, body: { success: false, error: 'Payment signature verification failed. Payment not recorded.' } };
+    }
+
+    let rp: razorpayService.RazorpayPayment;
+    try {
+      rp = await razorpayService.fetchPayment(paymentId);
+    } catch (err: any) {
+      console.error('[Razorpay] verify: could not fetch payment', paymentId, err?.message);
+      const pending = await setOrderStatus(orderId, 'PENDING', 'signed callback received; gateway not reachable to confirm capture');
+      return { status: 202, body: { ...orderView(pending || rec), success: false, pending: true, error: 'We could not confirm the payment with the bank yet. Your fee will update automatically once it is confirmed — please do not pay again.' } };
+    }
+    await setOrderStatus(orderId, findOrder(orderId)!.status, 'attempt recorded', { attempts: mergeAttempts(findOrder(orderId)!, [rp]) });
+    if (rp.order_id !== orderId) {
+      logAudit(who.actor, who.role, 'RAZORPAY_ORDER_MISMATCH', 'FeePayment', paymentId, `Payment ${paymentId} belongs to order ${rp.order_id}, not ${orderId}. Rejected.`);
+      return { status: 400, body: { success: false, error: 'Order ID mismatch. Payment not recorded.' } };
+    }
+    if (rp.status === 'authorized' || rp.status === 'created') {
+      const pending = await setOrderStatus(orderId, 'PENDING', `payment ${paymentId} is ${rp.status}, not captured`);
+      return { status: 202, body: { ...orderView(pending || rec), success: false, pending: true, error: orderView(pending || rec).message } };
+    }
+    if (rp.status === 'failed') {
+      const failed = await setOrderStatus(orderId, 'FAILED', `payment ${paymentId} failed: ${rp.error_description || 'unknown reason'}`);
+      return { status: 400, body: { ...orderView(failed || rec), success: false, error: 'Payment failed. No fee was marked as paid.' } };
+    }
+
+    const outcome = await settleOrder(orderId, rp, 'verify', who.actor, who.role);
+    if (outcome.kind === 'rejected') {
+      return { status: 400, body: { ...orderView(outcome.order), success: false, error: `${outcome.message} Payment not recorded.`, code: outcome.code } };
+    }
+    if (outcome.kind === 'unapplied') {
+      return { status: 409, body: { ...orderView(outcome.order), success: false, error: `Your payment of ₹${toRupees(outcome.order.paidPaise || 0)} was received, but there was nothing left to pay. The school office will settle it. Payment ID: ${paymentId}` } };
+    }
+    const view = orderView(outcome.order);
+    const pay = outcome.payment || view.payment;
+    return {
+      status: 200,
+      body: {
+        ...view,
+        success: true,
+        payAll: outcome.order.payAll,
+        receiptNumber: outcome.order.receiptNumber,
+        payment: pay,
+        receipt: pay,
+        ledger: outcome.ledgers[0],
+        ledgers: outcome.ledgers,
+        paidAmount: toRupees(outcome.order.appliedPaise || 0),
+        unallocatedAmount: toRupees(outcome.order.unappliedPaise || 0),
+        ...(outcome.kind === 'replay' ? { isIdempotentReplay: true, message: 'Payment was already recorded.' } : {}),
+      },
+    };
+  }
+
+  const mayPayFor = (req: Request) => {
+    const { user, session } = getAuthContext(req);
+    return (studentId: string) => studentFeeAccessError(user, session, studentId);
+  };
+
+  // GET /api/payments/razorpay/config — safe public key for frontend Checkout init (never the secret)
   app.get('/api/payments/razorpay/config', requireAuth, (_req: Request, res: Response) => {
     if (!razorpayService.isRazorpayConfigured()) {
       return res.json({ enabled: false });
     }
     return res.json({
       enabled: true,
+      mode: razorpayService.getMode(),
       keyId: razorpayService.getPublicKeyId(),
       schoolName: schoolSettings.schoolName,
       schoolLogo: schoolSettings.schoolLogo || '',
     });
   });
 
-  // POST /api/payments/razorpay/create-order — Parent/Student creates an order for a ledger bill
+  // POST /api/payments/razorpay/create-order — one bill ({ledgerId, studentId[, amount]}) or everything ({studentId, payAll:true}).
+  // The amount always comes from the server's own ledger; an `amount` from the client may only LOWER a single bill's
+  // payment (part payment), never raise it.
   app.post('/api/payments/razorpay/create-order', requireAuth, async (req: Request, res: Response) => {
     try {
       if (!razorpayService.isRazorpayConfigured()) {
         return res.status(503).json({ error: 'Online payment is not configured. Please contact school administration.' });
       }
-
       const { user, session } = getAuthContext(req);
       if (!user || !session) return res.status(401).json({ error: 'Unauthorized' });
 
-      const { ledgerId, studentId } = req.body;
-      const payAll = req.body.payAll === true || req.body.payAll === 'true';
+      const ledgerId = typeof req.body?.ledgerId === 'string' ? req.body.ledgerId : '';
+      const studentId = typeof req.body?.studentId === 'string' ? req.body.studentId : '';
+      const payAll = req.body?.payAll === true || req.body?.payAll === 'true';
       if ((!ledgerId && !payAll) || !studentId) {
         return res.status(400).json({ error: payAll ? 'studentId is required.' : 'ledgerId and studentId are required.' });
       }
-
-      // RBAC: Parents can only pay for their linked children; Students for themselves
-      // (Staff/Admin can also create orders on behalf)
       const accessError = studentFeeAccessError(user, session, studentId);
       if (accessError) return res.status(403).json({ error: accessError });
 
-      // "Pay full": one order for everything this child still owes. The server adds the bills up itself.
-      if (payAll) {
-        const bills = openBillsOldestFirst(feeLedgers, studentId);
-        const totalPaise = totalPendingPaise(bills);
-        if (totalPaise <= 0) {
-          return res.status(400).json({ error: 'Nothing is due. All bills are already paid.' });
-        }
-        if (totalPaise < MIN_ONLINE_PAYMENT_PAISE) {
-          return res.status(400).json({ error: 'The balance is below ₹1 and cannot be paid online. Please pay at the school office.' });
-        }
-        const student = students.find((s) => s.id === studentId);
-        const studentName = String(bills[0]?.studentName || (student as any)?.name || '');
-        const summary = {
-          success: true,
-          payAll: true,
-          amount: toRupees(totalPaise),
-          amountPaise: totalPaise,
-          currency: 'INR',
-          keyId: razorpayService.getPublicKeyId(),
-          studentName,
-          studentEmail: (student as any)?.email || (student as any)?.parentEmail || '',
-          studentPhone: (student as any)?.fatherMobile || (student as any)?.parentPhone || (student as any)?.mobile || '',
-          billCount: bills.length,
-          feeMonth: bills.length === 1 ? (bills[0].feeMonth || bills[0].feeType || 'School fee') : `All pending fees (${bills.length} bills)`,
-          schoolName: schoolSettings.schoolName,
-        };
-
-        cleanupRazorpayOrders();
-        const allKey = `ALL-${studentId}-${totalPaise}`;
-        const open = razorpayOrdersMap.get(allKey);
-        if (open && open.status === 'created') {
-          return res.json({ ...summary, orderId: open.orderId, isReused: true });
-        }
-
-        const order = await razorpayService.createOrder({
-          amount: totalPaise,
-          currency: 'INR',
-          receipt: `ALL-${studentId}-${Date.now()}`.substring(0, 40),
-          notes: {
-            payAll: '1',
-            studentId,
-            studentName,
-            admissionNumber: String(bills[0]?.admissionNumber || ''),
-            className: String(bills[0]?.className || ''),
-            section: String(bills[0]?.section || ''),
-            billCount: String(bills.length),
-          },
-        });
-        razorpayOrdersMap.set(allKey, { orderId: order.id, ledgerId: 'ALL', studentId, amountPaise: totalPaise, status: 'created', createdAt: Date.now() });
-        logAudit(
-          user.name || user.username || 'Online',
-          session.role || 'PARENT',
-          'RAZORPAY_ORDER_CREATED',
-          'FeePayment',
-          order.id,
-          `Razorpay order ${order.id} created for full balance ₹${toRupees(totalPaise)} across ${bills.length} bill(s) — ${studentName}`
-        );
-        return res.json({ ...summary, orderId: order.id, currency: order.currency || 'INR' });
-      }
-
-      // Find the ledger — server-authoritative amount
-      const ledger = feeLedgers.find((l) => l.id === ledgerId && l.studentId === studentId);
-      if (!ledger) {
-        return res.status(404).json({ error: 'Fee bill not found for this student.' });
-      }
-
-      const pendingAmount = ledger.pendingAmount !== undefined
-        ? Math.max(0, Number(ledger.pendingAmount))
-        : Math.max(0, (Number(ledger.total) || Number(ledger.amount) || 0) - (Number(ledger.paidAmount) || 0));
-
-      if (pendingAmount <= 0) {
-        return res.status(400).json({ error: 'This bill is already fully paid.' });
-      }
-
-      // Duplicate order check: if an order for this exact ledger+amount already exists and isn't paid/failed
-      cleanupRazorpayOrders();
-      const existingKey = `${ledgerId}-${pendingAmount}`;
-      const existing = razorpayOrdersMap.get(existingKey);
-      if (existing && existing.status === 'created') {
-        // Return existing order — prevents duplicate Razorpay orders for same bill
-        return res.json({
-          success: true,
-          orderId: existing.orderId,
-          amount: pendingAmount,
-          amountPaise: existing.amountPaise,
-          currency: 'INR',
-          keyId: razorpayService.getPublicKeyId(),
-          studentName: ledger.studentName,
-          ledgerId: ledger.id,
-          feeMonth: ledger.feeMonth || ledger.feeType,
-          isReused: true,
-        });
-      }
-
-      const amountPaise = Math.round(pendingAmount * 100);
       const student = students.find((s) => s.id === studentId);
-      const receiptRef = `${ledger.invoiceNumber || ledger.id}-${Date.now()}`;
+      let bills: any[];
+      let amountPaise: number;
+      if (payAll) {
+        bills = openBillsOldestFirst(feeLedgers, studentId);
+        amountPaise = totalPendingPaise(bills);
+        if (amountPaise <= 0) return res.status(400).json({ error: 'Nothing is due. All bills are already paid.' });
+      } else {
+        const ledger = feeLedgers.find((l) => l.id === ledgerId && l.studentId === studentId);
+        if (!ledger) return res.status(404).json({ error: 'Fee bill not found for this student.' });
+        const pendingPaise = billPendingPaise(ledger);
+        if (pendingPaise <= 0) return res.status(400).json({ error: 'This bill is already fully paid.' });
+        bills = [ledger];
+        amountPaise = pendingPaise;
+        if (req.body?.amount !== undefined && req.body?.amount !== null && req.body?.amount !== '') {
+          const wanted = toPaise(req.body.amount);
+          if (!Number.isFinite(wanted) || wanted < MIN_ONLINE_PAYMENT_PAISE || wanted > pendingPaise) {
+            return res.status(400).json({ error: `Enter an amount between ₹1 and ₹${toRupees(pendingPaise)}.` });
+          }
+          amountPaise = wanted;
+        }
+      }
+      if (amountPaise < MIN_ONLINE_PAYMENT_PAISE) {
+        return res.status(400).json({ error: 'The balance is below ₹1 and cannot be paid online. Please pay at the school office.' });
+      }
+      const ledgerIds = bills.map((b) => b.id);
+      const studentName = String(bills[0]?.studentName || (student as any)?.name || '');
 
+      // A payment for any of these bills is already waiting for the bank: do not let the parent pay twice.
+      const overlaps = (o: PaymentOrderRecord) => o.studentId === studentId && (o.payAll || payAll || o.ledgerIds.some((id) => ledgerIds.includes(id)));
+      for (const o of paymentOrders.filter((o) => o.status === 'PENDING' && overlaps(o))) {
+        await reconcileOrder(o.orderId);
+      }
+      const waiting = paymentOrders.find((o) => o.status === 'PENDING' && overlaps(o));
+      if (waiting) {
+        return res.status(409).json({ error: 'An earlier payment for these fees is still being confirmed by the bank. Please wait a few minutes before paying again.', pendingOrderId: waiting.orderId });
+      }
+
+      const summary = {
+        success: true,
+        payAll,
+        amount: toRupees(amountPaise),
+        amountPaise,
+        currency: 'INR',
+        keyId: razorpayService.getPublicKeyId(),
+        studentName,
+        studentEmail: (student as any)?.email || (student as any)?.parentEmail || '',
+        studentPhone: (student as any)?.fatherMobile || (student as any)?.parentPhone || (student as any)?.mobile || '',
+        ledgerId: payAll ? undefined : ledgerIds[0],
+        billCount: bills.length,
+        feeMonth: payAll
+          ? bills.length === 1 ? (bills[0].feeMonth || bills[0].feeType || 'School fee') : `All pending fees (${bills.length} bills)`
+          : bills[0].feeMonth || bills[0].feeType,
+        schoolName: schoolSettings.schoolName,
+      };
+
+      // Reuse an unpaid order for exactly the same bills and amount (prevents piles of orders on double taps).
+      const reusable = paymentOrders.find(
+        (o) => o.status === 'INITIATED' && o.studentId === studentId && o.payAll === payAll && o.amountPaise === amountPaise &&
+          o.ledgerIds.length === ledgerIds.length && o.ledgerIds.every((id) => ledgerIds.includes(id)) &&
+          new Date(o.expiresAt).getTime() > Date.now() + 5 * 60 * 1000
+      );
+      if (reusable) {
+        return res.json({ ...summary, orderId: reusable.orderId, paymentStatus: reusable.status, isReused: true, checkoutToken: checkoutTokenFor(reusable, user) });
+      }
+
+      const notes: Record<string, string> = {
+        studentId,
+        studentName,
+        admissionNumber: String(bills[0]?.admissionNumber || ''),
+        className: String(bills[0]?.className || ''),
+        section: String(bills[0]?.section || ''),
+      };
+      if (payAll) { notes.payAll = '1'; notes.billCount = String(bills.length); } else { notes.ledgerId = ledgerIds[0]; notes.feeMonth = String(bills[0].feeMonth || bills[0].feeType || ''); }
       const order = await razorpayService.createOrder({
         amount: amountPaise,
         currency: 'INR',
-        receipt: receiptRef.substring(0, 40),
-        notes: {
-          ledgerId: ledger.id,
-          studentId,
-          studentName: ledger.studentName,
-          admissionNumber: ledger.admissionNumber,
-          feeMonth: ledger.feeMonth || ledger.feeType || '',
-          className: ledger.className,
-          section: ledger.section,
-        },
+        receipt: `${payAll ? `ALL-${studentId}` : bills[0].invoiceNumber || bills[0].id}-${Date.now()}`.substring(0, 40),
+        notes,
       });
-
-      // Track in-memory
-      razorpayOrdersMap.set(existingKey, {
+      if (Math.round(Number(order.amount)) !== amountPaise || String(order.currency || 'INR').toUpperCase() !== 'INR') {
+        throw new Error('Razorpay returned an order with a different amount or currency.');
+      }
+      const now = new Date();
+      const rec: PaymentOrderRecord = {
+        id: `po-${order.id}`,
         orderId: order.id,
-        ledgerId: ledger.id,
         studentId,
+        studentName,
+        payAll,
+        ledgerIds,
         amountPaise,
-        status: 'created',
-        createdAt: Date.now(),
-      });
-
+        currency: 'INR',
+        status: 'INITIATED',
+        attempts: [],
+        history: [{ from: null, to: 'INITIATED', at: now.toISOString(), reason: 'order created' }],
+        createdBy: { userId: user.id, role: String(session.role), name: user.name || user.username || '' },
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + ORDER_TTL_MS).toISOString(),
+      };
+      await storeOrder(rec);
       logAudit(
         user.name || user.username || 'Online',
         session.role || 'PARENT',
         'RAZORPAY_ORDER_CREATED',
-        'FeePayment',
+        'PaymentOrder',
         order.id,
-        `Razorpay order ${order.id} created for ₹${pendingAmount} — ${ledger.studentName} (${ledger.feeMonth || ledger.feeType})`
+        `Razorpay order ${order.id} created for ₹${toRupees(amountPaise)} — ${studentName} (${payAll ? `${bills.length} bill(s), full balance` : summary.feeMonth}). Fee stays unpaid until the payment is verified.`
       );
-
-      return res.json({
-        success: true,
-        orderId: order.id,
-        amount: pendingAmount,
-        amountPaise,
-        currency: order.currency,
-        keyId: razorpayService.getPublicKeyId(),
-        studentName: ledger.studentName,
-        studentEmail: student?.email || student?.parentEmail || '',
-        studentPhone: student?.fatherMobile || student?.parentPhone || student?.mobile || '',
-        ledgerId: ledger.id,
-        feeMonth: ledger.feeMonth || ledger.feeType,
-        schoolName: schoolSettings.schoolName,
-      });
+      return res.json({ ...summary, orderId: order.id, paymentStatus: rec.status, checkoutToken: checkoutTokenFor(rec, user) });
     } catch (err: any) {
       console.error('[Razorpay] create-order error:', err);
-      return res.status(500).json({ error: err.message || 'Failed to create payment order.' });
+      return res.status(500).json({ error: 'Could not start the payment. Please try again.' });
     }
   });
 
-  // POST /api/payments/razorpay/verify — Client sends Razorpay callback data for server-side verification
+  // POST /api/payments/razorpay/verify — the browser/app sends ONLY Razorpay's three ids. Which bill, which child
+  // and how much always come from the stored order; the payment is fetched from Razorpay and must be captured.
   app.post('/api/payments/razorpay/verify', requireAuth, async (req: Request, res: Response) => {
     try {
       const { user, session } = getAuthContext(req);
       if (!user || !session) return res.status(401).json({ error: 'Unauthorized' });
-
-      const {
-        razorpay_order_id,
-        razorpay_payment_id,
-        razorpay_signature,
-        ledgerId,
-        studentId,
-      } = req.body;
-
-      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-        return res.status(400).json({ error: 'Missing Razorpay payment details.' });
-      }
-
-      // 1. Verify signature
-      let signatureValid = false;
-      try {
-        signatureValid = razorpayService.verifyPaymentSignature({
-          razorpay_order_id,
-          razorpay_payment_id,
-          razorpay_signature,
-        });
-      } catch {
-        signatureValid = false;
-      }
-
-      if (!signatureValid) {
-        logAudit(
-          user.name || 'Online',
-          session.role || 'PARENT',
-          'RAZORPAY_SIGNATURE_FAILED',
-          'FeePayment',
-          razorpay_payment_id,
-          `Signature verification FAILED for order ${razorpay_order_id}, payment ${razorpay_payment_id}`
-        );
-        return res.status(400).json({ error: 'Payment signature verification failed. Payment not recorded.' });
-      }
-
-      // 2. Fetch payment from Razorpay to confirm amount, captured status, and order match
-      const rpPayment = await razorpayService.fetchPayment(razorpay_payment_id);
-      if (!rpPayment.captured) {
-        return res.status(400).json({ error: 'Payment is not captured yet. Please wait or contact support.' });
-      }
-      if (rpPayment.order_id !== razorpay_order_id) {
-        return res.status(400).json({ error: 'Order ID mismatch. Payment not recorded.' });
-      }
-
-      // 2b. Full-balance payment: the order the server created says which child it is for, so the
-      // child is read from the order and never from the request.
-      if (req.body.payAll === true || req.body.payAll === 'true' || rpPayment.notes?.payAll === '1') {
-        let orderNotes: Record<string, string> = {};
-        try {
-          orderNotes = (await razorpayService.fetchOrder(razorpay_order_id)).notes || {};
-        } catch (orderErr: any) {
-          console.error('[Razorpay] could not read order for full payment:', orderErr?.message);
-          return res.status(503).json({ error: 'Your payment was received but could not be confirmed yet. Please open Fees again in a minute; do not pay twice.' });
-        }
-        if (orderNotes.payAll === '1' && orderNotes.studentId) {
-          const accessError = studentFeeAccessError(user, session, orderNotes.studentId);
-          if (accessError) return res.status(403).json({ error: accessError });
-          const outcome = await settleFullPayment({
-            studentId: orderNotes.studentId,
-            orderId: razorpay_order_id,
-            paymentId: razorpay_payment_id,
-            paidPaise: Math.round(Number(rpPayment.amount) || 0),
-            source: 'verify',
-            actor: user.name || 'Razorpay Online',
-            role: session.role || 'PARENT',
-          });
-          if ('error' in outcome) return res.status(outcome.status).json({ error: outcome.error });
-          return res.json({
-            success: true,
-            payAll: true,
-            receiptNumber: outcome.payment.receiptNumber,
-            payment: outcome.payment,
-            receipt: outcome.payment,
-            ledgers: outcome.ledgers,
-            paidAmount: outcome.paidRupees,
-            unallocatedAmount: outcome.unallocatedRupees,
-            ...(outcome.replay ? { isIdempotentReplay: true } : {}),
-          });
-        }
-      }
-
-      // 3. Find the ledger this payment is for
-      const effLedgerId = ledgerId || rpPayment.notes?.ledgerId;
-      const effStudentId = studentId || rpPayment.notes?.studentId;
-
-      if (!effLedgerId) {
-        return res.status(400).json({ error: 'Cannot identify fee bill for this payment.' });
-      }
-
-      // 4. Idempotency: check if we already processed this payment
-      const idemKey = `rzp-${razorpay_payment_id}`;
-      if (processedFeePaymentsCache.has(idemKey)) {
-        const cached = processedFeePaymentsCache.get(idemKey)!;
-        return res.json({
-          success: true,
-          ledger: cached.ledger,
-          payment: cached.payment,
-          receipt: cached.payment,
-          isIdempotentReplay: true,
-        });
-      }
-
-      // Also check feePayments for already-recorded transaction
-      const alreadyRecorded = feePayments.find(
-        (p) => p.transactionReference === razorpay_payment_id ||
-               (p as any).razorpayPaymentId === razorpay_payment_id
+      const out = await verifyCheckout(
+        { orderId: req.body?.razorpay_order_id, paymentId: req.body?.razorpay_payment_id, signature: req.body?.razorpay_signature },
+        { actor: user.name || user.username || 'Online', role: String(session.role || 'PARENT'), mayPayFor: mayPayFor(req) }
       );
-      if (alreadyRecorded) {
-        return res.json({
-          success: true,
-          payment: alreadyRecorded,
-          receipt: alreadyRecorded,
-          isIdempotentReplay: true,
-          message: 'Payment was already recorded.',
-        });
-      }
-
-      // 5. Verify amount matches server-known pending amount (within ₹1 tolerance for rounding)
-      const ledgerIdx = feeLedgers.findIndex((l) => l.id === effLedgerId);
-      if (ledgerIdx === -1) {
-        return res.status(404).json({ error: 'Fee bill not found.' });
-      }
-      const ledger = feeLedgers[ledgerIdx];
-
-      const paidAmountRupees = rpPayment.amount / 100;
-      const pendingBefore = ledger.pendingAmount !== undefined
-        ? Math.max(0, Number(ledger.pendingAmount))
-        : Math.max(0, (Number(ledger.total) || Number(ledger.amount) || 0) - (Number(ledger.paidAmount) || 0));
-
-      // Amount must match within ₹1 (to handle minor rounding) and not exceed pending
-      if (Math.abs(paidAmountRupees - pendingBefore) > 1 && paidAmountRupees > pendingBefore + 1) {
-        logAudit(
-          user.name || 'Online',
-          session.role || 'PARENT',
-          'RAZORPAY_AMOUNT_MISMATCH',
-          'FeePayment',
-          razorpay_payment_id,
-          `Amount mismatch: paid ₹${paidAmountRupees} but pending was ₹${pendingBefore} for ledger ${effLedgerId}`
-        );
-        // Still record if paid amount <= pending (partial payment is okay)
-        if (paidAmountRupees > pendingBefore + 1) {
-          return res.status(400).json({
-            error: `Amount mismatch: Paid ₹${paidAmountRupees} but outstanding is ₹${pendingBefore}. Contact school office.`,
-          });
-        }
-      }
-
-      // 6. Record payment (reuse existing fee collection logic)
-      const actualPaid = Math.min(paidAmountRupees, pendingBefore);
-      const updatedPending = Math.max(0, pendingBefore - actualPaid);
-      const updatedPaid = (Number(ledger.paidAmount) || 0) + actualPaid;
-      const isPastDue = ledger.dueDate ? new Date(ledger.dueDate) < new Date(new Date().toDateString()) : false;
-      const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
-        updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING';
-
-      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
-      const pDate = new Date().toISOString().substring(0, 10);
-
-      feeLedgers[ledgerIdx] = {
-        ...ledger,
-        paidAmount: updatedPaid,
-        pendingAmount: updatedPending,
-        status: updatedStatus,
-        paymentDate: pDate,
-        receiptNumber,
-        paymentMethod: 'ONLINE',
-        transactionReference: razorpay_payment_id,
-        collectedBy: 'Razorpay Online',
-        remarks: `Online payment via Razorpay (Order: ${razorpay_order_id})`,
-        updatedAt: new Date().toISOString(),
-      };
-
-      const paymentRecord: FeePayment = {
-        id: `fp-rzp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-        receiptNumber,
-        studentId: effStudentId || ledger.studentId,
-        studentName: ledger.studentName,
-        admissionNumber: ledger.admissionNumber,
-        className: ledger.className,
-        section: ledger.section,
-        amount: actualPaid,
-        feeType: ledger.feeType,
-        academicSession: ledger.academicSession,
-        paymentMethod: 'ONLINE',
-        transactionReference: razorpay_payment_id,
-        paymentDate: pDate,
-        collectedBy: 'Razorpay Online',
-        discount: 0,
-        fine: 0,
-        remarks: `Online payment via Razorpay (Order: ${razorpay_order_id})`,
-        invoiceNumber: ledger.invoiceNumber || ledger.id,
-        ledgerId: ledger.id,
-        balanceDue: updatedPending,
-        totalBill: Number(ledger.total) || Number(ledger.amount) || 0,
-        baseDue: pendingBefore,
-        feeMonth: ledger.feeMonth || ledger.monthYear,
-        billingPeriod: ledger.billingPeriod || ledger.feeMonth,
-        razorpayOrderId: razorpay_order_id,
-        razorpayPaymentId: razorpay_payment_id,
-      } as any;
-
-      feePayments.unshift(paymentRecord);
-
-      // Update in-memory Razorpay order tracker
-      for (const [k, v] of razorpayOrdersMap.entries()) {
-        if (v.orderId === razorpay_order_id) {
-          v.status = 'paid';
-          v.paymentId = razorpay_payment_id;
-          v.receiptNumber = receiptNumber;
-          break;
-        }
-      }
-
-      // Persist
-      try {
-        await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]]);
-        await persistentStorage.saveFeePayments([paymentRecord]);
-      } catch (saveErr) {
-        console.error('[Razorpay] MongoDB save error:', saveErr);
-        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
-        persistentStorage.saveFeePaymentsToDisk(feePayments);
-      }
-
-      // Idempotency cache
-      processedFeePaymentsCache.set(idemKey, {
-        timestamp: Date.now(),
-        ledger: feeLedgers[ledgerIdx],
-        payment: paymentRecord,
-      });
-
-      logAudit(
-        user.name || 'Razorpay Online',
-        session.role || 'PARENT',
-        'RAZORPAY_PAYMENT_VERIFIED',
-        'FeePayment',
-        receiptNumber,
-        `Online payment ₹${actualPaid} verified & recorded — ${ledger.studentName} (${razorpay_payment_id})`
-      );
-
-      broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
-        studentId: ledger.studentId,
-        description: `Online fee ₹${actualPaid} received from ${ledger.studentName} (${receiptNumber})`,
-      });
-      broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', feeLedgers[ledgerIdx], {
-        studentId: ledger.studentId,
-      });
-
-      return res.json({
-        success: true,
-        ledger: feeLedgers[ledgerIdx],
-        payment: paymentRecord,
-        receipt: paymentRecord,
-        receiptNumber,
-      });
+      return res.status(out.status).json(out.body);
     } catch (err: any) {
       console.error('[Razorpay] verify error:', err);
-      return res.status(500).json({ error: err.message || 'Payment verification failed.' });
+      return res.status(500).json({ success: false, error: 'Payment verification failed. If money was deducted, it will be confirmed automatically.' });
     }
   });
 
-  // POST /api/payments/razorpay/webhook — Razorpay server-to-server webhook
-  // Raw body is captured by the middleware registered before express.json()
+  // POST /api/payments/razorpay/checkout-verify — same as /verify, for the phone's hosted checkout page, which
+  // carries the short-lived checkout token from create-order instead of the app's login token.
+  app.post('/api/payments/razorpay/checkout-verify', async (req: Request, res: Response) => {
+    try {
+      const tok = readCheckoutToken(req.body?.checkoutToken, req.body?.razorpay_order_id);
+      if (!tok) return res.status(401).json({ success: false, error: 'This payment page has expired. Open Fees in the app again.' });
+      const out = await verifyCheckout(
+        { orderId: req.body?.razorpay_order_id, paymentId: req.body?.razorpay_payment_id, signature: req.body?.razorpay_signature },
+        { actor: tok.un || 'Parent (app)', role: 'PARENT', mayPayFor: (sid) => (sid === tok.sid ? null : 'Forbidden: this payment page is for another student.') }
+      );
+      return res.status(out.status).json(out.body);
+    } catch (err: any) {
+      console.error('[Razorpay] checkout-verify error:', err);
+      return res.status(500).json({ success: false, error: 'Payment verification failed. If money was deducted, it will be confirmed automatically.' });
+    }
+  });
+
+  const orderAccess = async (req: Request, res: Response): Promise<PaymentOrderRecord | null> => {
+    const { user, session } = getAuthContext(req);
+    if (!user || !session) { res.status(401).json({ success: false, error: 'Unauthorized' }); return null; }
+    const orderId = String(req.params.orderId || '');
+    const rec = findOrder(orderId) || (await persistentStorage.findPaymentOrderInDb(orderId)) || null;
+    if (!rec) { res.status(404).json({ success: false, error: 'Payment order not found.' }); return null; }
+    if (!findOrder(orderId)) paymentOrders.unshift(rec as PaymentOrderRecord);
+    const accessError = studentFeeAccessError(user, session, rec.studentId);
+    if (accessError) { res.status(403).json({ success: false, error: accessError }); return null; }
+    return rec as PaymentOrderRecord;
+  };
+
+  // GET /api/payments/razorpay/orders/:orderId — the SERVER's verified status (reconciled with Razorpay if still open)
+  const orderStatusHandler = async (req: Request, res: Response) => {
+    try {
+      const rec = await orderAccess(req, res);
+      if (!rec) return;
+      const refreshed = (rec.status !== 'SUCCESS' && rec.status !== 'REFUNDED') || req.query.refresh === '1'
+        ? await reconcileOrder(rec.orderId)
+        : rec;
+      return res.json(orderView(refreshed || rec));
+    } catch (err: any) {
+      console.error('[Razorpay] status error:', err);
+      return res.status(500).json({ success: false, error: 'Could not check the payment.' });
+    }
+  };
+  app.get('/api/payments/razorpay/orders/:orderId', requireAuth, orderStatusHandler);
+  // Kept for app builds already installed; now answers from the server's own record, not Razorpay's order status.
+  app.get('/api/payments/razorpay/status/:orderId', requireAuth, orderStatusHandler);
+
+  // POST /api/payments/razorpay/orders/:orderId/cancel — the payer closed checkout (or it reported a failure).
+  // The gateway is checked first: if the money was in fact captured, the payment is booked instead.
+  app.post('/api/payments/razorpay/orders/:orderId/cancel', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const rec = await orderAccess(req, res);
+      if (!rec) return;
+      const payerSaid = req.body?.reason === 'failed' ? 'failed' : 'dismissed';
+      const { user, session } = getAuthContext(req);
+      const next = isOpen(rec) ? await reconcileOrder(rec.orderId, { payerSaid, actor: user?.name || 'Online', role: String(session?.role || 'PARENT') }) : rec;
+      return res.json(orderView(next || rec));
+    } catch (err: any) {
+      console.error('[Razorpay] cancel error:', err);
+      return res.status(500).json({ success: false, error: 'Could not update the payment.' });
+    }
+  });
+
+  // GET /api/payments/razorpay/orders?studentId= — this child's recent online payments, open ones re-checked.
+  // Lets the website/app show the real state after a refresh, a closed tab or a killed app.
+  app.get('/api/payments/razorpay/orders', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { user, session } = getAuthContext(req);
+      const studentId = String(req.query.studentId || '');
+      if (!studentId) return res.status(400).json({ success: false, error: 'studentId is required.' });
+      const accessError = studentFeeAccessError(user, session, studentId);
+      if (accessError) return res.status(403).json({ success: false, error: accessError });
+      const since = Date.now() - 7 * 86400000;
+      const mine = paymentOrders.filter((o) => o.studentId === studentId && new Date(o.createdAt).getTime() >= since);
+      for (const o of mine.filter((o) => isOpen(o)).slice(0, 3)) await reconcileOrder(o.orderId, { throttle: true });
+      const list = paymentOrders
+        .filter((o) => o.studentId === studentId && new Date(o.createdAt).getTime() >= since)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 20)
+        .map(orderView);
+      return res.json({ success: true, orders: list, open: list.filter((o) => o.paymentStatus === 'INITIATED' || o.paymentStatus === 'PENDING') });
+    } catch (err: any) {
+      console.error('[Razorpay] list orders error:', err);
+      return res.status(500).json({ success: false, error: 'Could not load payments.' });
+    }
+  });
+
+  // POST /api/payments/razorpay/webhook — Razorpay server-to-server. Raw body (captured before express.json)
+  // is HMAC-checked with RAZORPAY_WEBHOOK_SECRET. Each event id is processed once; a processing error returns
+  // 500 so Razorpay retries. payment.authorized never clears a fee.
   app.post('/api/payments/razorpay/webhook', async (req: Request, res: Response) => {
+    const signature = String(req.headers['x-razorpay-signature'] || '');
+    if (!Buffer.isBuffer(req.body)) {
+      return res.status(400).json({ error: 'Webhook body must be raw JSON.' });
+    }
+    const rawBody: Buffer = req.body;
+    if (!signature || !razorpayService.verifyWebhookSignature(rawBody, signature)) {
+      console.warn('[Razorpay Webhook] Invalid signature — ignored');
+      logAudit('Razorpay Webhook', 'SYSTEM', 'RAZORPAY_WEBHOOK_REJECTED', 'Webhook', String(req.headers['x-razorpay-event-id'] || ''), 'Webhook with a missing or invalid signature was rejected.');
+      return res.status(400).json({ error: 'Invalid webhook signature' });
+    }
+    const eventId = String(req.headers['x-razorpay-event-id'] || '') || `sha256:${crypto.createHash('sha256').update(rawBody).digest('hex')}`;
+    if (processedWebhookEvents.has(eventId) || (await persistentStorage.isWebhookEventProcessed(eventId))) {
+      processedWebhookEvents.add(eventId);
+      return res.json({ status: 'ok', message: 'Already processed (duplicate event)' });
+    }
+    let event: any;
     try {
-      const signature = req.headers['x-razorpay-signature'] as string;
-      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body));
-
-      if (!signature || !razorpayService.verifyWebhookSignature(rawBody, signature)) {
-        console.warn('[Razorpay Webhook] Invalid signature');
-        return res.status(400).json({ error: 'Invalid webhook signature' });
+      event = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      return res.status(400).json({ error: 'Invalid JSON' });
+    }
+    const eventType = String(event?.event || '');
+    const payment = event?.payload?.payment?.entity || null;
+    const orderEntity = event?.payload?.order?.entity || null;
+    const orderId = String(payment?.order_id || orderEntity?.id || '');
+    try {
+      let outcome = 'ignored';
+      let receiptNumber: string | undefined;
+      const rec = orderId ? await getOrderRecord(orderId) : null;
+      if (!rec && ['payment.captured', 'order.paid', 'payment.authorized', 'payment.failed', 'refund.processed', 'payment.refunded'].includes(eventType)) {
+        outcome = 'unknown order';
+        logAudit('Razorpay Webhook', 'SYSTEM', 'RAZORPAY_WEBHOOK_UNKNOWN_ORDER', 'Webhook', eventId, `${eventType} for order ${orderId || '(none)'} that this school did not create. Nothing booked.`);
+      } else if (rec && (eventType === 'payment.captured' || eventType === 'order.paid') && payment) {
+        await setOrderStatus(rec.orderId, findOrder(rec.orderId)!.status, 'webhook attempt', { attempts: mergeAttempts(findOrder(rec.orderId)!, [payment]) });
+        const r = await settleOrder(rec.orderId, payment, 'webhook', 'Razorpay Webhook', 'SYSTEM');
+        outcome = r.kind === 'rejected' ? `rejected: ${r.code}` : r.kind;
+        receiptNumber = r.order.receiptNumber;
+        if (r.kind === 'rejected' && r.code === 'NOT_CAPTURED') await setOrderStatus(rec.orderId, 'PENDING', 'webhook: not captured yet');
+      } else if (rec && eventType === 'payment.authorized' && payment) {
+        // Authorised is NOT paid: the bank can still drop it. Only remember that money is on its way.
+        await setOrderStatus(rec.orderId, 'PENDING', `payment ${payment.id} authorised, waiting for capture`, { attempts: mergeAttempts(findOrder(rec.orderId)!, [payment]) });
+        outcome = 'pending';
+      } else if (rec && eventType === 'payment.failed' && payment) {
+        await setOrderStatus(rec.orderId, 'FAILED', `payment ${payment.id} failed: ${payment.error_description || 'unknown reason'}`, { attempts: mergeAttempts(findOrder(rec.orderId)!, [payment]) });
+        outcome = 'failed';
+      } else if (rec && (eventType === 'refund.processed' || eventType === 'payment.refunded') && payment) {
+        const cur = findOrder(rec.orderId)!;
+        const full = Number(payment.amount_refunded || 0) >= Number(payment.amount || 0);
+        if (cur.status === 'SUCCESS' && cur.paymentId === payment.id && full) {
+          await setOrderStatus(rec.orderId, 'REFUNDED', 'refunded at Razorpay', { reconciliationRequired: true, reconciliationNote: 'Refunded at Razorpay. Reverse the receipt in Fees → Refund if the fee should be owed again.' });
+          outcome = 'refunded';
+        } else {
+          logAudit('Razorpay Webhook', 'SYSTEM', 'RAZORPAY_PARTIAL_REFUND', 'PaymentOrder', rec.orderId, `Refund of ₹${toRupees(Number(payment.amount_refunded || 0))} on payment ${payment.id}. Fee ledger not changed automatically.`);
+          outcome = 'refund noted';
+        }
       }
-
-      const event = JSON.parse(rawBody.toString());
-      const eventType = event.event;
-
-      console.log(`[Razorpay Webhook] Received event: ${eventType}`);
-
-      if (eventType === 'payment.captured') {
-        const payment = event.payload?.payment?.entity;
-        if (!payment) return res.json({ status: 'ok', message: 'No payment entity' });
-
-        const paymentId = payment.id;
-        const orderId = payment.order_id;
-        const amountRupees = payment.amount / 100;
-        const notes = payment.notes || {};
-
-        // Idempotency check
-        const idemKey = `rzp-${paymentId}`;
-        if (processedFeePaymentsCache.has(idemKey)) {
-          return res.json({ status: 'ok', message: 'Already processed' });
-        }
-        const alreadyRecorded = feePayments.find(
-          (p) => p.transactionReference === paymentId || (p as any).razorpayPaymentId === paymentId
-        );
-        if (alreadyRecorded) {
-          return res.json({ status: 'ok', message: 'Already recorded' });
-        }
-
-        // Full-balance payment ("Pay full"): the order made by the server names the child. Payment notes
-        // do not always carry the order's notes, so read the order itself when they are missing.
-        let orderNotes: Record<string, string> = notes;
-        if (notes.payAll !== '1' && !notes.ledgerId && orderId) {
-          try {
-            orderNotes = (await razorpayService.fetchOrder(orderId)).notes || {};
-          } catch (orderErr: any) {
-            console.warn('[Razorpay Webhook] could not read order', orderId, orderErr?.message);
-            orderNotes = {};
-          }
-        }
-        if (orderNotes.payAll === '1' && orderNotes.studentId) {
-          const outcome = await settleFullPayment({
-            studentId: orderNotes.studentId,
-            orderId,
-            paymentId,
-            paidPaise: Math.round(Number(payment.amount) || 0),
-            source: 'webhook',
-            actor: 'Razorpay Webhook',
-            role: 'SYSTEM',
-          });
-          if ('error' in outcome) return res.json({ status: 'ok', message: outcome.error });
-          return res.json({ status: 'ok', receiptNumber: outcome.payment.receiptNumber });
-        }
-
-        // Find ledger
-        const ledgerId = notes.ledgerId;
-        if (!ledgerId) {
-          console.warn(`[Razorpay Webhook] No ledgerId in payment notes for ${paymentId}`);
-          return res.json({ status: 'ok', message: 'No ledgerId in notes — manual reconciliation required' });
-        }
-
-        const ledgerIdx = feeLedgers.findIndex((l) => l.id === ledgerId);
-        if (ledgerIdx === -1) {
-          console.warn(`[Razorpay Webhook] Ledger ${ledgerId} not found for payment ${paymentId}`);
-          return res.json({ status: 'ok', message: 'Ledger not found' });
-        }
-
-        const ledger = feeLedgers[ledgerIdx];
-        const pendingBefore = ledger.pendingAmount !== undefined
-          ? Math.max(0, Number(ledger.pendingAmount))
-          : Math.max(0, (Number(ledger.total) || Number(ledger.amount) || 0) - (Number(ledger.paidAmount) || 0));
-
-        if (pendingBefore <= 0) {
-          return res.json({ status: 'ok', message: 'Bill already paid' });
-        }
-
-        const actualPaid = Math.min(amountRupees, pendingBefore);
-        const updatedPending = Math.max(0, pendingBefore - actualPaid);
-        const updatedPaid = (Number(ledger.paidAmount) || 0) + actualPaid;
-        const isPastDue = ledger.dueDate ? new Date(ledger.dueDate) < new Date(new Date().toDateString()) : false;
-        const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
-          updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING';
-
-        const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
-        const pDate = new Date().toISOString().substring(0, 10);
-
-        feeLedgers[ledgerIdx] = {
-          ...ledger,
-          paidAmount: updatedPaid,
-          pendingAmount: updatedPending,
-          status: updatedStatus,
-          paymentDate: pDate,
-          receiptNumber,
-          paymentMethod: 'ONLINE',
-          transactionReference: paymentId,
-          collectedBy: 'Razorpay Webhook',
-          remarks: `Webhook: Online payment via Razorpay (Order: ${orderId})`,
-          updatedAt: new Date().toISOString(),
-        };
-
-        const paymentRecord: FeePayment = {
-          id: `fp-rzp-wh-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-          receiptNumber,
-          studentId: notes.studentId || ledger.studentId,
-          studentName: notes.studentName || ledger.studentName,
-          admissionNumber: notes.admissionNumber || ledger.admissionNumber,
-          className: notes.className || ledger.className,
-          section: notes.section || ledger.section,
-          amount: actualPaid,
-          feeType: ledger.feeType,
-          academicSession: ledger.academicSession,
-          paymentMethod: 'ONLINE',
-          transactionReference: paymentId,
-          paymentDate: pDate,
-          collectedBy: 'Razorpay Webhook',
-          discount: 0,
-          fine: 0,
-          remarks: `Webhook: Online payment (Order: ${orderId})`,
-          invoiceNumber: ledger.invoiceNumber || ledger.id,
-          ledgerId: ledger.id,
-          balanceDue: updatedPending,
-          totalBill: Number(ledger.total) || Number(ledger.amount) || 0,
-          baseDue: pendingBefore,
-          feeMonth: ledger.feeMonth || ledger.monthYear,
-          billingPeriod: ledger.billingPeriod || ledger.feeMonth,
-          razorpayOrderId: orderId,
-          razorpayPaymentId: paymentId,
-        } as any;
-
-        feePayments.unshift(paymentRecord);
-
-        try {
-          await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]]);
-          await persistentStorage.saveFeePayments([paymentRecord]);
-        } catch (saveErr) {
-          console.error('[Razorpay Webhook] MongoDB save error:', saveErr);
-          persistentStorage.saveFeeLedgersToDisk(feeLedgers);
-          persistentStorage.saveFeePaymentsToDisk(feePayments);
-        }
-
-        processedFeePaymentsCache.set(idemKey, {
-          timestamp: Date.now(),
-          ledger: feeLedgers[ledgerIdx],
-          payment: paymentRecord,
-        });
-
-        logAudit(
-          'Razorpay Webhook',
-          'SYSTEM',
-          'RAZORPAY_WEBHOOK_PAYMENT',
-          'FeePayment',
-          receiptNumber,
-          `Webhook: ₹${actualPaid} captured for ${ledger.studentName} (${paymentId})`
-        );
-
-        broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
-          studentId: ledger.studentId,
-          description: `Online fee ₹${actualPaid} received from ${ledger.studentName}`,
-        });
-        broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', feeLedgers[ledgerIdx], {
-          studentId: ledger.studentId,
-        });
-
-        return res.json({ status: 'ok', receiptNumber });
-      }
-
-      if (eventType === 'payment.failed') {
-        const payment = event.payload?.payment?.entity;
-        if (payment) {
-          logAudit(
-            'Razorpay Webhook',
-            'SYSTEM',
-            'RAZORPAY_PAYMENT_FAILED',
-            'FeePayment',
-            payment.id,
-            `Payment failed: ${payment.error_description || 'Unknown reason'} (Order: ${payment.order_id})`
-          );
-          // Mark in-memory order as failed
-          for (const [, v] of razorpayOrdersMap.entries()) {
-            if (v.orderId === payment.order_id) {
-              v.status = 'failed';
-              break;
-            }
-          }
-        }
-        return res.json({ status: 'ok' });
-      }
-
-      // Other events — log and acknowledge
-      console.log(`[Razorpay Webhook] Unhandled event type: ${eventType}`);
-      return res.json({ status: 'ok' });
+      processedWebhookEvents.add(eventId);
+      const entry = { eventId, event: eventType, orderId, paymentId: payment?.id || '', outcome, receivedAt: new Date().toISOString(), processedAt: new Date().toISOString() };
+      webhookEventLog.push(entry);
+      if (webhookEventLog.length > 5000) webhookEventLog = webhookEventLog.slice(-5000);
+      await persistentStorage.recordWebhookEvent(entry, webhookEventLog);
+      return res.json({ status: 'ok', outcome, ...(receiptNumber ? { receiptNumber } : {}) });
     } catch (err: any) {
-      console.error('[Razorpay Webhook] Error:', err);
-      // Always return 200 to Razorpay to prevent retries for parsing errors
-      return res.json({ status: 'error', message: err.message });
+      console.error('[Razorpay Webhook] processing error (Razorpay will retry):', err);
+      return res.status(500).json({ status: 'error', message: 'Processing failed; please retry.' });
     }
   });
 
-  // GET /api/payments/razorpay/status/:orderId — Check order payment status
-  app.get('/api/payments/razorpay/status/:orderId', requireAuth, async (req: Request, res: Response) => {
-    try {
-      const { orderId } = req.params;
-      if (!razorpayService.isRazorpayConfigured()) {
-        return res.status(503).json({ error: 'Razorpay not configured.' });
-      }
-      const order = await razorpayService.fetchOrder(orderId);
-      return res.json({
-        orderId: order.id,
-        status: order.status,
-        amountPaise: order.amount,
-        amountPaid: order.amount_paid,
-        amountDue: order.amount_due,
-        currency: order.currency,
-      });
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+  // Background reconciliation: open orders are re-checked with Razorpay, so a payment captured while the payer's
+  // browser/app was closed (and whose webhook was lost) is still booked, and abandoned orders expire.
+  const reconcileSweep = async () => {
+    if (!razorpayService.isRazorpayConfigured()) return;
+    const now = Date.now();
+    const due = paymentOrders
+      .filter((o) => {
+        const age = now - new Date(o.createdAt).getTime();
+        if (isOpen(o)) return age > 2 * 60 * 1000 && age < 7 * 86400000;
+        return (o.status === 'CANCELLED' || o.status === 'FAILED' || o.status === 'EXPIRED') && age < 2 * 86400000 &&
+          (!o.lastReconciledAt || now - new Date(o.lastReconciledAt).getTime() > 30 * 60 * 1000);
+      })
+      .slice(0, 25);
+    for (const o of due) {
+      try { await reconcileOrder(o.orderId); } catch (err: any) { console.warn('[Razorpay] sweep:', o.orderId, err?.message); }
     }
-  });
+  };
+  const sweepTimer = setInterval(() => { reconcileSweep().catch(() => undefined); }, 5 * 60 * 1000);
+  if (typeof (sweepTimer as any).unref === 'function') (sweepTimer as any).unref();
+  setTimeout(() => { reconcileSweep().catch(() => undefined); }, 60 * 1000);
 
   // Escape HTML entities for safe embedding in the checkout page template
   function escapeHtml(str: string): string {
     return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
+  const jsString = (v: unknown) => JSON.stringify(String(v ?? '')).replace(/</g, '\\u003c');
 
-  // GET /api/payments/razorpay/checkout-page — Serves a self-contained HTML page
-  // for mobile (Expo) Razorpay Checkout. The mobile app opens this in the system
-  // browser. Query params: orderId, key, amount, name, description, prefillName,
-  // prefillEmail, prefillContact, ledgerId, studentId, token (auth).
+  // GET /api/payments/razorpay/checkout-page?orderId=…&ct=… — the hosted checkout page the mobile app opens in
+  // the phone's browser. Amount, key and description come from the server's stored order, not from the URL.
+  // (Older app builds still send `token` and display params; those are accepted but the amount is still the server's.)
   app.get('/api/payments/razorpay/checkout-page', async (req: Request, res: Response) => {
-    const { orderId, key, amount, name, description, prefillName, prefillEmail, prefillContact, ledgerId, studentId, token, payAll } = req.query as Record<string, string>;
-
-    if (!orderId || !key) {
-      return res.status(400).send('Missing required parameters.');
-    }
-
-    const amountPaise = parseInt(amount || '0', 10);
-    const displayAmount = (amountPaise / 100).toLocaleString('en-IN');
-
+    const q = req.query as Record<string, string>;
+    const orderId = String(q.orderId || '');
+    const ct = readCheckoutToken(q.ct, orderId);
+    const legacyToken = !ct ? String(q.token || '') : '';
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (!orderId || (!ct && !legacyToken)) return res.status(400).send('This payment link is not valid. Please open Fees in the app again.');
+    const rec = await getOrderRecord(orderId);
+    if (!rec || !razorpayService.isRazorpayConfigured()) return res.status(404).send('Payment order not found. Please open Fees in the app again.');
+    if (ct && ct.sid !== rec.studentId) return res.status(403).send('This payment link is not valid.');
+    const student = students.find((s) => s.id === rec.studentId) as any;
+    const name = schoolSettings.schoolName || 'School Fee Payment';
+    const description = rec.payAll ? `Full fee payment${rec.ledgerIds.length ? ` (${rec.ledgerIds.length} bill${rec.ledgerIds.length === 1 ? '' : 's'})` : ''}` : `Fee: ${feeLedgers.find((l) => l.id === rec.ledgerIds[0])?.feeMonth || 'School fee'}`;
+    const displayAmount = toRupees(rec.amountPaise).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+    const statusUrl = `/api/payments/razorpay/checkout-status?orderId=${encodeURIComponent(orderId)}`;
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
   <title>Fee Payment</title>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <style>
@@ -20036,95 +20033,74 @@ async function startServer() {
     .btn:disabled { background: #94a3b8; cursor: not-allowed; }
     .result { margin-top: 24px; padding: 16px; border-radius: 12px; font-size: 14px; }
     .success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .pending { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
     .error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
     .info { color: #64748b; font-size: 12px; margin-top: 16px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>${escapeHtml(name || 'School Fee Payment')}</h1>
-    <p class="desc">${escapeHtml(description || 'Fee Payment')}</p>
+    <h1>${escapeHtml(name)}</h1>
+    <p class="desc">${escapeHtml(description)}${student?.name ? ` — ${escapeHtml(String(student.name))}` : ''}</p>
     <div class="amount">₹${escapeHtml(displayAmount)}</div>
     <button class="btn" id="payBtn" onclick="startPay()">Pay Now</button>
     <div id="result"></div>
-    <p class="info" id="infoText">You will be redirected to Razorpay's secure payment page.</p>
+    <p class="info" id="infoText">You will be redirected to Razorpay's secure payment page. Your fee is marked paid only after the school server confirms the payment with Razorpay.</p>
   </div>
   <script>
-    var paid = false;
-    var lastReceipt = '';
-    function downloadReceipt() {
-      if (!lastReceipt) return;
-      var btn = document.getElementById('rcptBtn');
-      var note = document.getElementById('rcptNote');
-      btn.disabled = true;
-      note.textContent = 'Preparing your receipt...';
-      fetch('/api/fees/receipts/' + encodeURIComponent(lastReceipt) + '/link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ${escapeHtml(token || '')}' },
-        body: '{}',
-      })
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        btn.disabled = false;
-        if (d && d.url) { note.textContent = ''; window.location.href = d.url; }
-        else { note.textContent = (d && d.error) || 'Could not prepare the receipt. You can download it from the app.'; }
-      })
-      .catch(function() { btn.disabled = false; note.textContent = 'Could not prepare the receipt. You can download it from the app.'; });
+    var CT = ${jsString(ct ? q.ct : '')};
+    var LEGACY = ${jsString(legacyToken)};
+    var ORDER = ${jsString(orderId)};
+    var finished = false;
+    function show(kind, html, info) {
+      document.getElementById('result').innerHTML = '<div class="result ' + kind + '">' + html + '</div>';
+      document.getElementById('infoText').textContent = info || '';
+    }
+    function verifyCall(response) {
+      var body = { razorpay_order_id: response.razorpay_order_id, razorpay_payment_id: response.razorpay_payment_id, razorpay_signature: response.razorpay_signature };
+      if (CT) { body.checkoutToken = CT; return fetch('/api/payments/razorpay/checkout-verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+      return fetch('/api/payments/razorpay/verify', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + LEGACY }, body: JSON.stringify(body) });
+    }
+    function pollStatus(n) {
+      if (!CT) { show('pending', '<strong>Confirming your payment…</strong>', 'Return to the app; your fee will update once the bank confirms it. Please do not pay again.'); return; }
+      fetch(${jsString(statusUrl)} + '&ct=' + encodeURIComponent(CT)).then(function(r) { return r.json(); }).then(function(d) {
+        if (d && d.paymentStatus === 'SUCCESS') { show('success', '<strong>Payment successful!</strong><br/>' + (d.receiptNumber ? 'Receipt: ' + d.receiptNumber : ''), 'Close this tab to return to the app.'); finished = true; }
+        else if (n > 0) setTimeout(function() { pollStatus(n - 1); }, 3000);
+        else show('pending', '<strong>Payment is being confirmed</strong><br/>' + ((d && d.message) || ''), 'Return to the app. Please do not pay again.');
+      }).catch(function() { if (n > 0) setTimeout(function() { pollStatus(n - 1); }, 3000); });
     }
     function startPay() {
       document.getElementById('payBtn').disabled = true;
       var options = {
-        key: '${escapeHtml(key)}',
-        amount: ${amountPaise},
+        key: ${jsString(razorpayService.getPublicKeyId())},
+        amount: ${rec.amountPaise},
         currency: 'INR',
-        name: '${escapeHtml(name || 'School Fee Payment').replace(/'/g, "\\'")}',
-        description: '${escapeHtml(description || '').replace(/'/g, "\\'")}',
-        order_id: '${escapeHtml(orderId)}',
-        prefill: {
-          name: '${escapeHtml(prefillName || '').replace(/'/g, "\\'")}',
-          email: '${escapeHtml(prefillEmail || '').replace(/'/g, "\\'")}',
-          contact: '${escapeHtml(prefillContact || '').replace(/'/g, "\\'")}',
-        },
-        notes: { ledgerId: '${escapeHtml(ledgerId || '')}', studentId: '${escapeHtml(studentId || '')}' },
+        name: ${jsString(name)},
+        description: ${jsString(description)},
+        order_id: ORDER,
+        prefill: { name: ${jsString(student?.name || '')}, email: ${jsString(student?.email || student?.parentEmail || '')}, contact: ${jsString(student?.fatherMobile || student?.parentPhone || student?.mobile || '')} },
         theme: { color: '#1e40af' },
         handler: function(response) {
-          paid = true;
-          document.getElementById('result').innerHTML = '<div class="result success"><strong>Payment received!</strong><br/>Verifying with school server...</div>';
-          document.getElementById('infoText').textContent = 'Please wait while we verify your payment...';
-          // Verify on server
-          fetch('/api/payments/razorpay/verify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ${escapeHtml(token || '')}' },
-            body: JSON.stringify({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              ledgerId: '${escapeHtml(ledgerId || '')}',
-              studentId: '${escapeHtml(studentId || '')}',
-              payAll: ${payAll === '1' ? 'true' : 'false'},
-            }),
-          })
-          .then(function(r) { return r.json(); })
-          .then(function(data) {
-            if (data.success) {
-              lastReceipt = data.receiptNumber || '';
-              document.getElementById('result').innerHTML = '<div class="result success"><strong>Payment successful!</strong><br/>Receipt: ' + lastReceipt + '<br/><br/><button class="btn" id="rcptBtn" onclick="downloadReceipt()">Download receipt</button><div id="rcptNote" class="info"></div><br/>You can also close this page and return to the app.</div>';
-              document.getElementById('infoText').textContent = 'Payment verified. Close this tab to return to the app.';
-            } else {
-              document.getElementById('result').innerHTML = '<div class="result error"><strong>Verification issue</strong><br/>' + (data.error || 'Please contact the school office.') + '</div>';
-              document.getElementById('infoText').textContent = 'If payment was deducted, it will be reconciled automatically. Contact school if needed.';
-            }
-          })
-          .catch(function() {
-            document.getElementById('result').innerHTML = '<div class="result error"><strong>Could not verify payment</strong><br/>Your payment was received. The school will verify it shortly. Contact school office if needed.</div>';
-            document.getElementById('infoText').textContent = '';
-          });
+          finished = true;
+          show('pending', '<strong>Verifying your payment with the school server…</strong>', 'Please wait. Do not close this page.');
+          verifyCall(response)
+            .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, status: r.status, d: d }; }); })
+            .then(function(x) {
+              if (x.ok && x.d && x.d.success && x.d.paymentStatus === 'SUCCESS') {
+                show('success', '<strong>Payment successful!</strong><br/>Receipt: ' + (x.d.receiptNumber || ''), 'Payment verified. Close this tab to return to the app.');
+              } else if (x.status === 202) {
+                show('pending', '<strong>Payment is being confirmed</strong><br/>' + (x.d && (x.d.error || x.d.message) || ''), 'Return to the app. Please do not pay again.');
+              } else {
+                show('error', '<strong>Payment not confirmed</strong><br/>' + ((x.d && x.d.error) || 'Please contact the school office.'), 'If money was deducted, the school server will confirm it automatically.');
+              }
+            })
+            .catch(function() { pollStatus(5); });
         },
         modal: {
           ondismiss: function() {
-            if (!paid) {
+            if (!finished) {
               document.getElementById('payBtn').disabled = false;
-              document.getElementById('result').innerHTML = '<div class="result error">Payment was cancelled. You can try again.</div>';
+              show('error', 'Payment was not completed. No fee was marked as paid.', 'You can try again.');
             }
           },
           confirm_close: true,
@@ -20132,17 +20108,27 @@ async function startServer() {
       };
       var rzp = new Razorpay(options);
       rzp.on('payment.failed', function(response) {
-        document.getElementById('payBtn').disabled = false;
-        document.getElementById('result').innerHTML = '<div class="result error"><strong>Payment failed</strong><br/>' + (response.error && response.error.description ? response.error.description : 'Please try again.') + '</div>';
+        show('error', '<strong>Payment failed</strong><br/>' + (response.error && response.error.description ? response.error.description : 'Please try again.'), 'No fee was marked as paid.');
       });
       rzp.open();
     }
   </script>
 </body>
 </html>`;
-
-    res.setHeader('Content-Type', 'text/html');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.send(html);
+  });
+
+  // GET /api/payments/razorpay/checkout-status?orderId=…&ct=… — status for the hosted checkout page (checkout token).
+  app.get('/api/payments/razorpay/checkout-status', async (req: Request, res: Response) => {
+    const orderId = String(req.query.orderId || '');
+    const tok = readCheckoutToken(req.query.ct, orderId);
+    if (!tok) return res.status(401).json({ success: false, error: 'This payment page has expired.' });
+    const rec = findOrder(orderId);
+    if (!rec || rec.studentId !== tok.sid) return res.status(404).json({ success: false, error: 'Payment order not found.' });
+    const next = isOpen(rec) ? await reconcileOrder(orderId, { throttle: true }) : rec;
+    const v = orderView(next || rec);
+    return res.json({ success: true, orderId: v.orderId, paymentStatus: v.paymentStatus, receiptNumber: v.receiptNumber, message: v.message });
   });
 
   // ---- Fee receipt PDF ----

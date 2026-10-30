@@ -80,6 +80,8 @@ import {
   AuditLogModel,
   FileMetadataModel,
   HolidayModel,
+  PaymentOrderModel,
+  RazorpayWebhookEventModel,
 } from '../models/index.ts';
 
 class PersistentStorageManager {
@@ -2931,6 +2933,179 @@ class PersistentStorageManager {
       console.error('[PersistentStorage] Error saving website content to MongoDB:', err);
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Online payments (Razorpay): payment orders, webhook events, and the atomic settlement write
+  // ---------------------------------------------------------------------------
+
+  private stripMongo<T>(doc: any): T {
+    const { _id, __v, dbCreatedAt, dbUpdatedAt, ...rest } = doc || {};
+    return rest as T;
+  }
+
+  public async loadPaymentOrders(): Promise<any[]> {
+    if (this.isReady()) {
+      try {
+        const docs = await PaymentOrderModel.find().lean();
+        return docs.map((d: any) => this.stripMongo(d));
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice querying payment orders from MongoDB:', err?.message);
+      }
+    }
+    return this.loadJsonData<any[]>('paymentOrders.json', []);
+  }
+
+  /** Upserts one payment-order record. Never downgrades a SUCCESS/REFUNDED order in the database. */
+  public async savePaymentOrder(order: any): Promise<void> {
+    if (!this.isReady()) return;
+    const clean = this.stripMongo<any>(order);
+    try {
+      const terminal = clean.status === 'SUCCESS' || clean.status === 'REFUNDED';
+      const filter: any = terminal ? { orderId: clean.orderId } : { orderId: clean.orderId, status: { $nin: ['SUCCESS', 'REFUNDED'] } };
+      const r = await PaymentOrderModel.updateOne(filter, { $set: clean }, { upsert: false });
+      if (r.matchedCount === 0) {
+        await PaymentOrderModel.updateOne({ orderId: clean.orderId }, { $setOnInsert: clean }, { upsert: true });
+      }
+    } catch (err: any) {
+      console.error('[PersistentStorage] Payment order NOT saved to MongoDB:', err?.message);
+    }
+  }
+
+  public async findPaymentOrderInDb(orderId: string): Promise<any | null> {
+    if (!this.isReady()) return null;
+    try {
+      const doc = await PaymentOrderModel.findOne({ orderId }).lean();
+      return doc ? this.stripMongo(doc) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async loadProcessedWebhookEventIds(): Promise<string[]> {
+    if (this.isReady()) {
+      try {
+        const docs = await RazorpayWebhookEventModel.find({}, { eventId: 1 }).sort({ receivedAt: -1 }).limit(20000).lean();
+        return docs.map((d: any) => String(d.eventId));
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice querying webhook events from MongoDB:', err?.message);
+      }
+    }
+    return this.loadJsonData<any[]>('razorpayWebhookEvents.json', []).map((e: any) => String(e.eventId));
+  }
+
+  public async isWebhookEventProcessed(eventId: string): Promise<boolean> {
+    if (!this.isReady()) return false;
+    try {
+      return !!(await RazorpayWebhookEventModel.exists({ eventId }));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Records a processed webhook event. Returns false if it was already recorded (a retry or a duplicate). */
+  public async recordWebhookEvent(event: any, jsonLog: any[]): Promise<boolean> {
+    this.saveJsonData('razorpayWebhookEvents.json', jsonLog.slice(-5000));
+    if (!this.isReady()) return true;
+    try {
+      await RazorpayWebhookEventModel.create(this.stripMongo(event));
+      return true;
+    } catch (err: any) {
+      if (err?.code === 11000) return false;
+      console.error('[PersistentStorage] Webhook event NOT saved to MongoDB:', err?.message);
+      return true;
+    }
+  }
+
+  /**
+   * Indexes that stop the same Razorpay order / payment / webhook event from being stored twice. Built without
+   * touching existing data: if old duplicates already exist, the index is skipped and the duplicates are logged
+   * for the accounts office instead of being deleted.
+   */
+  public async ensureOnlinePaymentIndexes(): Promise<void> {
+    if (!this.isReady()) return;
+    const attempt = async (label: string, fn: () => Promise<unknown>) => {
+      try {
+        await fn();
+        console.log(`[PersistentStorage] Index ready: ${label}`);
+      } catch (err: any) {
+        console.error(`[PersistentStorage] Index NOT created (${label}): ${err?.message}. Existing records were left untouched; check for duplicates.`);
+      }
+    };
+    await attempt('payment_orders', () => PaymentOrderModel.createIndexes());
+    await attempt('razorpay_webhook_events', () => RazorpayWebhookEventModel.createIndexes());
+    await attempt('fee_payments.razorpayPaymentId (unique)', () =>
+      FeePaymentModel.collection.createIndex(
+        { razorpayPaymentId: 1 },
+        { unique: true, name: 'uniq_razorpay_payment', partialFilterExpression: { razorpayPaymentId: { $type: 'string', $gt: '' } } }
+      )
+    );
+  }
+
+  /**
+   * Writes one verified online payment in a single MongoDB transaction when the cluster supports it (Atlas
+   * replica sets do): the order is claimed for this payment id, the bills are updated, the receipt is
+   * inserted. Any duplicate (same payment id already booked) aborts the whole write.
+   * On a standalone server without transactions, the same steps run in order, guarded by the conditional
+   * claim on the order and the unique indexes, and reconciliation repairs anything left half-written.
+   */
+  public async commitOnlineSettlement(input: { order: any; ledgers: any[]; payment: any | null }): Promise<'transaction' | 'sequential' | 'local'> {
+    if (!this.isReady()) return 'local';
+    const order = this.stripMongo<any>(input.order);
+    const run = async (session?: mongoose.ClientSession) => {
+      const opts: any = session ? { session } : {};
+      const claim = await PaymentOrderModel.updateOne(
+        {
+          orderId: order.orderId,
+          status: { $ne: 'REFUNDED' },
+          $or: [{ paymentId: { $exists: false } }, { paymentId: null }, { paymentId: order.paymentId }],
+        },
+        { $set: order },
+        opts
+      );
+      if (claim.matchedCount === 0) {
+        const existing = await PaymentOrderModel.findOne({ orderId: order.orderId }, null, opts).lean();
+        if (existing) {
+          const err: any = new Error(`Order ${order.orderId} was already settled by payment ${(existing as any).paymentId}`);
+          err.code = 'SETTLEMENT_CONFLICT';
+          throw err;
+        }
+        await PaymentOrderModel.create([order], opts);
+      }
+      if (input.ledgers.length) {
+        await FeeLedgerModel.bulkWrite(
+          input.ledgers.map((l) => {
+            const clean = this.stripMongo<any>(l);
+            return { updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } };
+          }),
+          { ordered: true, ...opts }
+        );
+      }
+      if (input.payment) {
+        const { razorpayPaymentId, ...rest } = this.stripMongo<any>(input.payment);
+        const r = await FeePaymentModel.updateOne({ razorpayPaymentId }, { $setOnInsert: rest }, { upsert: true, ...opts });
+        if (!r.upsertedCount) {
+          const err: any = new Error(`Payment ${razorpayPaymentId} already has a receipt`);
+          err.code = 'SETTLEMENT_CONFLICT';
+          throw err;
+        }
+      }
+    };
+    let session: mongoose.ClientSession | null = null;
+    try {
+      session = await mongoose.startSession();
+      await session.withTransaction(() => run(session!));
+      return 'transaction';
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const unsupported = err?.code === 20 || /Transaction numbers are only allowed|replica set|does not support transactions/i.test(msg);
+      if (!unsupported) throw err;
+    } finally {
+      try { await session?.endSession(); } catch { /* ignore */ }
+    }
+    await run();
+    return 'sequential';
+  }
+
 }
 
 export const persistentStorage = new PersistentStorageManager();
