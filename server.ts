@@ -6638,12 +6638,14 @@ async function startServer() {
         permissions: effPerms,
         customPermissions: (a as any).permissions || [],
         deniedPermissions: (a as any).deniedPermissions || [],
+        avatar: (a as any).avatar || (a as any).photo || (a as any).photoFileKey || '',
       });
     });
 
-    // Staff
+    // Staff (support staff have no app login, so they have no access to configure)
     staff.forEach((s) => {
       const staffRole = (s.systemRole || s.role || 'TEACHER') as UserRole;
+      if (isNoLoginStaffRole(staffRole)) return;
       const effPerms = getEffectivePermissions(
         staffRole,
         (s as any).permissions || [],
@@ -6709,6 +6711,9 @@ async function startServer() {
 
     if (!newRole || !ROLE_HIERARCHY[newRole]) {
       return res.status(400).json({ success: false, error: `Invalid role: ${newRole}` });
+    }
+    if (isNoLoginStaffRole(newRole)) {
+      return res.status(400).json({ success: false, error: 'Support staff have no app login. Change it from the staff record (Teachers & Staff → Edit) instead.' });
     }
 
     const match = findAuthEntityById(id);
