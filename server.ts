@@ -164,6 +164,7 @@ import {
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 import { isNoLoginStaffRole } from './src/constants/staffRoles.ts';
+import { pickByPriority } from './server/services/authMatch.ts';
 
 // Central in-memory state for customized role permissions
 let customizedRolePermissions: Record<string, PermissionKey[]> = {};
@@ -771,11 +772,10 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
   }
 
   // 2. Check Teacher & Staff (Employee ID, Email, Phone)
-  const staffMember = staff.find(
-    (st) =>
-      (st.employeeId && st.employeeId.toLowerCase() === idClean) ||
-      (st.email && st.email.toLowerCase() === idClean) ||
-      (phoneClean.length >= 10 && normalizePhone(st.phone) === phoneClean)
+  const staffMember = pickByPriority(
+    staff,
+    [(st) => !!st.employeeId && st.employeeId.toLowerCase() === idClean],
+    [(st) => !!st.email && st.email.toLowerCase() === idClean, (st) => phoneClean.length >= 10 && normalizePhone(st.phone) === phoneClean]
   );
   if (staffMember) {
     const role = (staffMember.systemRole || 'TEACHER') as UserRole;
@@ -3053,10 +3053,37 @@ async function startServer() {
         queryFilters.push({ phone: cleanPhone });
       }
 
-      const userDoc = await UserModel.findOne({
+      // Several accounts can share an email or mobile (e.g. the school email on many staff records). Exact login
+      // ids win; a shared email / mobile is used only when it belongs to one account, or when the password fits
+      // exactly one of them. Otherwise the person is asked for their Employee ID (never someone else's account).
+      const candidates: any[] = await UserModel.find({
         $or: queryFilters,
         userType: { $in: ['ADMIN', 'STAFF'] },
-      }).lean();
+      })
+        .limit(20)
+        .lean();
+      const lowerId = cleanId.toLowerCase();
+      let userDoc: any = pickByPriority(
+        candidates,
+        [
+          (u) => String(u.username || '').toLowerCase() === lowerId,
+          (u) => String(u.employeeId || '').toUpperCase() === upperId,
+          (u) => u.id === cleanId,
+        ],
+        [(u) => !!u.email && String(u.email).toLowerCase() === lowerId, (u) => cleanPhone.length >= 10 && normalizePhone(u.phone) === cleanPhone]
+      );
+      if (!userDoc && candidates.length > 1) {
+        const fits = candidates.filter((u) => u.passwordHash && bcrypt.compareSync(rawPass, u.passwordHash));
+        if (fits.length === 1) userDoc = fits[0];
+        else if (fits.length > 1) {
+          return res.status(409).json({
+            success: false,
+            code: 'AMBIGUOUS_LOGIN',
+            error: 'This email / mobile number is used by more than one staff account. Please sign in with your Employee ID (e.g. PDS0012).',
+          });
+        }
+      }
+      if (!userDoc && candidates.length === 1) userDoc = candidates[0];
 
       if (!userDoc) {
         // Helpful check: if student or parent tried to log in via staff portal
@@ -3165,13 +3192,13 @@ async function startServer() {
         entity = matchedAdmin;
       } else {
         const strippedId = userDoc.id ? userDoc.id.replace(/^user-staff-/, '') : '';
-        let matchedStaff = staff.find(
-          (s) =>
-            (userDoc.employeeId && s.employeeId && s.employeeId.toUpperCase() === userDoc.employeeId.toUpperCase()) ||
-            s.id === userDoc.id ||
-            (strippedId && s.id === strippedId) ||
-            `user-staff-${s.id}` === userDoc.id ||
-            (userDoc.email && s.email && s.email.toLowerCase() === userDoc.email.toLowerCase())
+        let matchedStaff = pickByPriority(
+          staff,
+          [
+            (s) => !!userDoc.employeeId && !!s.employeeId && s.employeeId.toUpperCase() === String(userDoc.employeeId).toUpperCase(),
+            (s) => s.id === userDoc.id || (!!strippedId && s.id === strippedId) || `user-staff-${s.id}` === userDoc.id,
+          ],
+          [(s) => !!userDoc.email && !!s.email && s.email.toLowerCase() === String(userDoc.email).toLowerCase()]
         );
         if (!matchedStaff) {
           matchedStaff = {
@@ -12924,14 +12951,16 @@ async function startServer() {
     const email = (user?.email || '').trim().toLowerCase();
     const phone = user?.phone ? normalizePhone(user.phone) : '';
 
-    return staff.find((s) => {
-      if (s.id === cleanId || s.id === strippedId || `user-staff-${s.id}` === cleanId) return true;
-      if (cleanEmpId && s.employeeId && s.employeeId.toLowerCase() === cleanEmpId) return true;
-      if (email && s.email && s.email.toLowerCase() === email) return true;
-      if (phone && s.phone && normalizePhone(s.phone) === phone) return true;
-      if ((s as any)._id && (s as any)._id.toString() === cleanId) return true;
-      return false;
-    });
+    // The signed-in person's own record: by id first, then employee ID; email / mobile only when unique.
+    return pickByPriority(
+      staff,
+      [
+        (s) => !!cleanId && (s.id === cleanId || s.id === strippedId || `user-staff-${s.id}` === cleanId),
+        (s) => !!cleanEmpId && !!s.employeeId && s.employeeId.toLowerCase() === cleanEmpId,
+        (s) => !!cleanId && !!(s as any)._id && (s as any)._id.toString() === cleanId,
+      ],
+      [(s) => !!email && !!s.email && s.email.toLowerCase() === email, (s) => !!phone && !!s.phone && normalizePhone(s.phone) === phone]
+    );
   }
 
   interface TeacherTeachingAssignment {
@@ -14915,6 +14944,7 @@ async function startServer() {
     getStudents: () => students,
     getHostels: () => hostels,
     getHostelAllocations: () => hostelAllocations,
+    getHostelRooms: () => hostelRooms,
     getParentContact: (stu) => getStudentParentContact(stu),
     logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
     allStudentLeaves: () => engagement.allStudentLeaves(),

@@ -1057,6 +1057,12 @@ const MessTab: React.FC = () => {
     setEditing(false);
     void load();
   };
+  const remove = async () => {
+    if (!window.confirm(`Delete the mess menu for ${date}?`)) return;
+    const r = await call(`/api/hostel-warden/mess?hostelId=${encodeURIComponent(cur.hostelId)}&date=${date}`, 'DELETE');
+    if (!r.ok) return window.alert(errOf(r, 'The menu could not be deleted.'));
+    void load();
+  };
   const label = date === today ? 'Today' : date === shiftDate(today, 1) ? 'Tomorrow' : nightLabel(date, today);
 
   return (
@@ -1141,7 +1147,12 @@ const MessTab: React.FC = () => {
               {cur.menu.updatedByName && !cur.carriedFrom && <div className="text-xs text-slate-500 text-center">Updated by {cur.menu.updatedByName}</div>}
             </>
           )}
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {cur.menu && !cur.carriedFrom && (
+              <Btn tone="outline" onClick={remove}>
+                <X className="w-4 h-4" /> Delete menu
+              </Btn>
+            )}
             <Btn tone="gold" onClick={startEdit}>
               <UtensilsCrossed className="w-4 h-4" /> {cur.menu && !cur.carriedFrom ? 'Edit menu' : 'Set menu for this day'}
             </Btn>

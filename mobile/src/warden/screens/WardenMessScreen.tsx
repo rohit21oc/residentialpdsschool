@@ -72,6 +72,22 @@ export const WardenMessScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
     void load();
   };
 
+  const remove = () => {
+    if (!cur) return;
+    Alert.alert('Delete menu?', `The mess menu for ${date} will be removed.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          const r = await wardenApi.deleteMess(cur.hostelId, date);
+          if (!r.ok) Alert.alert('Not deleted', r.error || 'Please try again.');
+          void load();
+        },
+      },
+    ]);
+  };
+
   return (
     <Screen header={<WardenHeader title="Mess Menu" subtitle={cur?.hostelName} onBack={onBack} />} refreshing={refreshing} onRefresh={() => load(true)}>
       <View style={styles.dateRow}>
@@ -177,6 +193,7 @@ export const WardenMessScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
             </>
           )}
           <PrimaryButton label={cur.menu && !cur.carriedFrom ? 'Edit menu' : 'Set menu for this day'} icon="utensils" tone="gold" onPress={startEdit} />
+          {!!cur.menu && !cur.carriedFrom && <PrimaryButton label="Delete menu" tone="outline" icon="x" onPress={remove} />}
         </>
       )}
     </Screen>

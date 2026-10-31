@@ -329,6 +329,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     setAcademicClasses(api.getActiveClasses());
     setAcademicSubjects(api.getSubjects());
     setHostelsList(api.getHostels());
+    // The cached list can be empty when the Hostel page was never opened: load it from the server.
+    api.fetchHostels().then((d) => setHostelsList(d.hostels || [])).catch(() => {});
     setRoutesList(api.getRoutes());
     setVehiclesList(api.getVehicles());
   }, []);

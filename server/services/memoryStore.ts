@@ -29,6 +29,10 @@ export class Store<T extends { id: string }> {
       await this.model.updateOne({ id: rec.id }, { $set: clean }, { upsert: true });
     }
   }
+  async remove(id: string): Promise<void> {
+    if (mongoose.connection.readyState === 1) await this.model.deleteOne({ id });
+    this.items = this.items.filter((x) => x.id !== id);
+  }
   async upsertMany(recs: T[]): Promise<void> {
     for (const r of recs) {
       const idx = this.items.findIndex((x) => x.id === r.id);

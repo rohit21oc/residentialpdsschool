@@ -286,7 +286,17 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [payrollHrAccessScope, setPayrollHrAccessScope] = useState(
     staff.payrollHrAccessScope || ''
   );
-  const [hostelBlock, setHostelBlock] = useState(staff.hostelBlock || '');
+  const [hostelBlock, setHostelBlock] = useState(staff.hostelBlock || staff.hostelAssignment?.hostelBlock || '');
+  // The hostel this warden looks after: the warden app shows only students with a bed in it.
+  const [wardenHostelId, setWardenHostelId] = useState<string>(staff.hostelAssignment?.hostelId || (staff as any).hostelId || '');
+  const [hostelsList, setHostelsList] = useState(() => api.getHostels());
+  useEffect(() => {
+    let alive = true;
+    api.fetchHostels().then((d) => alive && setHostelsList(d.hostels || [])).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [wardenResponsibility, setWardenResponsibility] = useState(
     staff.wardenResponsibility || ''
   );
@@ -610,6 +620,18 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         employeeManagementScope: employeeManagementScope.trim() || undefined,
         payrollHrAccessScope: payrollHrAccessScope.trim() || undefined,
         hostelBlock: hostelBlock.trim() || undefined,
+        ...(portalRole === 'HOSTEL_WARDEN'
+          ? {
+              hostelId: wardenHostelId || undefined,
+              hostelAssignment: {
+                ...(staff.hostelAssignment || {}),
+                hostelId: wardenHostelId || undefined,
+                hostelName: hostelsList.find((h) => h.id === wardenHostelId)?.name || '',
+                hostelBlock: hostelBlock.trim() || undefined,
+                shiftTiming: dutyTiming.trim() || undefined,
+              },
+            }
+          : {}),
         wardenResponsibility: wardenResponsibility.trim() || undefined,
         dutyTiming: dutyTiming.trim() || undefined,
         residentialDuty,
@@ -1250,6 +1272,26 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-teal-950">
                 Hostel Assignment & Duties
               </label>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Hostel Assignment <span className="text-rose-600">*</span>{' '}
+                  <span className="font-normal text-slate-500">(the warden app shows only this hostel's students)</span>
+                </label>
+                <select
+                  value={wardenHostelId}
+                  onChange={(e) => setWardenHostelId(e.target.value)}
+                  aria-label="Hostel assignment"
+                  className={`w-full px-3 py-2 rounded-xl border text-xs bg-white ${wardenHostelId ? 'border-slate-300' : 'border-amber-400 ring-1 ring-amber-200'}`}
+                >
+                  <option value="">-- Select Hostel --</option>
+                  {hostelsList.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name} ({h.type} Hostel)
+                    </option>
+                  ))}
+                </select>
+                {!wardenHostelId && <p className="text-[11px] text-amber-700 mt-1">No hostel chosen: this warden will see no students.</p>}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="text"

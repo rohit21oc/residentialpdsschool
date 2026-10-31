@@ -214,6 +214,11 @@ export const wardenApi = {
   mess: (date: string) => get<MessMenu[]>(`/api/hostel-warden/mess${q({ date })}`, (d) => d.data || [], 'The mess menu could not be loaded.'),
   saveMess: (input: { hostelId: string; date: string; meals: Array<{ meal: MealKind; time?: string; items: string[] }>; notice?: string }) =>
     send<any>('/api/hostel-warden/mess', 'PUT', input, (d) => d.menu, 'The menu could not be saved.'),
+  deleteMess: async (hostelId: string, date: string): Promise<Res<true>> => {
+    const r = await apiService.request<any>(`/api/hostel-warden/mess${q({ hostelId, date })}`, 'DELETE', undefined, { retries: 0 });
+    if (!r.ok || r.data?.success === false) return { ok: false, status: r.status, error: errOf(r, 'The menu could not be deleted.') };
+    return { ok: true, status: r.status, data: true };
+  },
   leaves: (status?: string) =>
     get<{ list: WardenLeave[]; current: WardenLeave[]; canApprove: boolean; pending: number }>(
       `/api/hostel-warden/leaves${q({ status })}`,

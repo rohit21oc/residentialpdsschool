@@ -43,6 +43,8 @@ export interface HostelWardenDeps {
   getStudents: () => any[];
   getHostels: () => any[];
   getHostelAllocations: () => any[];
+  /** Rooms, to show the room number for students whose bed is saved only on the student record. */
+  getHostelRooms?: () => any[];
   getParentContact: (student: any) => { phone: string; name: string };
   logAudit: (userName: string, role: string, action: string, entity: string, entityId: string, details: string) => void;
   /** Existing parent-submitted student leaves (engagement routes). */
@@ -55,6 +57,13 @@ const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).sl
 const nowIso = () => new Date().toISOString();
 const photoOf = (x: any): string | undefined => x?.photoFileKey || x?.photo || x?.avatar || undefined;
 const isActiveStudent = (s: any) => String(s?.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
+const sameText = (x?: string, y?: string) => !!x && !!y && String(x).trim().toLowerCase() === String(y).trim().toLowerCase();
+
+/**
+ * Roles that see every hostel in the warden portal (and get hostel emergency notifications): the school's
+ * leadership only, not every admin-tier role (accounts / HR do not run the hostel).
+ */
+export const HOSTEL_OVERSIGHT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'];
 
 export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
   const nights = new Store<any>(HostelAttendanceModel, 'date', 'HostelWarden');
@@ -68,14 +77,21 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
   const hostelIdsFor = (a: Auth): Set<string> => {
     const role = roleOf(a);
     const all = d.getHostels();
-    if (d.isStaffAdminTier(role)) return new Set(all.map((h) => h.id));
+    if (HOSTEL_OVERSIGHT_ROLES.includes(role)) return new Set(all.map((h) => h.id));
     if (role !== WARDEN_ROLE) return new Set();
     const st = d.findStaffForUser(a.user, a.session);
     const ids = new Set<string>();
+    // 1. The hostel chosen on the warden's staff record (Add / Edit staff → Hostel Assignment).
     const assigned = st?.hostelAssignment?.hostelId || st?.hostelId;
-    if (assigned) ids.add(String(assigned));
+    if (assigned && all.some((h) => h.id === assigned)) ids.add(String(assigned));
+    const assignedName = st?.hostelAssignment?.hostelName || st?.hostelName;
+    if (assignedName) for (const h of all) if (sameText(h.name, assignedName)) ids.add(h.id);
+    // 2. Hostels whose own record names this person as warden (Hostel module → warden name / mobile).
     const phone = d.normalizePhone(st?.phone || a.user?.phone || '');
-    if (phone) for (const h of all) if (d.normalizePhone(h.wardenPhone) === phone) ids.add(h.id);
+    for (const h of all) {
+      if (phone && d.normalizePhone(h.wardenPhone) === phone) ids.add(h.id);
+      else if (sameText(h.wardenName, st?.name || a.user?.name)) ids.add(h.id);
+    }
     return ids;
   };
 
@@ -91,6 +107,27 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
       seen.add(al.studentId);
       out.push({ student: stu, alloc: al });
     }
+    // Students whose hostel bed is saved on the student record but who have no allocation row (older records).
+    const rooms = d.getHostelRooms?.() || [];
+    const hostelsById = new Map(d.getHostels().map((h) => [h.id, h]));
+    for (const stu of d.getStudents()) {
+      if (seen.has(stu.id) || !isActiveStudent(stu) || !stu.hostelRequired || String(stu.hostelStatus || '').toUpperCase() === 'VACATED') continue;
+      const room = rooms.find((r) => r.id === stu.hostelRoomId);
+      const hid = room?.hostelId || stu.hostelId;
+      if (!hid || !hostelIds.has(hid)) continue;
+      seen.add(stu.id);
+      out.push({
+        student: stu,
+        alloc: {
+          hostelId: hid,
+          hostelName: hostelsById.get(hid)?.name || stu.hostelName,
+          roomNumber: room?.roomNumber || stu.hostelRoomNumber || stu.hostelRoomId || '-',
+          floor: room?.floor || stu.hostelFloor,
+          bedNumber: stu.hostelBedNumber || '-',
+          allocationDate: stu.hostelAllocationDate,
+        },
+      });
+    }
     return out.sort((x, y) => String(x.alloc.roomNumber).localeCompare(String(y.alloc.roomNumber), undefined, { numeric: true }) || String(x.student.name).localeCompare(String(y.student.name)));
   };
 
@@ -102,7 +139,7 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
       return null;
     }
     const role = roleOf(a);
-    const isAdmin = d.isStaffAdminTier(role);
+    const isAdmin = HOSTEL_OVERSIGHT_ROLES.includes(role);
     if (role !== WARDEN_ROLE && !isAdmin) {
       res.status(403).json({ success: false, error: 'The hostel warden portal is only for hostel wardens.' });
       return null;
@@ -157,7 +194,7 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
 
   const notifyAdmins = (title: string, body: string, data: Record<string, string>, excludeUserId?: string) => {
     if (!d.push) return;
-    void d.push.notify(audience.withRole((r) => d.isStaffAdminTier(r)), { type: 'HOSTEL', title, body, data, url: '/hostel' }, excludeUserId);
+    void d.push.notify(audience.withRole((r) => HOSTEL_OVERSIGHT_ROLES.includes(String(r).toUpperCase())), { type: 'HOSTEL', title, body, data, url: '/hostel' }, excludeUserId);
   };
 
   /** ABSENT at night opens an alert (once per student per night); any other status closes it. */
@@ -638,6 +675,26 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
     }
     d.logAudit(g.a.user.name, g.role, existing ? 'HOSTEL_MESS_MENU_UPDATED' : 'HOSTEL_MESS_MENU_CREATED', 'HostelMessMenu', menu.id, `Mess menu for ${date}`);
     res.json({ success: true, menu });
+  });
+
+  /** Removes the menu saved for one day (the day then shows the latest earlier menu, labelled). */
+  app.delete('/api/hostel-warden/mess', async (req, res) => {
+    const g = gate(req, res);
+    if (!g) return;
+    const date = isIsoDate(req.query.date) ? String(req.query.date) : '';
+    const hostelId = String(req.query.hostelId || (g.hostelIds.size === 1 ? [...g.hostelIds][0] : ''));
+    if (!date) return res.status(400).json({ success: false, error: 'Choose the date.' });
+    if (!g.hostelIds.has(hostelId)) return res.status(403).json({ success: false, error: 'That hostel is not assigned to you.' });
+    await menus.ready();
+    const existing = menus.items.find((m) => m.hostelId === hostelId && m.date === date);
+    if (!existing) return res.status(404).json({ success: false, error: 'No menu is saved for this day.' });
+    try {
+      await menus.remove(existing.id);
+    } catch {
+      return res.status(500).json({ success: false, error: 'The menu could not be deleted. Please try again.' });
+    }
+    d.logAudit(g.a.user.name, g.role, 'HOSTEL_MESS_MENU_DELETED', 'HostelMessMenu', existing.id, `Mess menu for ${date} deleted`);
+    res.json({ success: true });
   });
 
   // ---------------------------------------------------------------------------------------------

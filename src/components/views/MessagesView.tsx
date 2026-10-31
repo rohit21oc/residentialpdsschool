@@ -762,11 +762,14 @@ const StaffMessages: React.FC<{ currentUser: User }> = ({ currentUser }) => {
     setOpen({ threadId: r.data.threadId, name: st.name, sub: st.sub, photo: st.photo });
   };
 
+  const [pickerLoaded, setPickerLoaded] = useState(false);
   const openPicker = async () => {
     setPicker(true);
     if (students.length) return;
-    const r = await getJson('/api/students?limit=2000');
+    // A hostel warden can chat only with parents of the students living in their hostel.
+    const r = currentUser.role === 'HOSTEL_WARDEN' ? await getJson('/api/hostel-warden/students') : await getJson('/api/students?limit=2000');
     setStudents(listOf(r.data).filter((s: any) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE'));
+    setPickerLoaded(true);
   };
 
   const shown = threads.filter((t) => !q.trim() || [t.studentName, t.parentName, t.className, t.admissionNumber].some((x) => String(x || '').toLowerCase().includes(q.trim().toLowerCase())));
@@ -859,7 +862,7 @@ const StaffMessages: React.FC<{ currentUser: User }> = ({ currentUser }) => {
             </div>
             <div className="p-4 pb-6 min-h-[320px]">
               {students.length === 0 ? (
-                <p className="text-sm text-slate-500">Loading students…</p>
+                <p className="text-sm text-slate-500">{pickerLoaded ? (currentUser.role === 'HOSTEL_WARDEN' ? 'No students in your hostel yet.' : 'No students found.') : 'Loading students…'}</p>
               ) : (
                 <StudentSearchPicker
                   autoFocus
@@ -869,6 +872,28 @@ const StaffMessages: React.FC<{ currentUser: User }> = ({ currentUser }) => {
                 />
               )}
               <p className="mt-3 text-xs text-slate-500">Pick a student to open a private chat with their parents.</p>
+              {/* A hostel warden has a short list (only their hostel's students): show it straight away. */}
+              {currentUser.role === 'HOSTEL_WARDEN' && pickable.length > 0 && (
+                <div className="mt-3 max-h-[40vh] overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl" aria-label="Students in your hostel">
+                  {pickable.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => startWith({ id: st.id, name: st.name, sub: st.fatherName, photo: st.photo })}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-blue-50"
+                    >
+                      <PersonAvatar name={st.name} photo={st.photo} size={34} />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900 truncate">{st.name}</span>
+                        <span className="block text-xs text-slate-500 truncate">
+                          {classLabel(st)}
+                          {(st as any).roomNumber ? ` · Room ${(st as any).roomNumber}` : ''}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
