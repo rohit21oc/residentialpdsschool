@@ -3,6 +3,7 @@ import { ArrowLeft, LayoutDashboard, ShieldAlert } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Sidebar, NAV_ITEMS } from './components/Sidebar';
 const DashboardView = lazy(() => import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView })));
+const WardenDeskView = lazy(() => import('./components/views/WardenDeskView').then((m) => ({ default: m.WardenDeskView })));
 const StudentsView = lazy(() => import('./components/views/StudentsView').then((m) => ({ default: m.StudentsView })));
 const TeachersView = lazy(() => import('./components/views/TeachersView').then((m) => ({ default: m.TeachersView })));
 const StaffSalaryView = lazy(() => import('./components/views/StaffSalaryView').then((m) => ({ default: m.StaffSalaryView })));
@@ -457,7 +458,9 @@ export default function App() {
               </div>
             )}
 
-            {isModuleAuthorized && activeModule === 'dashboard' && (
+            {/* Hostel wardens get the warden desk (same features as the warden mobile app); other roles are unchanged. */}
+            {isModuleAuthorized && activeModule === 'dashboard' && effectiveUser.role === 'HOSTEL_WARDEN' && <WardenDeskView user={effectiveUser} />}
+            {isModuleAuthorized && activeModule === 'dashboard' && effectiveUser.role !== 'HOSTEL_WARDEN' && (
               <DashboardView
                 user={effectiveUser}
                 settings={settings}

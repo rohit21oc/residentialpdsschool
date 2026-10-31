@@ -208,7 +208,7 @@ export const NAV_ITEMS: NavItem[] = [
     id: 'messages',
     label: 'Messages',
     icon: MessageCircle,
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER', 'PARENT'],
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER', 'HOSTEL_WARDEN', 'PARENT'],
   },
   {
     id: 'reports',
