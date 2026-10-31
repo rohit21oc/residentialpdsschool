@@ -2298,7 +2298,20 @@ class PersistentStorageManager {
 
   public saveAuditLogsToDisk(logs: AuditLog[]): void {
     if (!Array.isArray(logs) || logs.length === 0) return;
-    // Guaranteed immutable preservation: merge with existing logs so past logs are never lost
+    // With MongoDB (production) only the NEW entries are written. Rewriting every log to the JSON file and
+    // re-upserting all of them into MongoDB on each new entry made every action slower as the log grew.
+    if (mongoose.connection.readyState === 1) {
+      const ops = logs.map((l) => {
+        // The full entry, including metadata (category, severity, before / after changes).
+        const { _id, ...clean } = { ...(l as any), ...this.cleanAuditLog(l), ...((l as any).metadata ? { metadata: (l as any).metadata } : {}) };
+        return { updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } };
+      });
+      AuditLogModel.bulkWrite(ops, { ordered: false }).catch((err: any) => {
+        console.error('[PersistentStorage] Error saving audit logs to MongoDB:', err?.message || err);
+      });
+      return;
+    }
+    // Local preview without MongoDB: the JSON file is the store. Merge so past logs are never lost.
     const existing = this.loadJsonData<AuditLog[]>('auditLogs.json', []);
     const mergedMap = new Map<string, AuditLog>();
     for (const l of existing) {
@@ -2311,9 +2324,14 @@ class PersistentStorageManager {
       (b.timestamp || '').localeCompare(a.timestamp || '')
     );
     this.saveJsonData('auditLogs.json', mergedList);
-    this.saveAuditLogs(mergedList).catch((err) => {
-      console.error('[PersistentStorage] Error saving audit logs to MongoDB:', err);
-    });
+  }
+
+  /** Removes archived audit entries (by id) from the local JSON store. MongoDB is cleaned by the caller. */
+  public removeAuditLogsFromDisk(ids: Set<string>): void {
+    if (!ids.size) return;
+    const existing = this.loadJsonData<AuditLog[]>('auditLogs.json', []);
+    const kept = existing.filter((l) => l && !ids.has(l.id));
+    if (kept.length !== existing.length) this.saveJsonData('auditLogs.json', kept);
   }
 
   // --- Admin & Parent Accounts ---

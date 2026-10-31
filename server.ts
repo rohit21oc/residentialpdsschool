@@ -81,6 +81,7 @@ import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { registerHostelWardenRoutes } from './server/routes/hostelWardenRoutes.ts';
+import { registerAuditArchiveRoutes } from './server/routes/auditArchiveRoutes.ts';
 import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
 import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
@@ -25104,6 +25105,43 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   });
 
   // Audit Logs (Server-side pagination, immutable historical ledger, role-based security)
+  // Monthly audit archive: Excel in Cloudflare R2 + e-mail; old entries removed only after a confirmed archive.
+  registerAuditArchiveRoutes(app, {
+    viewGuard: requirePermission('audit_logs.view'),
+    adminGuard: requireRole(['SUPER_ADMIN']),
+    getMemoryLogs: () => auditLogs,
+    setMemoryLogs: (logs) => {
+      auditLogs = logs;
+    },
+    removeFromDisk: (ids) => persistentStorage.removeAuditLogsFromDisk(ids),
+    storage: {
+      isConfigured: () => r2StorageService.isConfigured,
+      upload: (key, buf, type) => r2StorageService.uploadObjectBuffer(key, buf, type),
+      get: (key) => r2StorageService.getObjectBuffer(key),
+    },
+    sendEmail: (o) => emailService.sendEmail({ to: o.to, subject: o.subject, html: o.html, attachments: o.attachments } as any),
+    getSchoolEmail: () => String((schoolSettings as any).email || '').trim(),
+    getSchoolName: () => schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+    getPortalUrl: () => resolveProductionFrontendUrl(),
+    logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
+    saveLocal: (name, buf) => {
+      try {
+        const dir = path.resolve(process.cwd(), 'data', 'archives');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name), buf);
+      } catch (e: any) {
+        console.warn('[AuditArchive] local save notice:', e?.message);
+      }
+    },
+    readLocal: (name) => {
+      try {
+        return fs.readFileSync(path.resolve(process.cwd(), 'data', 'archives', name));
+      } catch {
+        return null;
+      }
+    },
+  });
+
   app.get('/api/audit-logs', requirePermission('audit_logs.view'), async (req: Request, res: Response) => {
     try {
       const { session } = getAuthContext(req);
