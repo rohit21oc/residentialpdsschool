@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';

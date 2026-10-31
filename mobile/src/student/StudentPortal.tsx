@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { setActivityNavigator } from '../services/activityNav';
 import { useKeyboardVisible } from '../hooks/useKeyboardInset';
 import { View, TouchableOpacity, StyleSheet, BackHandler, Animated } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { SystemBars } from '../components/SystemBars';
 import { TH, FONT } from '../theme/teacherHome';
 import { BRAND_COLORS } from '../utils/branding';

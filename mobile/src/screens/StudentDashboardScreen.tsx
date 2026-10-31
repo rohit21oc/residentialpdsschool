@@ -6,7 +6,7 @@ import {
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { User, MobileModule } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { UserProfileCard } from '../components/UserProfileCard';

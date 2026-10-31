@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, TouchableOpacity, StyleSheet, BackHandler, Animated } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { SystemBars } from '../components/SystemBars';
 import { TH, FONT } from '../theme/teacherHome';
 import { T } from '../components/teacher-home/T';

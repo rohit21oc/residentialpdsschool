@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, RefreshControl } from 'react-native';
 import { getAuthorizedModulesForUser } from '../utils/rbac';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { SectionCard } from '../components/ui/SectionCard';

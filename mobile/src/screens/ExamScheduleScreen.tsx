@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { KScrollView as ScrollView } from '../components/ui/KScrollView';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { ClassItem, User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { ExamScheduleBody } from '../components/exam/ExamScheduleBody';
