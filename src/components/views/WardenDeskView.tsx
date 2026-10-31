@@ -1012,64 +1012,166 @@ const LeavesTab: React.FC = () => {
 // Mess menu
 // ------------------------------------------------------------------------------------------------
 
+type MealForm = Record<MealKind, { time: string; items: string }>;
+const emptyMealForm = (): MealForm => ({ BREAKFAST: { time: '', items: '' }, LUNCH: { time: '', items: '' }, DINNER: { time: '', items: '' } });
+const mealFormFrom = (menu: any): MealForm => {
+  const f = emptyMealForm();
+  for (const m of menu?.meals || []) f[m.meal as MealKind] = { time: m.time || '', items: (m.items || []).join(', ') };
+  return f;
+};
+const mealsFromForm = (f: MealForm) =>
+  MEALS.map((m) => ({ meal: m, time: f[m].time.trim() || undefined, items: f[m].items.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 20) })).filter((m) => m.items.length || m.time);
+
+/** Breakfast / Lunch / Dinner cards (read only). */
+const MealCards: React.FC<{ menu: any; compact?: boolean }> = ({ menu, compact }) => (
+  <div className={`grid gap-3 ${compact ? '' : 'md:grid-cols-3'}`}>
+    {MEALS.map((m) => {
+      const meal = (menu?.meals || []).find((x: any) => x.meal === m);
+      return (
+        <Card key={m} className={compact ? 'p-3 space-y-2' : 'p-4 space-y-3'}>
+          <div className="flex items-center gap-3">
+            <span className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} rounded-xl bg-[#0B1F4B] text-[#D9A441] flex items-center justify-center`}>
+              <UtensilsCrossed className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
+            </span>
+            <div>
+              <div className="font-extrabold text-[#0B1F4B] text-sm">{MEAL_LABEL[m]}</div>
+              <div className="text-xs text-slate-500">{meal?.time || 'Time not set'}</div>
+            </div>
+          </div>
+          {meal?.items?.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {meal.items.map((it: string, i: number) => (
+                <span key={`${it}-${i}`} className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 text-xs font-medium">
+                  {it}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs text-slate-500">Not set</div>
+          )}
+        </Card>
+      );
+    })}
+  </div>
+);
+
+/** Breakfast / Lunch / Dinner form with timings. */
+const MealEditor: React.FC<{ title: string; initial: any; onCancel: () => void; onSave: (meals: any[], notice: string) => Promise<string | null> }> = ({ title, initial, onCancel, onSave }) => {
+  const [form, setForm] = useState<MealForm>(() => mealFormFrom(initial));
+  const [notice, setNotice] = useState<string>(initial?.notice || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setErr(await onSave(mealsFromForm(form), notice.trim()));
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-3">
+      <h3 className="font-extrabold text-[#0B1F4B]">{title}</h3>
+      <div className="grid md:grid-cols-3 gap-3">
+        {MEALS.map((m) => (
+          <Card key={m} className="p-4 space-y-2">
+            <h4 className="font-bold text-[#0B1F4B] text-sm">{MEAL_LABEL[m]}</h4>
+            <input value={form[m].time} onChange={(e) => setForm((f) => ({ ...f, [m]: { ...f[m], time: e.target.value } }))} placeholder="Time (e.g. 7:30 AM – 8:15 AM)" aria-label={`${MEAL_LABEL[m]} time`} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <textarea value={form[m].items} onChange={(e) => setForm((f) => ({ ...f, [m]: { ...f[m], items: e.target.value } }))} rows={3} placeholder="Items, separated by commas" aria-label={`${MEAL_LABEL[m]} items`} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </Card>
+        ))}
+      </div>
+      <input value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="Note for students (optional)" aria-label="Note" className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+      {err && <div role="alert" className="text-sm font-semibold text-red-700">{err}</div>}
+      <div className="flex gap-2 justify-end">
+        <Btn tone="outline" onClick={onCancel}>
+          Cancel
+        </Btn>
+        <Btn onClick={save} busy={busy}>
+          Save menu
+        </Btn>
+      </div>
+    </div>
+  );
+};
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
 const MessTab: React.FC = () => {
   const today = indiaDate();
+  const [mode, setMode] = useState<'day' | 'week'>('day');
   const [date, setDate] = useState(today);
   const [menus, setMenus] = useState<any[]>([]);
+  const [weekData, setWeekData] = useState<any[]>([]);
   const [idx, setIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<Record<MealKind, { time: string; items: string }>>({ BREAKFAST: { time: '', items: '' }, LUNCH: { time: '', items: '' }, DINNER: { time: '', items: '' } });
-  const [notice, setNotice] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [editing, setEditing] = useState<null | { kind: 'special' } | { kind: 'weekly'; weekday: number }>(null);
 
   const load = useCallback(async () => {
-    const r = await call(`/api/hostel-warden/mess?date=${date}`);
-    if (r.ok) {
-      setMenus(r.data.data || []);
-      setError(null);
-    } else setError(errOf(r, 'The mess menu could not be loaded.'));
+    const [d, w] = await Promise.all([call(`/api/hostel-warden/mess?date=${date}`), call('/api/hostel-warden/mess/weekly')]);
+    if (d.ok) setMenus(d.data.data || []);
+    if (w.ok) setWeekData(w.data.data || []);
+    setError(!d.ok ? errOf(d, 'The mess menu could not be loaded.') : !w.ok ? errOf(w, 'The weekly menu could not be loaded.') : null);
     setLoading(false);
   }, [date]);
   useEffect(() => {
     setLoading(true);
-    setEditing(false);
+    setEditing(null);
     void load();
   }, [load]);
 
   const cur = menus[idx] || menus[0];
-  const startEdit = () => {
-    const f = { BREAKFAST: { time: '', items: '' }, LUNCH: { time: '', items: '' }, DINNER: { time: '', items: '' } };
-    for (const m of cur?.menu?.meals || []) f[m.meal as MealKind] = { time: m.time || '', items: m.items.join(', ') };
-    setForm(f);
-    setNotice(cur?.menu?.notice || '');
-    setSaveErr(null);
-    setEditing(true);
-  };
-  const save = async () => {
-    const meals = MEALS.map((m) => ({ meal: m, time: form[m].time.trim() || undefined, items: form[m].items.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 20) })).filter((m) => m.items.length || m.time);
-    setSaving(true);
-    const r = await call('/api/hostel-warden/mess', 'PUT', { hostelId: cur.hostelId, date, meals, notice: notice.trim() });
-    setSaving(false);
-    if (!r.ok) return setSaveErr(errOf(r, 'The menu could not be saved.'));
-    setEditing(false);
+  const week = weekData.find((w) => w.hostelId === cur?.hostelId) || weekData[0];
+  const label = date === today ? 'Today' : date === shiftDate(today, 1) ? 'Tomorrow' : nightLabel(date, today);
+
+  const saveSpecial = async (meals: any[], notice: string) => {
+    const r = await call('/api/hostel-warden/mess', 'PUT', { hostelId: cur.hostelId, date, meals, notice });
+    if (!r.ok) return errOf(r, 'The menu could not be saved.');
+    setEditing(null);
     void load();
+    return null;
   };
-  const remove = async () => {
-    if (!window.confirm(`Delete the mess menu for ${date}?`)) return;
+  const saveWeekly = (weekday: number) => async (meals: any[], notice: string) => {
+    const r = await call('/api/hostel-warden/mess/weekly', 'PUT', { hostelId: cur.hostelId, weekday, meals, notice });
+    if (!r.ok) return errOf(r, 'The weekly menu could not be saved.');
+    setEditing(null);
+    void load();
+    return null;
+  };
+  const removeSpecial = async () => {
+    if (!window.confirm(`Remove the special menu for ${date}? The weekly menu will show again.`)) return;
     const r = await call(`/api/hostel-warden/mess?hostelId=${encodeURIComponent(cur.hostelId)}&date=${date}`, 'DELETE');
     if (!r.ok) return window.alert(errOf(r, 'The menu could not be deleted.'));
     void load();
   };
-  const label = date === today ? 'Today' : date === shiftDate(today, 1) ? 'Tomorrow' : nightLabel(date, today);
+  const clearWeekday = async (weekday: number) => {
+    if (!window.confirm(`Clear the weekly menu for ${WEEKDAYS[weekday - 1]}?`)) return;
+    const r = await call(`/api/hostel-warden/mess/weekly?hostelId=${encodeURIComponent(cur.hostelId)}&weekday=${weekday}`, 'DELETE');
+    if (!r.ok) return window.alert(errOf(r, 'Could not clear.'));
+    void load();
+  };
+
+  const sourceNote = (m: any) =>
+    m.source === 'SPECIAL'
+      ? { cls: 'bg-[#D9A441] text-[#0B1F4B]', text: `Special menu for ${m.date}` }
+      : m.source === 'WEEKLY'
+        ? { cls: 'bg-blue-50 text-blue-900', text: `Weekly menu · ${m.weekdayName}` }
+        : m.source === 'EARLIER'
+          ? { cls: 'bg-amber-50 text-amber-900', text: `No weekly menu yet. Showing the menu from ${m.carriedFrom}.` }
+          : null;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-        <div className="sm:w-80">
-          <DateStepper value={date} label={label} onChange={setDate} />
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+        <div className="inline-flex p-1 rounded-xl bg-slate-100 w-full sm:w-auto">
+          {(
+            [
+              ['day', 'Day view'],
+              ['week', 'Weekly menu'],
+            ] as const
+          ).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => { setMode(v); setEditing(null); }} aria-pressed={mode === v} className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-sm font-semibold ${mode === v ? 'bg-white shadow text-[#0B1F4B]' : 'text-slate-500'}`}>
+              {l}
+            </button>
+          ))}
         </div>
         {menus.length > 1 && (
           <div className="flex gap-2 flex-wrap">
@@ -1081,82 +1183,84 @@ const MessTab: React.FC = () => {
           </div>
         )}
       </div>
+
       {loading ? (
         <Loading rows={3} />
       ) : !cur ? (
         <Empty error={!!error} title={error ? 'Menu not available' : 'No hostel assigned'} message={error || undefined} onRetry={load} />
-      ) : editing ? (
-        <div className="space-y-3">
-          <div className="grid md:grid-cols-3 gap-3">
-            {MEALS.map((m) => (
-              <Card key={m} className="p-4 space-y-2">
-                <h3 className="font-extrabold text-[#0B1F4B]">{MEAL_LABEL[m]}</h3>
-                <input value={form[m].time} onChange={(e) => setForm((f) => ({ ...f, [m]: { ...f[m], time: e.target.value } }))} placeholder="Time (e.g. 7:30 AM – 8:15 AM)" aria-label={`${MEAL_LABEL[m]} time`} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-                <textarea value={form[m].items} onChange={(e) => setForm((f) => ({ ...f, [m]: { ...f[m], items: e.target.value } }))} rows={3} placeholder="Items, separated by commas" aria-label={`${MEAL_LABEL[m]} items`} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-              </Card>
-            ))}
-          </div>
-          <input value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="Note for students (optional)" aria-label="Note" className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
-          {saveErr && <div role="alert" className="text-sm font-semibold text-red-700">{saveErr}</div>}
-          <div className="flex gap-2 justify-end">
-            <Btn tone="outline" onClick={() => setEditing(false)}>
-              Cancel
-            </Btn>
-            <Btn onClick={save} busy={saving}>
-              Save menu
-            </Btn>
-          </div>
-        </div>
+      ) : mode === 'week' ? (
+        editing?.kind === 'weekly' ? (
+          <MealEditor
+            title={`Weekly menu · ${WEEKDAYS[editing.weekday - 1]}`}
+            initial={week?.days?.[editing.weekday - 1]?.menu}
+            onCancel={() => setEditing(null)}
+            onSave={saveWeekly(editing.weekday)}
+          />
+        ) : (
+          <>
+            <Notice>Set the menu for each day of the week once. It repeats every week. For a festival or a special day, add a special menu for that date in Day view.</Notice>
+            <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {(week?.days || []).map((d: any) => (
+                <div key={d.weekday} className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className={`font-extrabold ${d.weekday === Number(cur.weekday) && date === today ? 'text-[#123B8C]' : 'text-[#0B1F4B]'}`}>
+                      {d.name}
+                      {d.weekday === Number(cur.weekday) && date === today ? ' · today' : ''}
+                    </h3>
+                    <div className="flex gap-1">
+                      {d.menu && (
+                        <button type="button" onClick={() => clearWeekday(d.weekday)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-50">
+                          Clear
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setEditing({ kind: 'weekly', weekday: d.weekday })} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 text-blue-900 hover:bg-blue-100">
+                        {d.menu ? 'Edit' : 'Set menu'}
+                      </button>
+                    </div>
+                  </div>
+                  {d.menu ? <MealCards menu={d.menu} compact /> : <Empty title="Not set" message="Tap Set menu to add this day's meals." />}
+                </div>
+              ))}
+            </div>
+          </>
+        )
       ) : (
         <>
-          {!cur.menu ? (
-            <Empty title="No menu set for this day" message="Set the breakfast, lunch and dinner menu so students and staff know what is served." />
+          <div className="sm:w-80">
+            <DateStepper value={date} label={label} onChange={setDate} />
+          </div>
+          {editing?.kind === 'special' ? (
+            <MealEditor title={`Special menu for ${date}`} initial={cur.source === 'SPECIAL' ? cur.menu : cur.menu} onCancel={() => setEditing(null)} onSave={saveSpecial} />
           ) : (
             <>
-              {cur.carriedFrom && <Notice>No menu saved for this day yet. Showing the menu from {cur.carriedFrom}.</Notice>}
-              <div className="grid md:grid-cols-3 gap-3">
-                {MEALS.map((m) => {
-                  const meal = cur.menu.meals.find((x: any) => x.meal === m);
-                  return (
-                    <Card key={m} className="p-4 space-y-3">
-                      <div className="flex items-center gap-3">
-                        <span className="w-10 h-10 rounded-xl bg-[#0B1F4B] text-[#D9A441] flex items-center justify-center">
-                          <UtensilsCrossed className="w-5 h-5" />
-                        </span>
-                        <div>
-                          <div className="font-extrabold text-[#0B1F4B]">{MEAL_LABEL[m]}</div>
-                          <div className="text-xs text-slate-500">{meal?.time || 'Time not set'}</div>
-                        </div>
-                      </div>
-                      {meal?.items?.length ? (
-                        <div className="flex flex-wrap gap-2">
-                          {meal.items.map((it: string, i: number) => (
-                            <span key={`${it}-${i}`} className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 text-sm font-medium">
-                              {it}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="text-sm text-slate-500">Not set</div>
-                      )}
-                    </Card>
-                  );
-                })}
+              {!cur.menu ? (
+                <Empty
+                  title={`No menu for ${cur.weekdayName}`}
+                  message={cur.hasWeekly ? `Set the ${cur.weekdayName} menu in Weekly menu, or add a special menu for this date.` : 'Set the weekly menu once (Monday to Sunday) and it repeats every week.'}
+                />
+              ) : (
+                <>
+                  {sourceNote(cur) && <span className={`inline-flex px-3 py-1 rounded-full text-xs font-bold ${sourceNote(cur)!.cls}`}>{sourceNote(cur)!.text}</span>}
+                  <MealCards menu={cur.menu} />
+                  {cur.menu.notice && <Notice>{cur.menu.notice}</Notice>}
+                  {cur.menu.updatedByName && <div className="text-xs text-slate-500 text-center">Updated by {cur.menu.updatedByName}</div>}
+                </>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                {cur.source === 'SPECIAL' && (
+                  <Btn tone="outline" onClick={removeSpecial}>
+                    <X className="w-4 h-4" /> Remove special menu
+                  </Btn>
+                )}
+                <Btn tone="outline" onClick={() => setMode('week')}>
+                  <CalendarDays className="w-4 h-4" /> {cur.hasWeekly ? 'Edit weekly menu' : 'Set weekly menu'}
+                </Btn>
+                <Btn tone="gold" onClick={() => setEditing({ kind: 'special' })}>
+                  <UtensilsCrossed className="w-4 h-4" /> {cur.source === 'SPECIAL' ? 'Edit special menu' : 'Special menu for this day'}
+                </Btn>
               </div>
-              {cur.menu.notice && <Notice>{cur.menu.notice}</Notice>}
-              {cur.menu.updatedByName && !cur.carriedFrom && <div className="text-xs text-slate-500 text-center">Updated by {cur.menu.updatedByName}</div>}
             </>
           )}
-          <div className="flex justify-end gap-2">
-            {cur.menu && !cur.carriedFrom && (
-              <Btn tone="outline" onClick={remove}>
-                <X className="w-4 h-4" /> Delete menu
-              </Btn>
-            )}
-            <Btn tone="gold" onClick={startEdit}>
-              <UtensilsCrossed className="w-4 h-4" /> {cur.menu && !cur.carriedFrom ? 'Edit menu' : 'Set menu for this day'}
-            </Btn>
-          </div>
         </>
       )}
     </div>

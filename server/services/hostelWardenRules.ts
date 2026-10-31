@@ -154,6 +154,34 @@ export function cleanMessMenu(raw: unknown): { ok: true; meals: MealInput[] } | 
   return { ok: true, meals };
 }
 
+export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** 1 = Monday … 7 = Sunday for a YYYY-MM-DD date. */
+export function weekdayOf(date: string): number {
+  const js = new Date(`${date}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+  return js === 0 ? 7 : js;
+}
+
+/**
+ * The menu shown for one day: a special menu saved for that date wins; otherwise the weekly menu of that
+ * weekday; otherwise (older data, no weekly menu yet) the latest earlier special menu, labelled.
+ */
+export function resolveDayMenu<M extends { hostelId: string; date: string }, W extends { hostelId: string; weekday: number }>(
+  hostelId: string,
+  date: string,
+  specials: M[],
+  weekly: W[]
+): { source: 'SPECIAL' | 'WEEKLY' | 'EARLIER' | null; menu: M | W | null; weekday: number; carriedFrom: string | null } {
+  const weekday = weekdayOf(date);
+  const special = specials.find((m) => m.hostelId === hostelId && m.date === date);
+  if (special) return { source: 'SPECIAL', menu: special, weekday, carriedFrom: null };
+  const week = weekly.find((w) => w.hostelId === hostelId && w.weekday === weekday);
+  if (week) return { source: 'WEEKLY', menu: week, weekday, carriedFrom: null };
+  if (weekly.some((w) => w.hostelId === hostelId)) return { source: null, menu: null, weekday, carriedFrom: null };
+  const earlier = specials.filter((m) => m.hostelId === hostelId && m.date < date).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+  return earlier ? { source: 'EARLIER', menu: earlier, weekday, carriedFrom: earlier.date } : { source: null, menu: null, weekday, carriedFrom: null };
+}
+
 /** True when an approved leave covers this date. */
 export const leaveCovers = (l: { status?: string; startDate?: string; endDate?: string }, date: string) =>
   l?.status === 'APPROVED' && !!l.startDate && !!l.endDate && l.startDate <= date && l.endDate >= date;

@@ -128,12 +128,33 @@ export interface MonthlyReport {
   perStudent: Array<{ studentId: string; name: string; roomNumber?: string; nightsTaken: number; present: number; absent: number; onLeave: number; outside: number; unmarked: number }>;
 }
 
+export interface MenuBody {
+  meals: Array<{ meal: MealKind; time?: string; items: string[] }>;
+  notice?: string;
+  updatedByName?: string;
+  updatedAt?: string;
+  date?: string;
+  weekday?: number;
+}
+
 export interface MessMenu {
   hostelId: string;
   hostelName?: string;
   date: string;
-  menu: { meals: Array<{ meal: MealKind; time?: string; items: string[] }>; notice?: string; updatedByName?: string; updatedAt?: string; date: string } | null;
+  weekday: number;
+  weekdayName: string;
+  /** SPECIAL = saved for this date, WEEKLY = the weekday's weekly menu, EARLIER = older data (no weekly menu yet). */
+  source: 'SPECIAL' | 'WEEKLY' | 'EARLIER' | null;
+  menu: MenuBody | null;
   carriedFrom: string | null;
+  hasSpecial: boolean;
+  hasWeekly: boolean;
+}
+
+export interface WeeklyMenu {
+  hostelId: string;
+  hostelName?: string;
+  days: Array<{ weekday: number; name: string; menu: MenuBody | null }>;
 }
 
 export interface WardenLeave {
@@ -214,6 +235,14 @@ export const wardenApi = {
   mess: (date: string) => get<MessMenu[]>(`/api/hostel-warden/mess${q({ date })}`, (d) => d.data || [], 'The mess menu could not be loaded.'),
   saveMess: (input: { hostelId: string; date: string; meals: Array<{ meal: MealKind; time?: string; items: string[] }>; notice?: string }) =>
     send<any>('/api/hostel-warden/mess', 'PUT', input, (d) => d.menu, 'The menu could not be saved.'),
+  weeklyMess: () => get<WeeklyMenu[]>('/api/hostel-warden/mess/weekly', (d) => d.data || [], 'The weekly menu could not be loaded.'),
+  saveWeeklyMess: (input: { hostelId: string; weekday: number; meals: Array<{ meal: MealKind; time?: string; items: string[] }>; notice?: string }) =>
+    send<any>('/api/hostel-warden/mess/weekly', 'PUT', input, (d) => d.menu, 'The weekly menu could not be saved.'),
+  clearWeeklyMess: async (hostelId: string, weekday: number): Promise<Res<true>> => {
+    const r = await apiService.request<any>(`/api/hostel-warden/mess/weekly${q({ hostelId, weekday: String(weekday) })}`, 'DELETE', undefined, { retries: 0 });
+    if (!r.ok || r.data?.success === false) return { ok: false, status: r.status, error: errOf(r, 'Could not clear.') };
+    return { ok: true, status: r.status, data: true };
+  },
   deleteMess: async (hostelId: string, date: string): Promise<Res<true>> => {
     const r = await apiService.request<any>(`/api/hostel-warden/mess${q({ hostelId, date })}`, 'DELETE', undefined, { retries: 0 });
     if (!r.ok || r.data?.success === false) return { ok: false, status: r.status, error: errOf(r, 'The menu could not be deleted.') };
