@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AuditLog, UserRole } from '../../types';
 import { api } from '../../services/api';
+import { AuditArchivesPanel } from '../audit/AuditArchivesPanel';
 
 interface AuditLogsViewProps {
   currentUser?: any;
@@ -394,6 +395,8 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ currentUser, userR
           </div>
         </div>
       </div>
+
+      <AuditArchivesPanel isSuperAdmin={effectiveRole === 'SUPER_ADMIN'} />
 
       {/* Filter and Search Controls */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3.5">
