@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import { HostelAlertModel, HostelAttendanceModel, HostelMessMenuModel } from '../models/HostelWarden.ts';
+import { HostelAlertModel, HostelAttendanceModel, HostelMessMenuModel, HostelWeeklyMenuModel } from '../models/HostelWarden.ts';
 import { Store } from '../services/memoryStore.ts';
 import { KeyedMutex } from '../services/onlinePayments.ts';
 import { indiaToday } from '../services/engagementRules.ts';
@@ -15,6 +15,8 @@ import {
   leaveCovers,
   monthlyNightReport,
   NIGHT_STATUSES,
+  resolveDayMenu,
+  WEEKDAY_NAMES,
   type NightStatus,
 } from '../services/hostelWardenRules.ts';
 
@@ -68,6 +70,7 @@ export const HOSTEL_OVERSIGHT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', '
 export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
   const nights = new Store<any>(HostelAttendanceModel, 'date', 'HostelWarden');
   const menus = new Store<any>(HostelMessMenuModel, 'date', 'HostelWarden');
+  const weekly = new Store<any>(HostelWeeklyMenuModel, 'weekday', 'HostelWarden');
   const alerts = new Store<any>(HostelAlertModel, 'createdAt', 'HostelWarden');
   const lock = new KeyedMutex();
 
@@ -635,14 +638,24 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
   app.get('/api/hostel-warden/mess', async (req, res) => {
     const g = gate(req, res);
     if (!g) return;
-    await menus.ready();
+    await Promise.all([menus.ready(), weekly.ready()]);
     const date = isIsoDate(req.query.date) ? (req.query.date as string) : indiaToday();
     const data = [...g.hostelIds].map((hid) => {
-      const exact = menus.items.find((m) => m.hostelId === hid && m.date === date);
-      // No menu saved for that day yet: show the latest earlier menu, labelled as such.
-      const earlier = exact ? null : menus.items.filter((m) => m.hostelId === hid && m.date < date).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+      // Special menu for that date → weekly menu of that weekday → (no weekly menu yet) latest earlier menu.
+      const r = resolveDayMenu(hid, date, menus.items, weekly.items);
       const hostel = d.getHostels().find((h) => h.id === hid);
-      return { hostelId: hid, hostelName: hostel?.name, date, menu: exact || earlier || null, carriedFrom: earlier ? earlier.date : null };
+      return {
+        hostelId: hid,
+        hostelName: hostel?.name,
+        date,
+        weekday: r.weekday,
+        weekdayName: WEEKDAY_NAMES[r.weekday - 1],
+        source: r.source,
+        menu: r.menu,
+        carriedFrom: r.carriedFrom,
+        hasSpecial: r.source === 'SPECIAL',
+        hasWeekly: weekly.items.some((w) => w.hostelId === hid),
+      };
     });
     res.json({ success: true, date, data });
   });
@@ -675,6 +688,68 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
     }
     d.logAudit(g.a.user.name, g.role, existing ? 'HOSTEL_MESS_MENU_UPDATED' : 'HOSTEL_MESS_MENU_CREATED', 'HostelMessMenu', menu.id, `Mess menu for ${date}`);
     res.json({ success: true, menu });
+  });
+
+  /** The weekly menu (Monday … Sunday) of each of the login's hostels. */
+  app.get('/api/hostel-warden/mess/weekly', async (req, res) => {
+    const g = gate(req, res);
+    if (!g) return;
+    await weekly.ready();
+    const data = [...g.hostelIds].map((hid) => ({
+      hostelId: hid,
+      hostelName: d.getHostels().find((h) => h.id === hid)?.name,
+      days: WEEKDAY_NAMES.map((name, i) => ({ weekday: i + 1, name, menu: weekly.items.find((w) => w.hostelId === hid && w.weekday === i + 1) || null })),
+    }));
+    res.json({ success: true, data });
+  });
+
+  /** Saves one weekday of the weekly menu. It repeats every week until changed. */
+  app.put('/api/hostel-warden/mess/weekly', async (req, res) => {
+    const g = gate(req, res);
+    if (!g) return;
+    const weekday = Number(req.body?.weekday);
+    if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) return res.status(400).json({ success: false, error: 'Choose the day of the week.' });
+    const hostelId = String(req.body?.hostelId || (g.hostelIds.size === 1 ? [...g.hostelIds][0] : ''));
+    if (!g.hostelIds.has(hostelId)) return res.status(403).json({ success: false, error: 'That hostel is not assigned to you.' });
+    const clean = cleanMessMenu(req.body?.meals);
+    if ('error' in clean) return res.status(400).json({ success: false, error: clean.error });
+    await weekly.ready();
+    const existing = weekly.items.find((w) => w.hostelId === hostelId && w.weekday === weekday);
+    const rec = {
+      id: existing?.id || newId('hwm'),
+      hostelId,
+      weekday,
+      meals: clean.meals,
+      notice: String(req.body?.notice || '').trim().slice(0, 300),
+      updatedById: g.a.user.id,
+      updatedByName: g.a.user.name,
+      updatedAt: nowIso(),
+    };
+    try {
+      await weekly.upsert(rec);
+    } catch {
+      return res.status(500).json({ success: false, error: 'The weekly menu could not be saved. Please try again.' });
+    }
+    d.logAudit(g.a.user.name, g.role, 'HOSTEL_WEEKLY_MENU_SAVED', 'HostelWeeklyMenu', rec.id, `Weekly mess menu for ${WEEKDAY_NAMES[weekday - 1]}`);
+    res.json({ success: true, menu: rec });
+  });
+
+  app.delete('/api/hostel-warden/mess/weekly', async (req, res) => {
+    const g = gate(req, res);
+    if (!g) return;
+    const weekday = Number(req.query.weekday);
+    const hostelId = String(req.query.hostelId || (g.hostelIds.size === 1 ? [...g.hostelIds][0] : ''));
+    if (!g.hostelIds.has(hostelId)) return res.status(403).json({ success: false, error: 'That hostel is not assigned to you.' });
+    await weekly.ready();
+    const existing = weekly.items.find((w) => w.hostelId === hostelId && w.weekday === weekday);
+    if (!existing) return res.status(404).json({ success: false, error: 'No weekly menu is saved for this day.' });
+    try {
+      await weekly.remove(existing.id);
+    } catch {
+      return res.status(500).json({ success: false, error: 'Could not delete. Please try again.' });
+    }
+    d.logAudit(g.a.user.name, g.role, 'HOSTEL_WEEKLY_MENU_DELETED', 'HostelWeeklyMenu', existing.id, `Weekly mess menu for ${WEEKDAY_NAMES[weekday - 1]} cleared`);
+    res.json({ success: true });
   });
 
   /** Removes the menu saved for one day (the day then shows the latest earlier menu, labelled). */

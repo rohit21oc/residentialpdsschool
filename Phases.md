@@ -748,3 +748,10 @@
 - **Mess menu:** Delete (`DELETE /api/hostel-warden/mess?hostelId&date`) on website and app. **Messages (website):** a warden's "New" chat list shows only their hostel's students, listed straight away.
 - **Verified:** `scripts/verify-auth-match.ts` (4), `scripts/verify-hostel-warden.mjs` (85; the shared-email check fails on the previous code and passes now), website Chromium: Edit Staff hostel dropdown → warden sees students, mess add/delete, warden chat picker (9), warden desk desktop + phone (21), teacher sections (21), mobile suites, web + mobile `tsc`, `npm run build`.
 - **After deploy:** staff who logged in while the bug was live must **log out and log in again** (their old session points to the wrong record).
+
+## Phase 49 — Weekly mess menu
+- The warden sets the menu for **Monday … Sunday once** (`hostel_weekly_menus`, unique hostel + weekday); it repeats every week. A **special menu** saved for a date (`hostel_mess_menus`) replaces it on that day only; removing the special menu brings the weekly one back.
+- Day shown = special for that date → weekly menu of that weekday → (only while a hostel has no weekly menu yet) the latest earlier menu, labelled. Rule: `resolveDayMenu()` in `server/services/hostelWardenRules.ts`.
+- API: `GET|PUT|DELETE /api/hostel-warden/mess/weekly` (weekday 1 = Monday … 7 = Sunday); `GET /api/hostel-warden/mess` now returns `source` (SPECIAL / WEEKLY / EARLIER), `weekday`, `weekdayName`, `hasWeekly`.
+- Website (Warden Desk) and app: Mess Menu has **Day view** and **Weekly menu**; the day card says "Weekly menu · Saturday" or "Special menu for <date>".
+- **Verified:** `verify-hostel-warden.mjs` (96), website Chromium desktop + phone (10), app screen in the react-native-web preview (set weekday, day view label), web + mobile `tsc`, build. The app part needs a new app build.

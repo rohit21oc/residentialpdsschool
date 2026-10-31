@@ -244,6 +244,34 @@ if (OTHER) {
   check('Warden cannot change another hostel\'s menu (403)', r.s === 403, short(r));
 }
 
+// --- weekly menu: set once, repeats every week; a special menu wins on its date ---
+const weekdayOf = (iso) => { const g = new Date(`${iso}T00:00:00Z`).getUTCDay(); return g === 0 ? 7 : g; };
+const in7 = india(7), in8 = india(8);
+r = await call('PUT', '/api/hostel-warden/mess/weekly', W, { weekday: 9, meals });
+check('Weekly: an invalid weekday is refused', r.s === 400, short(r));
+r = await call('PUT', '/api/hostel-warden/mess/weekly', TCH, { weekday: weekdayOf(in7), meals });
+check('Weekly: teacher cannot set it (403)', r.s === 403, short(r));
+r = await call('PUT', '/api/hostel-warden/mess/weekly', W, { weekday: weekdayOf(in7), meals: [{ meal: 'LUNCH', time: '1 PM', items: ['Weekly Khichdi'] }] });
+check('Weekly: warden saves one weekday', r.s === 200, short(r));
+r = await call('GET', '/api/hostel-warden/mess/weekly', W);
+check('Weekly: Monday…Sunday listed, the saved day filled', r.s === 200 && r.j.data[0].days.length === 7 && r.j.data[0].days[weekdayOf(in7) - 1].menu?.meals?.[0]?.items?.[0] === 'Weekly Khichdi', short(r));
+r = await call('GET', `/api/hostel-warden/mess?date=${in7}`, W);
+check('Weekly: next week the same weekday shows the weekly menu', r.j.data[0].source === 'WEEKLY' && r.j.data[0].menu.meals[0].items[0] === 'Weekly Khichdi', short(r));
+r = await call('GET', `/api/hostel-warden/mess?date=${india(14)}`, W);
+check('Weekly: …and the week after too', r.j.data[0].source === 'WEEKLY', short(r));
+r = await call('GET', `/api/hostel-warden/mess?date=${in8}`, W);
+check('Weekly: a weekday without a weekly menu shows nothing (no stale carry-over)', r.j.data[0].source === null && r.j.data[0].menu === null && r.j.data[0].hasWeekly === true, short(r));
+r = await call('PUT', '/api/hostel-warden/mess', W, { date: in7, meals: [{ meal: 'DINNER', items: ['Diwali Special'] }] });
+r = await call('GET', `/api/hostel-warden/mess?date=${in7}`, W);
+check('Special menu for a date beats the weekly menu', r.j.data[0].source === 'SPECIAL' && r.j.data[0].menu.meals[0].items[0] === 'Diwali Special', short(r));
+r = await call('GET', `/api/hostel-warden/mess?date=${india(14)}`, W);
+check('…only on that date', r.j.data[0].source === 'WEEKLY', short(r));
+await call('DELETE', `/api/hostel-warden/mess?date=${in7}`, W);
+r = await call('GET', `/api/hostel-warden/mess?date=${in7}`, W);
+check('Removing the special menu brings the weekly menu back', r.j.data[0].source === 'WEEKLY', short(r));
+r = await call('DELETE', `/api/hostel-warden/mess/weekly?weekday=${weekdayOf(in7)}`, W);
+check('Weekly: a weekday can be cleared', r.s === 200, short(r));
+
 // --- leave (existing student leave system) ---
 const start = india(3), end = india(5);
 r = await call('POST', '/api/student-leaves', ADMIN, { studentId: myIds[0], leaveType: 'CASUAL', startDate: start, endDate: end, reason: 'Family function at home' });

@@ -69,6 +69,22 @@ const HostelMessMenuSchema = new Schema(
 );
 HostelMessMenuSchema.index({ hostelId: 1, date: 1 }, { unique: true });
 
+/** The weekly mess menu: one entry per hostel per weekday (1 = Monday … 7 = Sunday), repeated every week. */
+const HostelWeeklyMenuSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true, index: true },
+    hostelId: { type: String, required: true, index: true },
+    weekday: { type: Number, required: true, min: 1, max: 7 },
+    meals: [MealSchema],
+    notice: { type: String },
+    updatedById: { type: String },
+    updatedByName: { type: String },
+    updatedAt: { type: String },
+  },
+  { collection: 'hostel_weekly_menus' }
+);
+HostelWeeklyMenuSchema.index({ hostelId: 1, weekday: 1 }, { unique: true });
+
 const HostelAlertSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
@@ -94,5 +110,7 @@ export const HostelAttendanceModel: mongoose.Model<any> =
   mongoose.models.HostelAttendance || mongoose.model('HostelAttendance', HostelAttendanceSchema);
 export const HostelMessMenuModel: mongoose.Model<any> =
   mongoose.models.HostelMessMenu || mongoose.model('HostelMessMenu', HostelMessMenuSchema);
+export const HostelWeeklyMenuModel: mongoose.Model<any> =
+  mongoose.models.HostelWeeklyMenu || mongoose.model('HostelWeeklyMenu', HostelWeeklyMenuSchema);
 export const HostelAlertModel: mongoose.Model<any> =
   mongoose.models.HostelAlert || mongoose.model('HostelAlert', HostelAlertSchema);
