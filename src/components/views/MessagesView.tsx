@@ -160,7 +160,7 @@ const ProfileCard: React.FC<{ meta: ChatMeta; side: 'PARENT' | 'SCHOOL'; onClose
 // Conversation pane (shared)
 // ---------------------------------------------------------------------------
 
-const Conversation: React.FC<{ threadId: string; side: 'PARENT' | 'SCHOOL'; title: string; subtitle?: string; photo?: string; onBack?: () => void; onRead?: () => void }> = ({ threadId, side, title, subtitle, photo, onBack, onRead }) => {
+export const Conversation: React.FC<{ threadId: string; side: 'PARENT' | 'SCHOOL'; title: string; subtitle?: string; photo?: string; onBack?: () => void; onRead?: () => void }> = ({ threadId, side, title, subtitle, photo, onBack, onRead }) => {
   const [msgs, setMsgs] = useState<any[]>([]);
   const [meta, setMeta] = useState<ChatMeta>({});
   const [showProfile, setShowProfile] = useState(false);

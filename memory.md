@@ -1984,4 +1984,4 @@ Details: `Phases.md` → Phase 46, `Rules.md` → 13. Invariants:
 * Collections: `hostel_attendance`, `hostel_mess_menus`, `hostel_alerts`. Leave forward fields on student leave: `forwardedAt/forwardedById/forwardedByName/forwardNote`.
 * Push type `HOSTEL` (forwarded leave → staff app opens Leave Requests; hostel alerts carry `data.kind`).
 * New icons (Lucide PNG 66×66): bed, utensils, moon, triangle-alert, search, door-open, history.
-
+* Website: HOSTEL_WARDEN's dashboard = `WardenDeskView` (same `/api/hostel-warden/*` APIs as the app); warden has Messages in the sidebar.
