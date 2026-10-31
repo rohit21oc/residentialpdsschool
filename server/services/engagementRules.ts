@@ -5,7 +5,7 @@
 
 export const LEAVE_APPROVAL_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
 /** Who may message parents and send fee-due alerts. Teachers are limited to their own classes. */
-export const PARENT_CHAT_STAFF_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER'];
+export const PARENT_CHAT_STAFF_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER', 'HOSTEL_WARDEN'];
 /** May send an emergency message to every parent (or chosen classes / students) at once. */
 export const EMERGENCY_MESSAGE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'];
 export const FEE_ALERT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT'];

@@ -3,6 +3,7 @@ export type UserRole =
   | 'SCHOOL_ADMIN'
   | 'PRINCIPAL'
   | 'VICE_PRINCIPAL'
+  | 'SUPPORT_STAFF'
   | 'ACADEMIC_COORDINATOR'
   | 'ACCOUNTANT'
   | 'TEACHER'

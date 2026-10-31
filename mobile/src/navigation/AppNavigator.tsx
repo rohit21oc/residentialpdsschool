@@ -30,6 +30,8 @@ import { LiveEventsScreen } from '../screens/LiveEventsScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { ParentPortal } from '../parent/ParentPortal';
 import { StudentPortal } from '../student/StudentPortal';
+import { WardenPortal } from '../warden/WardenPortal';
+import { usesWardenPortal, type WardenRoute } from '../warden/routes';
 import type { StudentRoute } from '../student/routes';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
@@ -61,6 +63,7 @@ export const AppNavigator: React.FC = () => {
   // A tapped notification asks the parent portal to open a screen (nonce makes the same tap work twice).
   const [parentPushRoute, setParentPushRoute] = useState<{ route: ParentPushRoute; nonce: number; studentId?: string } | null>(null);
   const [studentPushRoute, setStudentPushRoute] = useState<{ route: StudentRoute; nonce: number } | null>(null);
+  const [wardenPushRoute, setWardenPushRoute] = useState<{ route: WardenRoute; nonce: number } | null>(null);
   const authUserRef = useRef<User | null>(null);
   const launchHandled = useRef(false);
 
@@ -137,7 +140,7 @@ export const AppNavigator: React.FC = () => {
 
   // The bell opens Messages / Notices in the staff app (parents and students register their own).
   useEffect(() => {
-    if (!authUser || authUser.role === 'PARENT' || authUser.role === 'STUDENT') return;
+    if (!authUser || authUser.role === 'PARENT' || authUser.role === 'STUDENT' || usesWardenPortal(authUser.role)) return;
     setActivityNavigator((t) => handleNavigate(t === 'notices' ? 'communication' : t === 'enquiries' ? 'enquiries' : 'messages'));
     return () => setActivityNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,8 +157,11 @@ export const AppNavigator: React.FC = () => {
       } else if (me.role === 'STUDENT') {
         const route = studentRouteForPush(data?.type);
         if (route) setStudentPushRoute({ route, nonce: Date.now() });
+      } else if (usesWardenPortal(me.role)) {
+        if (data?.type === 'MESSAGE') setWardenPushRoute({ route: 'messages', nonce: Date.now() });
+        else if (data?.type === 'HOSTEL') setWardenPushRoute({ route: 'alerts', nonce: Date.now() });
       } else {
-        const moduleId = moduleForPush(data?.type);
+        const moduleId = moduleForPush(data?.type, data?.kind);
         if (moduleId) handleNavigate(moduleId);
       }
     };
@@ -252,6 +258,11 @@ export const AppNavigator: React.FC = () => {
   // Staff keep the existing screens below.
   if (authUser.role === 'PARENT') {
     return <ParentPortal user={authUser} onLogout={handleLogout} pushRoute={parentPushRoute} />;
+  }
+
+  // Hostel wardens get the warden portal (Home / Students / Attendance / More). Other staff are unchanged.
+  if (usesWardenPortal(authUser.role)) {
+    return <WardenPortal user={authUser} onLogout={handleLogout} pushRoute={wardenPushRoute} />;
   }
 
   // Students get their own portal (bottom bar, side menu, calendar, marks, fees …).

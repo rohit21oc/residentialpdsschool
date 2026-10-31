@@ -1976,3 +1976,12 @@ Details: `docs/ONLINE_PAYMENTS.md`, `Phases.md` → Phase 44. Invariants:
 * Webhook: SHA (Authorization = SHA256(user:pass)) or HMAC (x-phonepe-checksum-signature over raw body); authentic webhooks still only trigger a status check. Dedup by SHA-256 of body.
 * Statuses: INITIATED, PENDING, SUCCESS, FAILED, CANCELLED, EXPIRED, REFUNDED. Clients show "paid" only for `paymentStatus === 'SUCCESS'` with a receipt.
 * Website: iframe PayPage (`PhonePeCheckout.transact`), fallback full redirect back to `/fees?phonepeOrder=`. App: PayPage in the phone browser, PhonePe returns to `/api/payments/phonepe/return?mo=&t=` (short-lived token), app re-checks on foreground.
+
+### Session: Support staff + Hostel Warden portal (2026-10-31)
+Details: `Phases.md` → Phase 46, `Rules.md` → 13. Invariants:
+* `SUPPORT_STAFF` = staff without login (forced `loginEnabled:false`, refused by login + `getAuthContext`).
+* HOSTEL_WARDEN mobile app = `mobile/src/warden/*` (routed in `AppNavigator` via `usesWardenPortal`). API = `server/routes/hostelWardenRoutes.ts`; warden's hostel comes from the staff record's Hostel assignment (or matching warden phone on the hostel). If a warden sees "No hostel assigned", set the hostel in their staff record.
+* Collections: `hostel_attendance`, `hostel_mess_menus`, `hostel_alerts`. Leave forward fields on student leave: `forwardedAt/forwardedById/forwardedByName/forwardNote`.
+* Push type `HOSTEL` (forwarded leave → staff app opens Leave Requests; hostel alerts carry `data.kind`).
+* New icons (Lucide PNG 66×66): bed, utensils, moon, triangle-alert, search, door-open, history.
+

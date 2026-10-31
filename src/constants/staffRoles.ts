@@ -14,7 +14,8 @@ export type PortalStaffRole =
   | 'HOSTEL_WARDEN'
   | 'TRANSPORT_MANAGER'
   | 'ACADEMIC_COORDINATOR'
-  | 'VICE_PRINCIPAL';
+  | 'VICE_PRINCIPAL'
+  | 'SUPPORT_STAFF';
 
 export interface PortalRoleMeta {
   id: PortalStaffRole;
@@ -84,7 +85,20 @@ export const STAFF_PORTAL_ROLES: PortalRoleMeta[] = [
     badgeColor: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     description: 'Curriculum alignment, period scheduling, timetable and academic standards',
   },
+  {
+    id: 'SUPPORT_STAFF',
+    label: 'Support Staff (no app login)',
+    badgeColor: 'bg-stone-100 text-stone-800 border-stone-200',
+    description: 'Cleaning, driver, guard, cook and other staff: employee ID, ID card and attendance only, no app login',
+  },
 ];
+
+/** Roles whose staff get an employee ID, ID card, attendance and payroll record but never an app/website login. */
+export const NO_LOGIN_STAFF_ROLES: readonly string[] = ['SUPPORT_STAFF'];
+
+export function isNoLoginStaffRole(role: unknown): boolean {
+  return NO_LOGIN_STAFF_ROLES.includes(String(role || '').toUpperCase());
+}
 
 /**
  * EXACT DESIGNATIONS DYNAMICALLY PER PORTAL ROLE
@@ -152,6 +166,24 @@ export const STAFF_ROLE_DESIGNATIONS: Record<PortalStaffRole, string[]> = {
     'Academic Coordinator',
     'Senior Academic Coordinator',
     'Academic Coordinator & Teacher',
+  ],
+  SUPPORT_STAFF: [
+    'Cleaning Staff',
+    'Sweeper',
+    'Driver',
+    'Conductor / Bus Helper',
+    'Peon / Attendant',
+    'Security Guard',
+    'Gardener (Mali)',
+    'Cook',
+    'Kitchen Helper',
+    'Ayah / Maid',
+    'Electrician',
+    'Plumber',
+    'Lab Attendant',
+    'Office Boy',
+    'Helper',
+    'Other Support Staff',
   ],
 };
 

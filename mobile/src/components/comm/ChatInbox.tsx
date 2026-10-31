@@ -27,7 +27,14 @@ export function relTime(iso?: string): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 }
 
-export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: number) => void; openStudent?: { id: string; name?: string; photo?: string } | null; onOpenedStudent?: () => void }> = ({ refreshKey, onUnreadChange, openStudent, onOpenedStudent }) => {
+export const ChatInbox: React.FC<{
+  refreshKey?: number;
+  onUnreadChange?: (n: number) => void;
+  openStudent?: { id: string; name?: string; photo?: string } | null;
+  onOpenedStudent?: () => void;
+  /** Students offered under "New chat". Default: every active student (the server still checks access). */
+  loadPickerStudents?: () => Promise<any[]>;
+}> = ({ refreshKey, onUnreadChange, openStudent, onOpenedStudent, loadPickerStudents }) => {
   const [threads, setThreads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,8 +96,12 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
     setPq('');
     if (students.length) return;
     setStudentsLoading(true);
-    const r = await apiService.getAllStudents({ status: 'ACTIVE' });
-    setStudents(r.ok ? r.data : []);
+    if (loadPickerStudents) {
+      setStudents(await loadPickerStudents().catch(() => []));
+    } else {
+      const r = await apiService.getAllStudents({ status: 'ACTIVE' });
+      setStudents(r.ok ? r.data : []);
+    }
     setStudentsLoading(false);
   };
   const pickList = useMemo(() => {

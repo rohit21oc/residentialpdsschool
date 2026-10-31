@@ -2,12 +2,12 @@
  * Where a tapped notification opens. Pure, so it can be tested without a phone.
  * The server sends only a type and ids; the screen is chosen here, per role.
  */
-export type PushType = 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST' | 'ENQUIRY' | 'CALLBACK';
+export type PushType = 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST' | 'ENQUIRY' | 'CALLBACK' | 'HOSTEL';
 
 export type ParentPushRoute = 'chat' | 'notices' | 'homework' | 'fees';
 
 export function isPushType(value: unknown): value is PushType {
-  return value === 'MESSAGE' || value === 'NOTICE' || value === 'FEE_DUE' || value === 'HOMEWORK' || value === 'TEST' || value === 'ENQUIRY' || value === 'CALLBACK';
+  return value === 'MESSAGE' || value === 'NOTICE' || value === 'FEE_DUE' || value === 'HOMEWORK' || value === 'TEST' || value === 'ENQUIRY' || value === 'CALLBACK' || value === 'HOSTEL';
 }
 
 /** Parent portal screen for a notification, or null to just stay where they are. */
@@ -28,7 +28,7 @@ export function parentRouteForPush(type: unknown): ParentPushRoute | null {
 }
 
 /** Staff / student app module for a notification (the app still checks the role's permission). */
-export function moduleForPush(type: unknown): string | null {
+export function moduleForPush(type: unknown, kind?: unknown): string | null {
   if (!isPushType(type)) return null;
   switch (type) {
     case 'MESSAGE':
@@ -41,6 +41,9 @@ export function moduleForPush(type: unknown): string | null {
     case 'ENQUIRY':
     case 'CALLBACK':
       return 'enquiries';
+    case 'HOSTEL':
+      // A forwarded student leave opens Leave Requests; a hostel alert (absent / emergency) just opens the app.
+      return kind ? null : 'leave-requests';
     default:
       return null;
   }

@@ -53,6 +53,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import {
   STAFF_PORTAL_ROLES,
+  isNoLoginStaffRole,
   STAFF_ROLE_DESIGNATIONS,
   PortalStaffRole,
   shouldShowTeachingFields,
@@ -338,6 +339,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     const defaultDes = getDefaultDesignationForRole(newRole);
     setDesignation(defaultDes);
     setDepartmentWing(getDefaultDepartmentForRole(newRole));
+    // Support staff never get an app login; switching back to a login role turns it on again.
+    setEnableLogin(!isNoLoginStaffRole(newRole));
 
     // Reset optional teaching toggle for warden / academic coordinator
     if (newRole !== 'ACADEMIC_COORDINATOR' && newRole !== 'HOSTEL_WARDEN') {
@@ -734,8 +737,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         uanNumber: uanNumber.trim() || undefined,
 
         status: 'ACTIVE',
-        loginEnabled: enableLogin,
-        initialPassword: initialPassword.trim() || 'Pds@2026',
+        loginEnabled: isNoLoginStaffRole(portalRole) ? false : enableLogin,
+        initialPassword: isNoLoginStaffRole(portalRole) ? undefined : initialPassword.trim() || 'Pds@2026',
         accountStatus,
       };
 
@@ -852,7 +855,9 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               </div>
               <div className="bg-white p-3.5 rounded-xl border border-slate-200">
                 <span className="text-[11px] font-medium text-slate-400 block">Initial Temporary Password</span>
-                <span className="text-sm font-mono font-bold text-slate-800">{initialPassword}</span>
+                <span className="text-sm font-mono font-bold text-slate-800">
+                  {isNoLoginStaffRole(staff.systemRole || staff.portalRole) ? 'No app login (support staff)' : initialPassword}
+                </span>
               </div>
             </div>
 
@@ -2065,6 +2070,15 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
           </div>
 
+          {isNoLoginStaffRole(portalRole) ? (
+            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-800 space-y-1" data-testid="support-staff-no-login">
+              <span className="font-bold block">No app login for support staff</span>
+              <span>
+                This person gets an Employee ID ({employeeId || 'auto'}), an ID card and a staff attendance and payroll record.
+                They cannot sign in to the website or the mobile app. To give them a login later, change the role.
+              </span>
+            </div>
+          ) : (
           <div className="p-4 rounded-xl bg-purple-50/60 border border-purple-200 space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -2135,6 +2149,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               </div>
             )}
           </div>
+          )}
         </div>
 
         {/* Bottom Submission Bar */}

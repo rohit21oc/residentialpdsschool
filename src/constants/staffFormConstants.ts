@@ -197,6 +197,7 @@ export const DEPARTMENT_WING_OPTIONS: string[] = [
   'Transport Operations',
   'Library',
   'Examination Cell',
+  'Support Services',
   'Other',
 ];
 
@@ -274,6 +275,8 @@ export function getDefaultDepartmentForRole(role: string): string {
       return 'Administration';
     case 'ACADEMIC_COORDINATOR':
       return 'Examination Cell';
+    case 'SUPPORT_STAFF':
+      return 'Support Services';
     case 'PRINCIPAL':
     case 'VICE_PRINCIPAL':
       return 'Senior Wing';
