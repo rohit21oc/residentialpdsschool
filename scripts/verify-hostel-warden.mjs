@@ -92,6 +92,39 @@ if (OTHER) {
 r = await call('GET', '/api/hostel-warden/me', ADMIN);
 check('Super Admin sees every hostel', r.s === 200 && r.j.hostels.length === hostels.hostels.length, short(r));
 
+// --- the warden's own record wins over another staff member with the same (school) email ---
+const sharedEmail = `office${stamp}@pds.test`;
+await call('PUT', `/api/staff/${warden.id}`, ADMIN, { email: sharedEmail, hostelAssignment: { hostelId: MY.id, hostelName: MY.name }, hostelId: MY.id });
+const { staff: vp } = await mkStaff('Vice Principal Test', '204', { portalRole: 'VICE_PRINCIPAL', designation: 'Vice Principal', department: 'Senior Wing', email: sharedEmail });
+check('A Vice Principal with the same email is registered after the warden', !!vp?.id);
+const Wfresh = jwt.sign({ userId: warden.id, role: 'HOSTEL_WARDEN', fresh: 1 }, S, { expiresIn: '29m' }); // a new sign-in (no cached session)
+r = await call('GET', '/api/hostel-warden/me', Wfresh);
+check('Warden still resolves to their OWN record (their hostel, not the Vice Principal\'s none)', r.s === 200 && r.j.hostels.length === 1 && r.j.hostels[0].id === MY.id, short(r));
+r = await call('GET', '/api/auth/me', Wfresh);
+check('/api/auth/me for the warden shows the warden, not the Vice Principal', (r.j?.user || r.j)?.name === warden.name, short(r));
+
+// --- hostel chosen later through Edit staff ---
+const { staff: w2 } = await mkStaff('Warden Two', '205', { portalRole: 'HOSTEL_WARDEN', designation: 'Hostel Warden', department: 'Hostel Administration' });
+const W2 = sign(w2, 'HOSTEL_WARDEN');
+r = await call('GET', '/api/hostel-warden/students', W2);
+check('A warden without a hostel sees no students (and is told why in the app)', r.s === 200 && r.j.data.length === 0, short(r));
+r = await call('PUT', `/api/staff/${w2.id}`, ADMIN, { hostelId: MY.id, hostelAssignment: { hostelId: MY.id, hostelName: MY.name } });
+r = await call('GET', '/api/hostel-warden/students', W2);
+check('After choosing the hostel in Edit staff the warden sees its students', r.s === 200 && r.j.data.length === myIds.length, short(r));
+
+// --- hostel that names the warden (Hostel module warden name) ---
+const { staff: w3 } = await mkStaff('Named Warden', '206', { portalRole: 'HOSTEL_WARDEN', designation: 'Hostel Warden', department: 'Hostel Administration' });
+const hostelBefore = { ...MY };
+r = await call('PUT', `/api/hostels/${MY.id}`, ADMIN, { ...MY, wardenName: w3.name, wardenPhone: '9123400000' });
+const r3 = await call('GET', '/api/hostel-warden/me', sign(w3, 'HOSTEL_WARDEN'));
+check('A warden named on the hostel record (Hostel module) gets that hostel without a staff-form assignment', r.s === 200 && r3.s === 200 && r3.j.hostels.some((h) => h.id === MY.id), `${r.s} ${short(r3)}`);
+await call('PUT', `/api/hostels/${MY.id}`, ADMIN, hostelBefore);
+
+// --- accounts / HR do not run the hostel ---
+const { staff: acc } = await mkStaff('Accountant Test', '207', { portalRole: 'ACCOUNTANT', designation: 'Accountant', department: 'Accounts & Finance' });
+r = await call('GET', '/api/hostel-warden/dashboard', sign(acc, 'ACCOUNTANT'));
+check('Accountant is refused the warden portal (403)', r.s === 403, short(r));
+
 // --- students ---
 r = await call('GET', '/api/hostel-warden/students', W);
 check('Students: only residents of the warden\'s hostel', r.s === 200 && r.j.data.length === myIds.length && r.j.data.every((s) => myIds.includes(s.id) && s.hostelId === MY.id), short(r));
@@ -195,6 +228,15 @@ r = await call('GET', `/api/hostel-warden/mess?date=${TODAY}`, W);
 check('Menu reads back for today', r.s === 200 && r.j.data[0].menu?.meals?.[0]?.items?.includes('Poha') && !r.j.data[0].carriedFrom, short(r));
 r = await call('GET', `/api/hostel-warden/mess?date=${india(1)}`, W);
 check('Tomorrow without a menu shows today\'s, labelled', r.s === 200 && r.j.data[0].carriedFrom === TODAY, short(r));
+r = await call('PUT', '/api/hostel-warden/mess', W, { date: india(3), meals });
+r = await call('DELETE', `/api/hostel-warden/mess?date=${india(3)}`, TCH);
+check('Teacher cannot delete a menu (403)', r.s === 403, short(r));
+r = await call('DELETE', `/api/hostel-warden/mess?date=${india(3)}`, W);
+check('Warden deletes a day\'s menu', r.s === 200, short(r));
+r = await call('GET', `/api/hostel-warden/mess?date=${india(3)}`, W);
+check('…that day falls back to the latest earlier menu, labelled', r.j.data[0].carriedFrom === TODAY, short(r));
+r = await call('DELETE', `/api/hostel-warden/mess?date=${india(3)}`, W);
+check('Deleting again: 404', r.s === 404, short(r));
 r = await call('PUT', '/api/hostel-warden/mess', TCH, { date: TODAY, meals });
 check('Teacher cannot change the menu (403)', r.s === 403, short(r));
 if (OTHER) {
