@@ -9,6 +9,7 @@ export type UserRole =
   | 'TRANSPORT_MANAGER'
   | 'ACADEMIC_COORDINATOR'
   | 'VICE_PRINCIPAL'
+  | 'SUPPORT_STAFF'
   | 'PARENT'
   | 'STUDENT';
 

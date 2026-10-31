@@ -541,6 +541,7 @@ export const ROLE_HIERARCHY: Record<UserRole, number> = {
   HOSTEL_WARDEN: 40,
   TRANSPORT_MANAGER: 40,
   TEACHER: 30,
+  SUPPORT_STAFF: 5,
   STUDENT: 10,
   PARENT: 10,
 };
@@ -557,6 +558,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   HR_STAFF: 'HR Staff',
   HOSTEL_WARDEN: 'Hostel Warden',
   TRANSPORT_MANAGER: 'Transport Manager',
+  SUPPORT_STAFF: 'Support Staff',
   STUDENT: 'Student',
   PARENT: 'Parent / Guardian',
 };
@@ -746,6 +748,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'students.view',
     'communication.view',
   ],
+
+  // No app login: an employee/attendance record only.
+  SUPPORT_STAFF: [],
 
   STUDENT: [
     'students.view',

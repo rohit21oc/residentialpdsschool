@@ -34,6 +34,7 @@ import {
   PortalStaffRole,
   shouldShowTeachingFields,
   getDefaultDesignationForRole,
+  isNoLoginStaffRole,
 } from '../../constants/staffRoles';
 import {
   HIGHEST_ACADEMIC_QUALIFICATIONS,
@@ -633,7 +634,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         uanNumber: uanNumber.trim(),
 
         status: status as any,
-        loginEnabled: enableLogin,
+        loginEnabled: isNoLoginStaffRole(portalRole) ? false : enableLogin,
         accountStatus: status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
       };
 
@@ -1402,6 +1403,12 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         </div>
 
         {/* Section 4: Portal Login Access */}
+        {isNoLoginStaffRole(portalRole) ? (
+        <div className="bg-stone-50 rounded-2xl border border-stone-200 p-6 sm:p-8 text-xs text-stone-800" data-testid="support-staff-no-login">
+          <span className="font-bold block mb-1">No app login for support staff</span>
+          Support staff keep their Employee ID, ID card, attendance and payroll record but cannot sign in. Change the role to give a login.
+        </div>
+        ) : (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -1421,6 +1428,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
             </label>
           </div>
         </div>
+        )}
 
         {/* Section 5: Documents & Certificates */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">

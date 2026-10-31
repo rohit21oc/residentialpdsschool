@@ -304,3 +304,10 @@
    - All student particulars (name, admission number, registration number, roll number, DOB, gender, category, parents' names, class, section, session, address) must come dynamically from MongoDB records via `api.fetchStudentDirect(student.id)`.
    - Never introduce hardcoded mock student names, fake roll numbers, or static dimensions.
 
+### 13. Support Staff & Hostel Warden Rules (Phase 46)
+1. **Support staff never log in.** `SUPPORT_STAFF` (cleaning, driver, guard, cook …) is a staff record for ID, ID card, attendance and payroll only. Use `isNoLoginStaffRole()` (`src/constants/staffRoles.ts`) wherever login is granted; never send them credentials.
+2. **Warden scope is server-side.** A HOSTEL_WARDEN sees only hostels from their staff record (`hostelAssignment.hostelId`) or hostels listing their mobile as warden phone, and only students with an ACTIVE allocation there. Every `/api/hostel-warden/*` call re-checks this; the app never filters for security.
+3. **Night attendance is not school attendance.** It lives in `hostel_attendance` and must never read or write the `attendance` collection. One record per student per night; a second submit is 409 — changes go through the correction endpoint with a reason (history + audit log). Wardens may correct up to 2 days back; older nights need admin tier.
+4. **One leave system.** Hostel leave = the existing student leave (`/api/student-leaves`). Wardens forward (`PUT /api/student-leaves/:id/forward`); only `LEAVE_APPROVAL_ROLES` approve.
+5. **No mock data** in warden screens; all numbers come from the server.
+

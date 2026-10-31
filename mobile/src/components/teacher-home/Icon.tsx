@@ -32,6 +32,14 @@ const SOURCES = {
   'circle-alert': require('../../../assets/icons/circle-alert.png'),
   'message-circle': require('../../../assets/icons/message-circle.png'),
   phone: require('../../../assets/icons/phone.png'),
+  // Added for the hostel warden portal.
+  bed: require('../../../assets/icons/bed.png'),
+  utensils: require('../../../assets/icons/utensils.png'),
+  moon: require('../../../assets/icons/moon.png'),
+  'triangle-alert': require('../../../assets/icons/triangle-alert.png'),
+  search: require('../../../assets/icons/search.png'),
+  'door-open': require('../../../assets/icons/door-open.png'),
+  history: require('../../../assets/icons/history.png'),
 };
 
 export type IconName = keyof typeof SOURCES;

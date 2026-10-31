@@ -80,6 +80,8 @@ import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
+import { registerHostelWardenRoutes } from './server/routes/hostelWardenRoutes.ts';
+import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
 import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
@@ -161,6 +163,7 @@ import {
   canManageUserAccount,
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
+import { isNoLoginStaffRole } from './src/constants/staffRoles.ts';
 
 // Central in-memory state for customized role permissions
 let customizedRolePermissions: Record<string, PermissionKey[]> = {};
@@ -2323,6 +2326,11 @@ async function startServer() {
     }
 
     if (!session) return { user: null, session: null, match: null };
+    // Support staff have no app login: a token carrying that role is never accepted.
+    if (isNoLoginStaffRole(session.role)) {
+      activeSessions.delete(token);
+      return { user: null, session: null, match: null };
+    }
 
     if (session.issuedAt === undefined) {
       const decodedIat = (jwt.decode(token) as any)?.iat;
@@ -2380,6 +2388,7 @@ async function startServer() {
       const live: any = staff.find((s) => s.id === cached.id) || null;
       if (!live) return false;
       if (live.loginEnabled === false) return true;
+      if (isNoLoginStaffRole(live.portalRole || live.systemRole || live.role)) return true;
       const st = String(live.accountStatus || '').toUpperCase();
       const st2 = String(live.status || '').toUpperCase();
       return BLOCKED_STAFF_ACCOUNT_STATUSES.includes(st) || BLOCKED_STAFF_ACCOUNT_STATUSES.includes(st2);
@@ -3077,7 +3086,7 @@ async function startServer() {
         });
       }
 
-      if (userDoc.loginEnabled === false) {
+      if (userDoc.loginEnabled === false || isNoLoginStaffRole(userDoc.role)) {
         logAudit(userDoc.name, userDoc.role, 'LOGIN_BLOCKED', userDoc.userType === 'ADMIN' ? 'Admin' : 'Staff', userDoc.id, 'Portal access disabled');
         return res.status(403).json({
           success: false,
@@ -5650,6 +5659,7 @@ async function startServer() {
     }
 
     if (loginEnabled !== undefined) staffMember.loginEnabled = !!loginEnabled;
+    if (isNoLoginStaffRole(staffMember.portalRole || staffMember.systemRole || staffMember.role)) staffMember.loginEnabled = false;
     if (accountStatus) staffMember.accountStatus = accountStatus;
 
     if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
@@ -10849,6 +10859,7 @@ async function startServer() {
     'TRANSPORT_MANAGER',
     'ACADEMIC_COORDINATOR',
     'VICE_PRINCIPAL',
+    'SUPPORT_STAFF',
   ];
 
   /**
@@ -10988,7 +10999,8 @@ async function startServer() {
         passwordHash,
         status: req.body.status || 'ACTIVE',
         accountStatus: req.body.accountStatus || 'ACTIVE',
-        loginEnabled: req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
+        // Support staff (cleaning, driver, guard…) get an ID and attendance record but never an app login.
+        loginEnabled: isNoLoginStaffRole(targetRole) ? false : req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
       } as TeacherStaff;
 
       // Save to MongoDB first; only a stored record is reported as registered.
@@ -11018,7 +11030,7 @@ async function startServer() {
           role: (newStaff.systemRole || newStaff.role || 'TEACHER') as UserRole,
           userType: 'STAFF',
           status: 'ACTIVE',
-          loginEnabled: true,
+          loginEnabled: !isNoLoginStaffRole(targetRole),
           failedLoginAttempts: 0,
           passwordHash: passwordHash,
           avatar: resolvedAvatar,
@@ -11040,7 +11052,7 @@ async function startServer() {
       }
 
       // 3. Email dispatch: If staff member has an email address, automatically send welcome credentials email
-      const hasEmail = Boolean(newStaff.email && newStaff.email.trim());
+      const hasEmail = Boolean(newStaff.email && newStaff.email.trim()) && !isNoLoginStaffRole(targetRole);
       let emailStatus: 'SENT' | 'FAILED' | 'SKIPPED_NO_EMAIL' = 'SKIPPED_NO_EMAIL';
       let emailError: string | undefined = undefined;
 
@@ -11153,6 +11165,10 @@ async function startServer() {
     }
     if (payload.designation && /head of department|\bhod\b/i.test(payload.designation)) {
       payload.designation = 'PGT Teacher';
+    }
+    // Support staff never get an app login, whatever the form sends.
+    if (isNoLoginStaffRole(payload.portalRole || currentStaff.portalRole || currentStaff.systemRole || currentStaff.role)) {
+      payload.loginEnabled = false;
     }
 
     // Only payroll roles may change salary and bank details. Other roles never receive these fields, so
@@ -14841,7 +14857,10 @@ async function startServer() {
 
   // Student leave, parent chat, fee-due alerts, event interest (server/routes/engagementRoutes.ts)
   const push = createPush();
+  // Set once the hostel warden routes are registered below (they need the engagement leave store first).
+  let wardenStudentScope: ((a: any) => Set<string>) | null = null;
   const engagement = registerEngagementRoutes(app, {
+    hostelStudentIdsFor: (a) => (wardenStudentScope ? wardenStudentScope(a) : new Set<string>()),
     push: push.service,
     getAuthContext: (req) => getAuthContext(req) as any,
     isStaffAdminTier,
@@ -14887,6 +14906,22 @@ async function startServer() {
       return out;
     },
   });
+  // Hostel warden portal: dashboard, night attendance, alerts, mess menu, own hostel students and their leaves.
+  const hostelWarden = registerHostelWardenRoutes(app, {
+    getAuthContext: (req) => getAuthContext(req) as any,
+    isStaffAdminTier,
+    findStaffForUser: (u, sess) => findStaffForUser(u, sess),
+    normalizePhone,
+    getStudents: () => students,
+    getHostels: () => hostels,
+    getHostelAllocations: () => hostelAllocations,
+    getParentContact: (stu) => getStudentParentContact(stu),
+    logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
+    allStudentLeaves: () => engagement.allStudentLeaves(),
+    leaveApprovalRoles: LEAVE_APPROVAL_ROLES,
+    push: push.service,
+  });
+  wardenStudentScope = hostelWarden.hostelStudentIdsFor;
   registerPushRoutes(app, push, {
     getAuthContext: (req) => getAuthContext(req) as any,
     identityFor: (a) => engagement.pushIdentity(a),

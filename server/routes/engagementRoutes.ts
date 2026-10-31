@@ -1,5 +1,4 @@
 import type { Express, Request, Response } from 'express';
-import mongoose from 'mongoose';
 import { StudentLeaveModel } from '../models/StudentLeave.ts';
 import { ParentMessageModel } from '../models/ParentMessage.ts';
 import {
@@ -17,6 +16,7 @@ import {
   validateLeaveInput,
 } from '../services/engagementRules.ts';
 import { audience, type PushService } from '../services/pushService.ts';
+import { Store } from '../services/memoryStore.ts';
 
 /**
  * Student leave, school ↔ parent chat, fee-due alerts and event interest.
@@ -61,48 +61,8 @@ export interface EngagementDeps {
   teachersForStudent: (student: any) => Array<{ staff: any; isClassTeacher: boolean }>;
   /** Phone / browser notifications. Optional so tests can run without it. */
   push?: PushService;
-}
-
-class Store<T extends { id: string }> {
-  items: T[] = [];
-  private loaded = false;
-  constructor(private model: mongoose.Model<any>, private sortKey: string) {}
-  async ready(): Promise<T[]> {
-    if (this.loaded || mongoose.connection.readyState !== 1) return this.items;
-    try {
-      const docs = await this.model.find().sort({ [this.sortKey]: 1 }).lean();
-      this.items = docs.map(({ _id, __v, ...rest }: any) => rest as T);
-      this.loaded = true;
-    } catch (err: any) {
-      console.warn('[Engagement] load failed, using memory:', err?.message);
-    }
-    return this.items;
-  }
-  async upsert(rec: T): Promise<void> {
-    const idx = this.items.findIndex((x) => x.id === rec.id);
-    if (idx === -1) this.items.push(rec);
-    else this.items[idx] = rec;
-    if (mongoose.connection.readyState === 1) {
-      const { _id, ...clean } = rec as any;
-      await this.model.updateOne({ id: rec.id }, { $set: clean }, { upsert: true });
-    }
-  }
-  async upsertMany(recs: T[]): Promise<void> {
-    for (const r of recs) {
-      const idx = this.items.findIndex((x) => x.id === r.id);
-      if (idx === -1) this.items.push(r);
-      else this.items[idx] = r;
-    }
-    if (mongoose.connection.readyState === 1 && recs.length) {
-      await this.model.bulkWrite(
-        recs.map((r) => {
-          const { _id, ...clean } = r as any;
-          return { updateOne: { filter: { id: r.id }, update: { $set: clean }, upsert: true } };
-        }),
-        { ordered: false }
-      );
-    }
-  }
+  /** Hostel warden: ids of the students living in the hostel(s) assigned to this login. */
+  hostelStudentIdsFor?: (a: Auth) => Set<string>;
 }
 
 const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -153,6 +113,8 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       const t = d.findStaffForUser(a.user, a.session);
       return !!t && d.isClassAndSectionAssignedToTeacher(t, stu.classId, stu.section || 'A');
     }
+    // A warden sees only the students who live in their own hostel.
+    if (role === 'HOSTEL_WARDEN') return !!d.hostelStudentIdsFor?.(a).has(stu.id);
     return false;
   };
 
@@ -327,6 +289,52 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     d.logAudit(a.user.name, role, 'STUDENT_LEAVE_STATUS_UPDATED', 'StudentLeave', leave.id, `${leave.studentName}'s leave ${leave.status}`);
     res.json({ success: true, leave });
   });
+
+  /**
+   * Staff who cannot approve (e.g. the hostel warden) pass a pending request to the Principal with a note.
+   * The leave stays PENDING; only LEAVE_APPROVAL_ROLES can approve or reject it.
+   */
+  app.put('/api/student-leaves/:id/forward', async (req, res) => {
+    const a = auth(req, res);
+    if (!a) return;
+    const role = roleOf(a);
+    await studentLeaves.ready();
+    const leave = studentLeaves.items.find((l) => l.id === req.params.id);
+    if (!leave) return res.status(404).json({ success: false, error: 'Leave not found.' });
+    if (LEAVE_APPROVAL_ROLES.includes(role)) return res.status(400).json({ success: false, error: 'You can approve or reject this leave yourself.' });
+    if (role === 'PARENT' || role === 'STUDENT' || !canAccessStudent(a, findStudent(leave.studentId))) {
+      return res.status(403).json({ success: false, error: 'You can forward leave only for your own students.' });
+    }
+    if (leave.status !== 'PENDING') return res.status(400).json({ success: false, error: `This leave is already ${String(leave.status).toLowerCase()}.` });
+    if (leave.forwardedAt) return res.status(409).json({ success: false, error: 'This leave was already forwarded to the Principal.', leave });
+    const note = String(req.body?.note || '').trim().slice(0, 300);
+    leave.forwardedAt = nowIso();
+    leave.forwardedById = a.user.id;
+    leave.forwardedByName = a.user.name;
+    leave.forwardedByRole = role;
+    leave.forwardNote = note;
+    try {
+      await studentLeaves.upsert(leave);
+    } catch {
+      return res.status(500).json({ success: false, error: 'The leave could not be forwarded. Please try again.' });
+    }
+    d.logAudit(a.user.name, role, 'STUDENT_LEAVE_FORWARDED', 'StudentLeave', leave.id, `${leave.studentName}'s leave ${leave.startDate} to ${leave.endDate} forwarded to the Principal${note ? `: ${note}` : ''}`);
+    res.json({ success: true, leave });
+    if (d.push) {
+      void d.push.notify(audience.withRole((r) => LEAVE_APPROVAL_ROLES.includes(String(r).toUpperCase())), {
+        type: 'HOSTEL',
+        title: `Leave forwarded · ${leave.studentName}`,
+        body: `${a.user.name || 'Hostel warden'} forwarded a leave request (${leave.startDate} to ${leave.endDate}) for your approval.`,
+        data: { leaveId: leave.id, studentId: leave.studentId },
+      }, a.user.id);
+    }
+  });
+
+  /** All student leaves (hostel warden portal filters them to its own students). */
+  const allStudentLeaves = async () => {
+    await studentLeaves.ready();
+    return studentLeaves.items;
+  };
 
   /** Approved student leaves, for the attendance calendar. */
   const leavesForStudent = async (studentId: string) => {
@@ -873,5 +881,5 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     return { studentIds: [] };
   };
 
-  return { pushIdentity, leavesForStudent, stripEventPrivateFields: (e: any) => { const { interestedUserIds, ...rest } = e || {}; return { ...rest, interestedCount: Array.isArray(interestedUserIds) ? interestedUserIds.length : 0 }; } };
+  return { pushIdentity, leavesForStudent, allStudentLeaves, stripEventPrivateFields: (e: any) => { const { interestedUserIds, ...rest } = e || {}; return { ...rest, interestedCount: Array.isArray(interestedUserIds) ? interestedUserIds.length : 0 }; } };
 }
