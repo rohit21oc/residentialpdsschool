@@ -3372,14 +3372,26 @@ async function startServer() {
       // 1. Authoritative UserModel lookup in MongoDB
       if (mongoService.isConnected()) {
         try {
-          userDoc = await UserModel.findOne({
+          // Several accounts can share an email: exact id / employee ID / username first, email only if unique.
+          const userCandidates: any[] = await UserModel.find({
             $or: [
               { id: user.id },
               ...(user.employeeId ? [{ employeeId: user.employeeId.toUpperCase() }, { employeeId: user.employeeId }] : []),
               ...(user.username ? [{ username: user.username.toLowerCase() }] : []),
               ...(user.email ? [{ email: user.email.toLowerCase() }] : []),
             ],
-          }).lean();
+          })
+            .limit(20)
+            .lean();
+          userDoc = pickByPriority(
+            userCandidates,
+            [
+              (u) => u.id === user.id,
+              (u) => !!user.employeeId && String(u.employeeId || '').toUpperCase() === user.employeeId.toUpperCase(),
+              (u) => !!user.username && String(u.username || '').toLowerCase() === user.username.toLowerCase(),
+            ],
+            [(u) => !!user.email && String(u.email || '').toLowerCase() === user.email.toLowerCase()]
+          ) || null;
         } catch (dbErr) {
           console.warn('[Profile] Error querying UserModel from MongoDB:', dbErr);
         }
@@ -3419,7 +3431,17 @@ async function startServer() {
             staffQueryFilters.push({ phone: user.phone });
           }
           if (staffQueryFilters.length > 0) {
-            staffDoc = await StaffModel.findOne({ $or: staffQueryFilters }).lean();
+            const stripped = String(user.id || '').replace(/^user-staff-/, '');
+            const staffCandidates: any[] = await StaffModel.find({ $or: staffQueryFilters }).limit(20).lean();
+            // The signed-in person's own record only: id / employee ID first; email / phone only when unique.
+            staffDoc = pickByPriority(
+              staffCandidates,
+              [
+                (x) => x.id === user.id || (!!stripped && x.id === stripped),
+                (x) => !!user.employeeId && String(x.employeeId || '').toUpperCase() === user.employeeId.toUpperCase(),
+              ],
+              [(x) => !!user.email && String(x.email || '').toLowerCase() === user.email.toLowerCase(), (x) => !!user.phone && x.phone === user.phone]
+            ) || null;
           }
         } catch (dbErr) {
           console.warn('[Profile] Error querying StaffModel from MongoDB:', dbErr);
@@ -3428,11 +3450,9 @@ async function startServer() {
 
       if (staffDoc) {
         // Synchronize in-memory staff record with latest MongoDB staff doc
+        // Merge into the SAME person's in-memory record (id / employee ID), never a record that only shares an email.
         const existingIdx = staff.findIndex(
-          (s) =>
-            s.id === staffDoc.id ||
-            (staffDoc.employeeId && s.employeeId?.toUpperCase() === staffDoc.employeeId.toUpperCase()) ||
-            (staffDoc.email && s.email?.toLowerCase() === staffDoc.email.toLowerCase())
+          (s) => s.id === staffDoc.id || (!!staffDoc.employeeId && s.employeeId?.toUpperCase() === staffDoc.employeeId.toUpperCase())
         );
         if (existingIdx !== -1) {
           staff[existingIdx] = { ...staff[existingIdx], ...staffDoc };
@@ -3447,12 +3467,7 @@ async function startServer() {
         profileData.department = staffDoc.department || (['ACCOUNTANT'].includes(staffDoc.systemRole) ? 'Accounts & Finance' : ['HR_STAFF'].includes(staffDoc.systemRole) ? 'Human Resources' : ['HOSTEL_WARDEN'].includes(staffDoc.systemRole) ? 'Hostel' : ['TRANSPORT_MANAGER'].includes(staffDoc.systemRole) ? 'Transport' : 'ACADEMICS');
       } else if (isStaffRole) {
         // Fallback to in-memory staff array
-        const found = staff.find(
-          (s) =>
-            (user.employeeId && s.employeeId && s.employeeId.toUpperCase() === user.employeeId.toUpperCase()) ||
-            s.id === user.id ||
-            (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase())
-        );
+        const found = findStaffForUser(user, session);
         if (found) {
           profileData = { ...found };
           profileData.role = found.role || found.systemRole || found.portalRole || user.role || session.role;
@@ -3687,7 +3702,8 @@ async function startServer() {
       res.json({
         success: true,
         user: safeUser,
-        profile: profileData || safeUser,
+        // Own record (salary / bank details are the person's own), never the password hash or reset tokens.
+        profile: profileData ? sanitizeStaffRecord(profileData, { includeFinancial: true }) : safeUser,
         role: session.role,
       });
     } catch (err: any) {

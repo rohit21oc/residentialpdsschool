@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { MobileModule, User, Student, Staff, SchoolSettings, Exam } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { hasUserPermission } from '../utils/rbac';

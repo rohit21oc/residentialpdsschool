@@ -1,6 +1,6 @@
 /** Hostel warden portal destinations. Tabs are top level; the rest open on top of a tab. */
 export type WardenTab = 'home' | 'students' | 'attendance' | 'more';
-export type WardenStackRoute = 'student' | 'leaves' | 'mess' | 'alerts' | 'history' | 'messages' | 'profile';
+export type WardenStackRoute = 'student' | 'leaves' | 'mess' | 'alerts' | 'history' | 'messages' | 'profile' | 'idcard' | 'payroll';
 export type WardenRoute = WardenTab | WardenStackRoute;
 
 export const WARDEN_TABS: WardenTab[] = ['home', 'students', 'attendance', 'more'];

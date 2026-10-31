@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
@@ -6,13 +6,12 @@ import { Icon } from '../../components/teacher-home/Icon';
 import { Card, InfoRow, SectionHeading } from '../../components/teacher-home/ListParts';
 import { Avatar, Screen, SPACE } from '../../parent/ui';
 import { User } from '../../types';
-import { ChangePasswordCard } from '../../components/auth/ChangePasswordCard';
-import { NotificationsCard } from '../../components/NotificationsCard';
 import { ChatInbox } from '../../components/comm/ChatInbox';
+import { MyStaffProfile } from '../../components/profile/MyStaffProfile';
 import { useSchoolIdentity } from '../../services/schoolIdentity';
 import { useActivity } from '../../services/activityStore';
 import { authStorage } from '../../services/authStorage';
-import { wardenApi, WardenHostel } from '../wardenApi';
+import { wardenApi } from '../wardenApi';
 import { WardenHeader } from '../wardenUi';
 import type { WardenRoute } from '../routes';
 
@@ -57,7 +56,9 @@ export const WardenMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
       <View style={{ gap: SPACE.sm }}>
         <SectionHeading title="Account" />
         <Card>
-          <InfoRow icon="user" title="Profile" subtitle="Your details and password" onPress={() => onNavigate('profile')} />
+          <InfoRow icon="user" title="My Profile" subtitle="Details, attendance, leave and password" onPress={() => onNavigate('profile')} />
+          <InfoRow icon="id-card" title="My ID Card" subtitle="View & download" onPress={() => onNavigate('idcard')} />
+          <InfoRow icon="wallet" title="My Payroll" subtitle="Salary & payslips" onPress={() => onNavigate('payroll')} />
         </Card>
       </View>
 
@@ -70,36 +71,27 @@ export const WardenMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
   );
 };
 
-/** The warden's own details, assigned hostel, notifications and password. */
-export const WardenProfileScreen: React.FC<Props & { onBack: () => void }> = ({ user, onLogout, onBack }) => {
-  const [hostels, setHostels] = useState<WardenHostel[] | null>(null);
-  useEffect(() => {
-    wardenApi.me().then((r) => setHostels(r.ok && r.data ? r.data.hostels : [])).catch(() => setHostels([]));
-  }, []);
+/** The warden's own profile: the same page every staff member has (ID card, payroll, details, contact, attendance, leave, password). */
+export const WardenProfileScreen: React.FC<Props & { onBack: () => void }> = ({ user, onNavigate, onLogout, onBack }) => {
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   return (
-    <Screen header={<WardenHeader title="Profile" onBack={onBack} />}>
-      <Card gap={SPACE.md}>
-        <View style={styles.top}>
-          <Avatar name={user.name} photoKey={photoOf(user)} size={72} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T style={styles.big}>{user.name || 'Hostel Warden'}</T>
-            <T style={styles.meta}>Hostel Warden</T>
-          </View>
-        </View>
-        <View style={styles.lines}>
-          <Line label="Employee ID" value={user.employeeId || '-'} />
-          <Line label="Mobile" value={user.phone || '-'} />
-          <Line label="Email" value={user.email || '-'} />
-          <Line label="Hostel" value={hostels === null ? 'Loading…' : hostels.length ? hostels.map((h) => h.name).join(', ') : 'Not assigned'} />
-        </View>
-      </Card>
-      <T style={styles.footer}>To change your details or hostel, please contact the school office.</T>
-      <NotificationsCard />
-      <ChangePasswordCard />
-      <TouchableOpacity style={styles.signOut} onPress={onLogout} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Log out">
-        <Icon name="log-out" size={18} color="#B42318" />
-        <T style={styles.signOutText}>Log out</T>
-      </TouchableOpacity>
+    <Screen
+      header={<WardenHeader title="My Profile" onBack={onBack} />}
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        setRefreshKey((k) => k + 1);
+      }}
+    >
+      <MyStaffProfile
+        user={user}
+        records={['my-id-card', 'my-payroll']}
+        onOpen={(id) => onNavigate(id === 'my-id-card' ? 'idcard' : 'payroll')}
+        onLogout={onLogout}
+        refreshKey={refreshKey}
+        onLoaded={() => setRefreshing(false)}
+      />
     </Screen>
   );
 };
@@ -121,14 +113,6 @@ export const WardenMessagesScreen: React.FC<{ onBack: () => void; openStudent?: 
   );
 };
 
-const Line: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <View style={styles.line}>
-    <T style={styles.lineLabel}>{label}</T>
-    <T style={styles.lineValue} numberOfLines={2}>
-      {value}
-    </T>
-  </View>
-);
 
 const styles = StyleSheet.create({
   account: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: SPACE.md, padding: SPACE.md, borderRadius: 16, borderWidth: 1, borderColor: TH.border, backgroundColor: TH.surface },

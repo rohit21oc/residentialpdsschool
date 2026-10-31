@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, StyleSheet, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { SystemBars } from '../components/SystemBars';
 import { TH, FONT } from '../theme/teacherHome';
 import { T } from '../components/teacher-home/T';
@@ -20,6 +20,8 @@ import { WardenLeavesScreen } from './screens/WardenLeavesScreen';
 import { WardenMessScreen } from './screens/WardenMessScreen';
 import { WardenAlertsScreen } from './screens/WardenAlertsScreen';
 import { WardenMessagesScreen, WardenMoreScreen, WardenProfileScreen } from './screens/WardenMoreScreen';
+import { MyIdCardScreen } from '../screens/MyIdCardScreen';
+import { MyPayrollScreen } from '../screens/MyPayrollScreen';
 
 const TABS: Array<{ id: WardenTab; label: string; icon: IconName }> = [
   { id: 'home', label: 'Home', icon: 'house' },
@@ -120,6 +122,10 @@ export const WardenPortal: React.FC<Props> = ({ user, onLogout, pushRoute }) => 
         return <WardenMessagesScreen key={top.chatStudent?.id || 'inbox'} onBack={back} openStudent={top.chatStudent || null} />;
       case 'profile':
         return <WardenProfileScreen user={user} onNavigate={navigate} onLogout={onLogout} onBack={back} />;
+      case 'idcard':
+        return <MyIdCardScreen user={user} onBack={back} />;
+      case 'payroll':
+        return <MyPayrollScreen user={user} onBack={back} />;
       default:
         return null;
     }

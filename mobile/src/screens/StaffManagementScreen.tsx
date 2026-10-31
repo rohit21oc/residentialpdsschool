@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, TextInput, FlatList, StyleSheet, TouchableOpacity, RefreshControl } from 'react-native';
 import { KScrollView as ScrollView } from '../components/ui/KScrollView';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { StateView } from '../components/ui/StateView';

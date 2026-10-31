@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, Animated, Easing, Image, Linking } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { SchoolLogo } from '../components/SchoolLogo';
 import { LoginTabSelector } from '../components/LoginTabSelector';
 import { StaffLoginForm } from '../components/StaffLoginForm';

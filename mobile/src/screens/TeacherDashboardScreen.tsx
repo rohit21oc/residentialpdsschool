@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, ScrollView, StyleSheet, RefreshControl, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { SystemBars } from '../components/SystemBars';
 import { User, MobileModule } from '../types';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';

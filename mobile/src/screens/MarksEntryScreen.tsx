@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Alert, RefreshControl, Image } from 'react-native';
 import { KScrollView as ScrollView } from '../components/ui/KScrollView';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { User, Student, ClassItem, Exam, SubjectItem } from '../types';
 import { TeacherAuthorizedAssignments } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';

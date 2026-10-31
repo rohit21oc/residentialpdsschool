@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../components/ui/SafeArea';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
@@ -20,6 +20,9 @@ import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
 import { NotificationsCard } from '../components/NotificationsCard';
 import { Icon } from '../components/teacher-home/Icon';
 import { apiService } from '../services/apiService';
+import { MyStaffProfile } from '../components/profile/MyStaffProfile';
+import { TH } from '../theme/teacherHome';
+import { RefreshControl } from 'react-native';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface ProfileScreenProps {
@@ -81,6 +84,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setSyncing(false);
     }
   };
+
+  // Every staff role gets the same profile as teachers (ID card, payroll, details, contact, attendance, leave, password).
+  if (!isStudent && user.role !== 'PARENT') {
+    return (
+      <StaffProfileLayout
+        user={user}
+        onBack={onBack}
+        onOpenMenu={onOpenMenu}
+        onLogout={onLogout}
+        records={recordTiles.map((t) => t.id as 'my-payroll' | 'my-id-card')}
+        onOpen={(id) => onNavigateModule?.(id)}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -423,3 +440,38 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+
+/** Staff profile page: school header + the shared MyStaffProfile, with pull-to-refresh. */
+export const StaffProfileLayout: React.FC<{
+  user: User;
+  onBack: () => void;
+  onOpenMenu?: () => void;
+  onLogout: () => void;
+  records: Array<'my-payroll' | 'my-id-card'>;
+  onOpen: (id: 'my-payroll' | 'my-id-card') => void;
+  extra?: React.ReactNode;
+}> = ({ user, onBack, onOpenMenu, onLogout, records, onOpen, extra }) => {
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: TH.bg }}>
+      <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} title="My Profile" />
+      <ScrollView
+        contentContainerStyle={{ padding: 16, paddingBottom: 28 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              setRefreshKey((k) => k + 1);
+            }}
+            colors={[BRAND_COLORS.primaryBright]}
+          />
+        }
+      >
+        <MyStaffProfile user={user} records={records} onOpen={onOpen} onLogout={onLogout} extra={extra} refreshKey={refreshKey} onLoaded={() => setRefreshing(false)} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
