@@ -19,7 +19,7 @@ import { SchoolSettings, Student, TeacherStaff } from '../../types';
 import { api } from '../../services/api';
 import { StudentIdCard } from '../common/StudentIdCard';
 import { TeacherIdCard } from '../common/TeacherIdCard';
-import { exportIdCardToPdf, exportMultipleCardsToPdf } from '../../utils/idCardPdfExporter';
+import { exportIdCardToPdf, exportMultipleCardsToPdf, waitForCardsReady } from '../../utils/idCardPdfExporter';
 import type { CardSide } from '../common/idcard/IdCardDesign';
 import { NOT_CONFIGURED } from '../../utils/schoolIdentity';
 
@@ -113,10 +113,19 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     if (!isOpen || !isStudent || rawList.length === 0) return;
 
     setIsLoadingFresh(true);
-    const targetStudents = rawList.slice(0, 10);
-    const fetchPromises = targetStudents.map((st) => api.fetchStudentDirect(st.id).catch(() => null));
+    // Latest record (photo, class, roll no) for every selected student, a few at a time.
+    // Before, only the first 10 were refreshed and the rest used whatever the list had loaded.
+    const loadAll = async () => {
+      const out: (Student | null)[] = [];
+      for (let i = 0; i < rawList.length; i += 6) {
+        if (!isMounted) break;
+        const part = await Promise.all(rawList.slice(i, i + 6).map((st) => api.fetchStudentDirect(st.id).catch(() => null)));
+        out.push(...part);
+      }
+      return out;
+    };
 
-    Promise.all(fetchPromises)
+    loadAll()
       .then((freshResults) => {
         if (!isMounted) return;
         const map = new Map<string, Student>();
@@ -209,6 +218,25 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
 
   const handlePrint = useCallback(() => {
     if (isPrinting) return;
+    if (isBulk) {
+      // Print every selected card (both sides), not only the one on screen.
+      setIsPrinting(true);
+      setIsBulkViewAll(true);
+      if (activeSide === 'flip') setActiveSide('both');
+      (async () => {
+        await new Promise((r) => setTimeout(r, 300));
+        const stage = document.getElementById('bulk-cards-print-stage');
+        if (stage) await waitForCardsReady(stage, 30000);
+        try {
+          window.print();
+        } catch (err) {
+          console.warn('[IdCardModal] Print error:', err);
+        } finally {
+          setIsPrinting(false);
+        }
+      })();
+      return;
+    }
     if (activeSide === 'flip') {
       setIsPrinting(true);
       withBothSides(() => {
@@ -231,7 +259,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
       }
     }, 50);
     return () => clearTimeout(timer);
-  }, [isPrinting, activeSide, withBothSides]);
+  }, [isPrinting, activeSide, withBothSides, isBulk]);
 
   const handleZoomIn = () => {
     setZoom((prev) => Math.min(1.5, +(prev + 0.1).toFixed(2)));
@@ -289,7 +317,12 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   };
 
   const handleDownloadAllPdf = async () => {
-    if (bulkCount === 0) return;
+    if (bulkCount === 0 || isGeneratingPdf) return;
+    if (isStudent && isLoadingFresh) {
+      setFeedback('Loading the latest student details, try again in a moment.');
+      setTimeout(() => setFeedback(null), 3000);
+      return;
+    }
     setIsGeneratingPdf(true);
     setPdfProgress(`0 / ${bulkCount}`);
 
@@ -302,8 +335,8 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     const success = await exportMultipleCardsToPdf(
       ids,
       isStudent ? `Batch_Student_ID_Cards_${bulkCount}_Students.pdf` : `Batch_Staff_ID_Cards_${bulkCount}_Staff.pdf`,
-      (current, total) => {
-        setPdfProgress(`${current} / ${total}`);
+      (current, total, stage) => {
+        setPdfProgress(stage === 'preparing' ? 'Loading photos…' : `${current} / ${total}`);
       }
     );
 

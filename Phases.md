@@ -778,3 +778,11 @@
 - **Read-only view:** your own account and accounts at or above your rank open read-only with a short note (before, the switches and Save were active and the server rejected the save).
 - **List:** asks for up to 2,000 users (the server default of 100 hid the rest).
 - **UI:** cards on phone, table on desktop; full-screen editor on phone; modules collapse; plain wording; the confirm dialog lists permission names instead of keys; matrix shows one role as a list on phone.
+
+## Phase 53 — Bulk ID cards (staff + students): photos and logo on every card, faster, print all
+- **Missing photo / logo on lower cards:** html2canvas downloaded each card's photo, logo and signature again with a 5 s limit. With many cards the server got busy and later images timed out and came out blank. Now every image is downloaded once (6 at a time, one retry), kept as a data URL and put into each capture. Export also waits until every QR code and image on screen has loaded.
+- **Cards without design:** the hidden copy html2canvas makes had to load the stylesheet again; when it had not finished, a card came out unstyled (huge logo, plain text). The page CSS is now put inline in the copy (bulk and single PDF).
+- **Speed:** only the card being captured is copied (not the whole app and every other card), one capture per card instead of per side. Local test: 17 staff 27 s → 8 s; 45 students in ~22 s including the latest data for each.
+- **PDF layout:** every page is the real card size (CR80 54 × 85.6 mm), front and back side by side, same size on all pages.
+- **Print:** printed only the card on screen and the dialog's screen height cut the rest. Bulk print now shows all cards (both sides), waits for images and QR codes, and prints one card per page.
+- **Student data:** only the first 10 selected students were refreshed from the server; now all of them (6 at a time). Download waits while that is still loading.
