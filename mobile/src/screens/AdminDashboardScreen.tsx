@@ -207,7 +207,7 @@ export const AdminDashboardScreen: React.FC<Props> = ({ user, onLogout, onOpenMe
             <SectionCard title="Today's Attendance">
               <AttendanceRow title="Students" block={model.studentAttendance} onPress={() => onNavigateModule('student-attendance')} />
               <View style={styles.divider} />
-              <AttendanceRow title="Staff" block={model.staffAttendance} onPress={() => onNavigateModule('staff-attendance')} />
+              <AttendanceRow title="Staff" block={model.staffAttendance} onPress={allowedModules.has('staff-attendance') ? () => onNavigateModule('staff-attendance') : undefined} />
             </SectionCard>
 
             {model.fees && (

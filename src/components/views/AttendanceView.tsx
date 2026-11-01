@@ -61,6 +61,11 @@ import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
 import { ParentAttendanceView } from '../parent/ParentAttendanceView';
 import { IdCardScanModal } from '../attendance/IdCardScanModal';
+import { canMarkStaffAttendance } from '../../constants/staffRoles';
+
+/** Current time in India as "hh:mm AM" (the format the register uses). */
+const indiaTimeNow = (): string =>
+  new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
 import type { IdCardKind, ScanResult } from '../../services/idCardQrService';
 
 interface AttendanceViewProps {
@@ -95,7 +100,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
   const isTeacher = activeUser.role === 'TEACHER';
   const isAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(activeUser.role);
-  const canManageStaffAttendance = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(activeUser.role);
+  // Only the Super Admin and the Principal mark staff attendance (the server enforces the same rule).
+  const canManageStaffAttendance = canMarkStaffAttendance(activeUser.role);
   const canEditAttendance = hasPermission(activeUser, 'attendance.edit') || isAdmin;
   // Same roles the server accepts for scan-to-mark (it re-checks every scan).
   const canScanStudents = isTeacher || isAdmin || activeUser.role === 'ACADEMIC_COORDINATOR';
@@ -376,7 +382,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     if (r.kind === 'STAFF' && r.date === staffDate && !r.alreadyMarked) {
       setStaffStatusMap((prev) => ({
         ...prev,
-        [pid]: { ...(prev[pid] || { outTime: '' }), status: String(r.status || 'PRESENT'), remarks: `ID card scan at ${r.time || ''}`.trim(), inTime: r.time || prev[pid]?.inTime || '' },
+        [pid]: {
+          ...(prev[pid] || { outTime: '' }),
+          status: String(r.status || 'PRESENT'),
+          remarks: `ID card scan at ${r.time || ''}`.trim(),
+          inTime: r.time || prev[pid]?.inTime || '',
+          outTime: (r as any).checkOutTime || prev[pid]?.outTime || dispersalTime,
+        },
       }));
     }
   };
@@ -652,6 +664,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     Record<string, { status: string; remarks: string; inTime: string; outTime: string }>
   >({});
   const [isSavingStaffAtt, setIsSavingStaffAtt] = useState(false);
+  // Out time = the school's dispersal time (School Settings → Dispersal / End Time).
+  const dispersalTime: string = (() => {
+    const st: any = api.getSettings() || {};
+    return String(st.schoolTiming?.endTime || st.schoolEndTime || '').trim();
+  })();
+  /** In / out time for a status: Present / Late → in = now (kept if already set), out = dispersal; others → none. */
+  const timesForStatus = (status: string, entry?: { inTime?: string; outTime?: string; status?: string }) => {
+    if (status !== 'PRESENT' && status !== 'LATE') return { inTime: '', outTime: '' };
+    const keep = entry && (entry.status === 'PRESENT' || entry.status === 'LATE');
+    return { inTime: (keep && entry?.inTime) || indiaTimeNow(), outTime: (keep && entry?.outTime) || dispersalTime };
+  };
 
   useEffect(() => {
     let isCancelled = false;
@@ -1912,8 +1935,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                         next[st.id] = {
                           status: 'PRESENT',
                           remarks: next[st.id]?.remarks || '',
-                          inTime: '08:00 AM',
-                          outTime: '02:30 PM',
+                          ...timesForStatus('PRESENT', next[st.id]),
                         };
                       });
                       setStaffStatusMap(next);
@@ -2012,8 +2034,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                                       [st.id]: {
                                         ...entry,
                                         status: stt,
-                                        inTime: entry.inTime || (stt === 'PRESENT' || stt === 'LATE' ? '08:00 AM' : ''),
-                                        outTime: entry.outTime || (stt === 'PRESENT' || stt === 'LATE' ? '02:30 PM' : ''),
+                                        ...timesForStatus(stt, entry),
                                       },
                                     })
                                   }

@@ -217,3 +217,10 @@ export function getDefaultDesignationForRole(role: PortalStaffRole): string {
   const list = STAFF_ROLE_DESIGNATIONS[role];
   return list && list.length > 0 ? list[0] : 'Teaching Staff';
 }
+
+/**
+ * Who may mark staff attendance (register, "Mark all present" and ID card scan). School decision:
+ * only the Super Admin and the Principal. Everyone else, the Vice Principal included, cannot.
+ */
+export const STAFF_ATTENDANCE_MARK_ROLES: readonly string[] = ['SUPER_ADMIN', 'PRINCIPAL'];
+export const canMarkStaffAttendance = (role?: string | null): boolean => !!role && STAFF_ATTENDANCE_MARK_ROLES.includes(String(role).toUpperCase());

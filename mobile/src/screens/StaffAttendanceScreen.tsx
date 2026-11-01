@@ -31,9 +31,8 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
   onOpenMenu,
   onOpenProfile,
 }) => {
-  const isAuthorized = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'].includes(
-    user.role
-  );
+  // Only the Super Admin and the Principal mark staff attendance (server enforces the same).
+  const isAuthorized = ['SUPER_ADMIN', 'PRINCIPAL'].includes(user.role);
 
   const todayStr = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState(todayStr);
