@@ -786,3 +786,9 @@
 - **PDF layout:** every page is the real card size (CR80 54 × 85.6 mm), front and back side by side, same size on all pages.
 - **Print:** printed only the card on screen and the dialog's screen height cut the rest. Bulk print now shows all cards (both sides), waits for images and QR codes, and prints one card per page.
 - **Student data:** only the first 10 selected students were refreshed from the server; now all of them (6 at a time). Download waits while that is still loading.
+
+## Phase 54 — Staff attendance: only Super Admin and Principal; in time = mark time, out time = dispersal time
+- **Who can mark:** only `SUPER_ADMIN` and `PRINCIPAL` (`STAFF_ATTENDANCE_MARK_ROLES` in `src/constants/staffRoles.ts`). Enforced on `POST /api/staff-attendance` and on staff ID-card scans (`/api/attendance/scan`). Vice Principal, School Admin and HR no longer see the Staff Attendance tab (web) or module (app). Staff still see their own attendance in their profile.
+- **In time:** the time the person is marked Present / Late (tap or "Mark all present") or the ID card scan time. Before, the web register filled a fixed 08:00 AM.
+- **Out time:** the school's dispersal time from School Settings → Timetable → "Dispersal / End Time" (server fills it when the app sends none, also for scans). Before, a fixed 02:30 PM. Absent / Leave have no in / out time.
+- **Verified:** VP → 403 on register and scan; Principal / Super Admin → saved with in = now, out = settings; web tab hidden for VP; P/A toggles set / clear the times. Web + mobile `tsc`, build.

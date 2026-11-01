@@ -100,13 +100,8 @@ export const MOBILE_MODULES: MobileModule[] = [
     title: 'Staff Attendance',
     description: 'Faculty & staff presence tracking and administrative register',
     iconName: '👥',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'HR_STAFF',
-    ],
+    // Only the Super Admin and the Principal mark staff attendance (server enforces the same).
+    roles: ['SUPER_ADMIN', 'PRINCIPAL'],
     permission: 'staff.manage',
     color: '#7C3AED',
     isImplementedInPhase1: true,
@@ -458,9 +453,9 @@ export function getAuthorizedModulesForUser(user: User): MobileModule[] {
       return false;
     }
 
-    // Staff Attendance is strictly for authorized admins/principals/HR
+    // Staff Attendance: only the Super Admin and the Principal mark it.
     if (module.id === 'staff-attendance') {
-      return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'].includes(user.role);
+      return ['SUPER_ADMIN', 'PRINCIPAL'].includes(user.role);
     }
 
     // If permission key is specified, check against user's actual permissions

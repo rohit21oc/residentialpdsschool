@@ -164,7 +164,7 @@ import {
   canManageUserAccount,
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
-import { isNoLoginStaffRole } from './src/constants/staffRoles.ts';
+import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staffRoles.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
 
 // Central in-memory state for customized role permissions
@@ -14371,6 +14371,21 @@ async function startServer() {
     if (prev && String(prev.status || '').toUpperCase() === status && prev.checkInTime) return prev.checkInTime;
     return indiaNow().time;
   };
+  /** School dispersal time from School Settings (Timetable → Dispersal / End Time). */
+  const schoolDispersalTime = (): string =>
+    String((schoolSettings as any).schoolTiming?.endTime || (schoolSettings as any).schoolEndTime || '').trim();
+  /**
+   * Staff out time: only for Present / Late. What the app sent, else the earlier record's (same status),
+   * else the school's dispersal time from settings.
+   */
+  const staffOutTimeFor = (r: any, prev?: { status?: string; checkOutTime?: string }): string => {
+    const status = String(r?.status || '').toUpperCase();
+    if (status !== 'PRESENT' && status !== 'LATE') return '';
+    const given = String(r?.checkOutTime || '').trim();
+    if (given) return given;
+    if (prev && String(prev.status || '').toUpperCase() === status && prev.checkOutTime) return prev.checkOutTime;
+    return schoolDispersalTime();
+  };
   const ATTENDANCE_MARK_STATUSES = new Set(['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY', 'HOLIDAY']);
   const keepMarkedAttendance = (list: any): any[] =>
     (Array.isArray(list) ? list : [])
@@ -14623,12 +14638,11 @@ async function startServer() {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
     }
 
-    // Only SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, VICE_PRINCIPAL, HR_STAFF can manage staff attendance
-    const STAFF_MGMT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
-    if (!STAFF_MGMT_ROLES.includes(session.role)) {
+    // Only the Super Admin and the Principal mark staff attendance (school rule).
+    if (!canMarkStaffAttendance(session.role)) {
       return res.status(403).json({
         success: false,
-        error: 'Forbidden: Only administrators, principal, and HR staff can manage staff attendance.',
+        error: 'Only the Super Admin and the Principal can mark staff attendance.',
       });
     }
 
@@ -14656,7 +14670,7 @@ async function startServer() {
         status: r.status,
         remarks: r.remarks || '',
         checkInTime: attendanceTimeFor(r, prevStaffForDay.find((ex) => ex.staffId === r.staffId)),
-        checkOutTime: r.checkOutTime,
+        checkOutTime: staffOutTimeFor(r, prevStaffForDay.find((ex) => ex.staffId === r.staffId)),
         markedBy: user?.name || session.role,
         academicSession: schoolSettings.currentAcademicSession || '2026-2027',
       };
@@ -14677,7 +14691,8 @@ async function startServer() {
   // ID CARD QR: tokens for printing and scan-to-mark attendance
   // =========================================================================
   const STUDENT_SCAN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'ACADEMIC_COORDINATOR', 'TEACHER'];
-  const STAFF_SCAN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
+  // Staff cards: only the Super Admin and the Principal (same rule as the staff register).
+  const STAFF_SCAN_ROLES = ['SUPER_ADMIN', 'PRINCIPAL'];
   const STUDENT_CORRECTION_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'];
   const INACTIVE_STAFF_STATES = ['RESIGNED', 'INACTIVE', 'SUSPENDED', 'LEFT_SCHOOL'];
 
@@ -14852,7 +14867,7 @@ async function startServer() {
     }
 
     // STAFF card
-    if (!STAFF_SCAN_ROLES.includes(role)) return fail(403, 'ROLE', 'Only administrators can mark staff attendance.');
+    if (!STAFF_SCAN_ROLES.includes(role)) return fail(403, 'ROLE', 'Only the Super Admin and the Principal can mark staff attendance.');
     const member = await findStaffRecord(parsed.id);
     if (!member) return fail(404, 'NOT_FOUND', 'No staff record matches this card.');
     const person = {
@@ -14879,7 +14894,7 @@ async function startServer() {
     }
 
     const staffRecord: StaffAttendanceRecord = existingStaff
-      ? { ...existingStaff, status: markStatus, checkInTime: time, remarks: remark, markedBy }
+      ? { ...existingStaff, status: markStatus, checkInTime: time, checkOutTime: staffOutTimeFor({ status: markStatus }), remarks: remark, markedBy }
       : {
           id: `sa-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
           date,
@@ -14889,6 +14904,7 @@ async function startServer() {
           department: member.department || 'ACADEMICS',
           status: markStatus,
           checkInTime: time,
+          checkOutTime: staffOutTimeFor({ status: markStatus }),
           remarks: remark,
           markedBy,
           academicSession: schoolSettings.currentAcademicSession || '2026-2027',
@@ -14903,7 +14919,7 @@ async function startServer() {
         ? `ID card scan changed ${member.employeeId || member.id} from ${existingStaff.status} to ${markStatus} on ${date}`
         : `ID card scan marked ${member.employeeId || member.id} ${markStatus} at ${time} on ${date}`);
     broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', [staffRecord], { description: 'Staff attendance marked by ID card scan' });
-    return res.json({ success: true, alreadyMarked: false, corrected: !!existingStaff, previousStatus: existingStaff?.status, kind: 'STAFF', date, time, status: markStatus, checkInTime: time, person });
+    return res.json({ success: true, alreadyMarked: false, corrected: !!existingStaff, previousStatus: existingStaff?.status, kind: 'STAFF', date, time, status: markStatus, checkInTime: time, checkOutTime: staffRecord.checkOutTime || '', person });
   });
 
   // Student leave, parent chat, fee-due alerts, event interest (server/routes/engagementRoutes.ts)
