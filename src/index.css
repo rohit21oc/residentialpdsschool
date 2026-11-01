@@ -200,6 +200,44 @@
   body.id-card-modal-active #printable-card-zoom-wrapper {
     transform: none !important;
   }
+  /* Bulk print: the dialog is height-limited on screen (94vh, overflow hidden), which cut the
+     printout to the first card or two. Let every wrapper grow and give each card its own page. */
+  body.id-card-modal-active .id-card-modal-root,
+  body.id-card-modal-active .id-card-modal-root div:has(#bulk-cards-print-stage) {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    position: static !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    transform: none !important;
+  }
+  body.id-card-modal-active #bulk-cards-print-stage {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+  body.id-card-modal-active #bulk-cards-print-stage > div {
+    display: flex !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    background: transparent !important;
+    border: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+  body.id-card-modal-active #bulk-cards-print-stage > div:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
   body.id-card-modal-active #printable-id-card-view {
     position: absolute !important;
     left: 50% !important;

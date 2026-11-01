@@ -311,7 +311,7 @@ export const QrBlock: React.FC<{ qr: IdCardQrState; size?: number }> = ({ qr, si
     {qr.status === 'ready' ? (
       <img src={qr.dataUrl} alt="ID card QR code for attendance" style={{ width: size, height: size }} />
     ) : qr.status === 'loading' ? (
-      <div className="animate-pulse motion-reduce:animate-none" style={{ width: size, height: size, background: '#E2E8F0' }} />
+      <div data-idcard-pending="qr" className="animate-pulse motion-reduce:animate-none" style={{ width: size, height: size, background: '#E2E8F0' }} />
     ) : (
       <p className="text-center" style={{ width: size - 8, fontSize: 10.5, lineHeight: '14px', color: MUTED }}>
         QR code is not available right now.
