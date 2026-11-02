@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { PublicFacility } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
+import { mediaSrc } from '../../../utils/publicMedia';
 
 interface FacilitiesManagementTabProps {
   facilities: PublicFacility[];
@@ -186,7 +187,7 @@ export const FacilitiesManagementTab: React.FC<FacilitiesManagementTabProps> = (
       {/* Facilities Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {(facilities || []).map((fac) => {
-          const img = (fac.imageUrl?.trim() || fac.image?.trim()) || null;
+          const img = mediaSrc((fac as any).imageFileKey, fac.image, fac.imageUrl) || null;
           return (
             <div
               key={fac.id}

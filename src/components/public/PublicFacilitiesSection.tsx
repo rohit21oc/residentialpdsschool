@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { PublicFacility } from '../../types';
 import { api } from '../../services/api';
-import { getApiUrl } from '../../services/apiConfig';
+import { mediaSrc, visibleInOrder } from '../../utils/publicMedia';
 
 interface PublicFacilitiesSectionProps {
   onOpenEnquiry: () => void;
@@ -32,9 +32,8 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
   useEffect(() => {
     let isMounted = true;
     api.getFacilities().then((data) => {
-      if (isMounted && Array.isArray(data) && data.length > 0) {
-        setFacilities(data);
-      }
+      // Only facilities switched on in Public Website Management, in their display order.
+      if (isMounted) setFacilities(visibleInOrder(data));
     });
     return () => {
       isMounted = false;
@@ -53,12 +52,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
     return Building;
   };
 
-  const getFacilityImageSrc = (fac: PublicFacility): string => {
-    const raw = fac.imageUrl || fac.image || '';
-    if (!raw) return '';
-    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
-    return getApiUrl(`/api/files/content?key=${encodeURIComponent(raw)}`);
-  };
+  const getFacilityImageSrc = (fac: PublicFacility): string => mediaSrc((fac as any).imageFileKey, fac.image, fac.imageUrl);
 
   const categories = ['ALL', 'RESIDENTIAL', 'LABORATORY', 'ACADEMIC', 'SPORTS', 'TRANSPORT'];
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { PublicHeroSlide } from '../../types';
+import { mediaSrc } from '../../utils/publicMedia';
 
 /**
  * Landing hero: full-bleed campus photo on navy, a large headline that rises in
@@ -19,8 +20,15 @@ interface PublicHeroCarouselProps {
 
 const SLIDE_MS = 6500;
 
-const getSlideImageUrl = (slide: PublicHeroSlide): string =>
-  slide.imageUrl || slide.image || (slide as any).desktopImage || (slide as any).photo || '';
+const getSlideImageUrl = (slide: PublicHeroSlide): string => {
+  const s: any = slide;
+  return mediaSrc(s.desktopImageFileKey, s.desktopImage, s.imageUrl, s.image, s.photo);
+};
+/** Phone banner when the admin uploaded one (Hero Slider → mobile image). */
+const getSlideMobileUrl = (slide: PublicHeroSlide): string => {
+  const s: any = slide;
+  return mediaSrc(s.mobileImageFileKey, s.mobileImage);
+};
 
 /** Headline split into words so each can rise in turn. */
 const RiseText: React.FC<{ text: string }> = ({ text }) => (
@@ -108,13 +116,16 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
           return (
             <div key={s.id} className={`lp-hero__photo ${i === safeIndex ? 'is-on' : ''}`}>
               {ok ? (
-                <img
-                  src={src}
-                  alt=""
-                  loading={i === 0 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  onError={() => setImageErrors((p) => ({ ...p, [s.id]: true }))}
-                />
+                <picture>
+                  {getSlideMobileUrl(s) ? <source media="(max-width: 639px)" srcSet={getSlideMobileUrl(s)} /> : null}
+                  <img
+                    src={src}
+                    alt=""
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    onError={() => setImageErrors((p) => ({ ...p, [s.id]: true }))}
+                  />
+                </picture>
               ) : null}
             </div>
           );

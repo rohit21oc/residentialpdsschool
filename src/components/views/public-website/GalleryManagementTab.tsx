@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { PublicGalleryItem } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
+import { mediaSrc } from '../../../utils/publicMedia';
 
 const CATEGORIES = [
   'All',
@@ -57,6 +58,10 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
   const [isActive, setIsActive] = useState(true);
 
   const safeGallery = Array.isArray(gallery) ? gallery : [];
+  // Built-in categories plus any category already used by a photo (older photos used other names;
+  // without them those photos could not be filtered and editing one would silently change its category).
+  const allCategories = Array.from(new Set([...CATEGORIES, ...safeGallery.map((g) => String(g.category || '').trim()).filter(Boolean)]));
+
   const filteredGallery =
     activeCategory === 'All'
       ? safeGallery
@@ -78,7 +83,8 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
     setTitle(item.title || '');
     setCategory(item.category || 'Campus');
     setImageUrl(item.imageUrl || item.image || '');
-    setFileKey('');
+    // Keep the stored key so saving an edit does not swap it for the address form.
+    setFileKey(item.image && !/^(https?:|data:|\/api\/)/i.test(item.image) ? item.image : '');
     setIsActive(item.isActive !== false);
     setUploadProgress(null);
     setIsModalOpen(true);
@@ -174,7 +180,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
 
       {/* Category Pills */}
       <div className="flex flex-wrap items-center gap-2">
-        {CATEGORIES.map((cat) => (
+        {allCategories.map((cat) => (
           <button
             key={cat}
             onClick={() => setActiveCategory(cat)}
@@ -201,7 +207,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
       {/* Photo Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {(filteredGallery || []).map((item) => {
-          const img = item.imageUrl || item.image;
+          const img = mediaSrc(item.image, item.imageUrl);
           return (
             <div
               key={item.id}
@@ -322,7 +328,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
                 <div className="aspect-16/10 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center p-4 text-center overflow-hidden relative">
                   {imageUrl && imageUrl.trim() ? (
                     <img
-                      src={imageUrl}
+                      src={mediaSrc(imageUrl)}
                       alt="Preview"
                       className="w-full h-full object-cover rounded-lg"
                       referrerPolicy="no-referrer"
@@ -383,7 +389,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white font-medium focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
                 >
-                  {CATEGORIES.filter((c) => c !== 'All').map((cat) => (
+                  {allCategories.filter((c) => c !== 'All').map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>

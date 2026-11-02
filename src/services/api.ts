@@ -8384,9 +8384,9 @@ class SchoolApiService {
   // Public Website CMS & Admissions
   // ==========================================
 
-  async getFacilities(): Promise<PublicFacility[]> {
+  async getFacilities(all = false): Promise<PublicFacility[]> {
     try {
-      const res = await fetch(getApiUrl('/api/facilities'));
+      const res = await fetch(getApiUrl(`/api/facilities${all ? '?all=true' : ''}`));
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) return data;
@@ -8397,9 +8397,12 @@ class SchoolApiService {
     return [];
   }
 
-  async getGallery(category?: string): Promise<PublicGalleryItem[]> {
+  async getGallery(category?: string, all = false): Promise<PublicGalleryItem[]> {
     try {
-      const query = category && category !== 'All' ? `?category=${encodeURIComponent(category)}` : '';
+      const params = new URLSearchParams();
+      if (category && category !== 'All') params.set('category', category);
+      if (all) params.set('all', 'true');
+      const query = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(getApiUrl(`/api/gallery${query}`));
       if (res.ok) {
         const data = await res.json();

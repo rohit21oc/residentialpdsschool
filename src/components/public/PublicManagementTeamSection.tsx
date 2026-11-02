@@ -13,6 +13,7 @@ import { PublicLeadershipProfile } from '../../types';
 import { api } from '../../services/api';
 import { realtimeService } from '../../services/realtimeService';
 import { PublicManagementProfileModal } from './PublicManagementProfileModal';
+import { mediaSrc } from '../../utils/publicMedia';
 
 interface PublicManagementTeamSectionProps {
   initialMembers?: PublicLeadershipProfile[];
@@ -440,7 +441,7 @@ export const PublicManagementTeamSection: React.FC<PublicManagementTeamSectionPr
                 }}
               >
                 {displayItems.map((member, index) => {
-                  const photoSrc = member.photo || member.photoUrl;
+                  const photoSrc = mediaSrc(member.photo, member.photoUrl);
                   const qualification = member.education || member.qualification;
 
                   // Compute card width percentage according to visible cards on current breakpoint

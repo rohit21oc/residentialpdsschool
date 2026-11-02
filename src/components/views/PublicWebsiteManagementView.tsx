@@ -109,12 +109,12 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
         fetchedMedia,
       ] = await Promise.all([
         api.getHeroSlides(true).catch(() => []),
-        api.getGallery().catch(() => []),
+        api.getGallery(undefined, true).catch(() => []),
         api.getLeadership(true).catch(() => []),
         api.getWebsiteEvents(true).catch(() => []),
         Promise.resolve(api.getNotices()).catch(() => []),
         api.getAdmissionEnquiries().catch(() => []),
-        api.getFacilities().catch(() => []),
+        api.getFacilities(true).catch(() => []),
         api.getWebsiteContent().catch(() => ({})),
         api.getPublicMediaLibrary().catch(() => ({ items: [], totalSizeBytes: 0 })),
       ]);
