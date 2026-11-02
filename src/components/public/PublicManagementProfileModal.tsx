@@ -15,6 +15,7 @@ import {
 import { PublicLeadershipProfile } from '../../types';
 import { schoolIdentity } from '../../utils/schoolIdentity';
 import { api } from '../../services/api';
+import { mediaSrc } from '../../utils/publicMedia';
 
 /** School identity from saved School Settings (hidden when a value is not saved). */
 const pub = () => schoolIdentity(api.getSettings());
@@ -51,7 +52,7 @@ export const PublicManagementProfileModal: React.FC<PublicManagementProfileModal
 
   if (!isOpen || !member) return null;
 
-  const photoSrc = (member.photo?.trim() || member.photoUrl?.trim()) || null;
+  const photoSrc = mediaSrc(member.photo, member.photoUrl) || null;
   const qualification = member.education || member.qualification;
   const experience = member.experience;
   const responsibilities = member.responsibilities;

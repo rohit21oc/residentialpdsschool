@@ -18,6 +18,7 @@ import { PublicHeroSlide } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { affiliationText, schoolIdentity } from '../../../utils/schoolIdentity';
 import { api } from '../../../services/api';
+import { mediaSrc } from '../../../utils/publicMedia';
 
 interface HeroSliderTabProps {
   slides: PublicHeroSlide[];
@@ -207,7 +208,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
       {/* Slides list */}
       <div className="space-y-4">
         {(slides || []).map((slide, idx) => {
-          const img = (slide.desktopImage?.trim() || slide.imageUrl?.trim() || slide.image?.trim()) || null;
+          const img = mediaSrc((slide as any).desktopImageFileKey, slide.desktopImage, slide.imageUrl, slide.image) || null;
           return (
             <div
               key={slide.id}
@@ -367,7 +368,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                   <div className="w-full sm:w-44 h-24 rounded-lg bg-slate-200 overflow-hidden shrink-0 relative flex items-center justify-center border border-slate-200">
                     {imageUrl && imageUrl.trim() ? (
                       <img
-                        src={imageUrl}
+                        src={mediaSrc(imageUrl)}
                         alt="Preview"
                         className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"

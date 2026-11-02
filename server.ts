@@ -24303,9 +24303,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
 
         const oldAtt = notices[idx].attachmentFileKey || notices[idx].attachmentUrl;
         const newAtt = changes.attachmentFileKey || changes.attachmentUrl;
-        if (oldAtt && newAtt && oldAtt !== newAtt) {
-          await persistentStorage.deleteFile(oldAtt.replace(/^\/+/, '')).catch(() => {});
-        }
+        await deleteReplacedFile(oldAtt, newAtt);
 
         const previousStatus = notices[idx].status;
         notices[idx] = { ...merged, status: evaluateNoticeStatus(merged), updatedAt: new Date().toISOString() };
@@ -25301,7 +25299,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     } catch (e: any) {
       console.warn('[Facilities] Error loading from MongoDB Atlas, using cache:', e?.message);
     }
-    res.json(facilities);
+    // The public website gets only switched-on facilities; the admin panel asks for all (?all=true).
+    const showAll = req.query.all === 'true' || req.query.all === '1';
+    const list = [...facilities].sort((a: any, b: any) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0));
+    res.json(showAll ? list : list.filter((f: any) => f.isActive !== false));
   });
 
   app.post('/api/facilities', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
@@ -25323,9 +25324,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (idx !== -1) {
       const oldImg = facilities[idx].imageFileKey || facilities[idx].image;
       const newImg = req.body.imageFileKey || req.body.image;
-      if (oldImg && newImg && oldImg !== newImg) {
-        await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
-      }
+      await deleteReplacedFile(oldImg, newImg);
 
       facilities[idx] = { ...facilities[idx], ...req.body, updatedAt: new Date().toISOString() };
       await persistentStorage.saveFacilities(facilities);
@@ -25340,8 +25339,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const target = facilities.find((f) => f.id === id);
     if (target) {
       const img = target.imageFileKey || target.image;
-      if (img) {
-        await persistentStorage.deleteFile(img.replace(/^\/+/, '')).catch(() => {});
+      const imgKey = storageKeyOf(img);
+      if (imgKey) {
+        await persistentStorage.deleteFile(imgKey).catch(() => {});
       }
       await persistentStorage.deleteFacility(id);
       facilities = facilities.filter((f) => f.id !== id);
@@ -25351,6 +25351,39 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     }
     res.status(404).json({ error: 'Facility not found' });
   });
+
+  /**
+   * The storage key behind a saved image value: "school/…" as is, "/api/files/content?key=…" (any host)
+   * decoded, "https://host/school/…" → "school/…". Other addresses (e.g. an external photo) → ''.
+   */
+  function storageKeyOf(v: unknown): string {
+    const raw = typeof v === 'string' ? v.trim() : '';
+    if (!raw) return '';
+    const q = /\/api\/files\/content\?(?:[^#]*&)?key=([^&#]+)/.exec(raw);
+    if (q) {
+      try {
+        return decodeURIComponent(q[1]).replace(/^\/+/, '');
+      } catch {
+        return q[1].replace(/^\/+/, '');
+      }
+    }
+    const hosted = /^https?:\/\/[^/]+\/(school\/[^?#]+)$/i.exec(raw);
+    if (hosted) return hosted[1];
+    if (/^https?:|^data:|^blob:/i.test(raw)) return '';
+    return raw.replace(/^\/+/, '');
+  }
+  /**
+   * Deletes the old stored file only when an edit really replaced it. Before, an edit that sent the same
+   * photo as "/api/files/content?key=…" instead of the bare key looked like a new photo and the
+   * current file was deleted (gallery photos disappeared after editing only the title).
+   */
+  async function deleteReplacedFile(oldValue: unknown, newValue: unknown): Promise<void> {
+    const oldKey = storageKeyOf(oldValue);
+    const newRaw = typeof newValue === 'string' ? newValue.trim() : '';
+    if (!oldKey || !newRaw) return;
+    if (storageKeyOf(newRaw) === oldKey) return;
+    await persistentStorage.deleteFile(oldKey).catch(() => {});
+  }
 
   // --- Gallery ---
   app.get('/api/gallery', async (req: Request, res: Response) => {
@@ -25363,10 +25396,12 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       console.warn('[Gallery] Error loading from MongoDB Atlas, using cache:', e?.message);
     }
     const { category } = req.query;
-    if (category && category !== 'All') {
-      return res.json(gallery.filter((g) => g.category === category));
-    }
-    res.json(gallery);
+    // The public website gets only switched-on photos; the admin panel asks for all (?all=true).
+    const showAll = req.query.all === 'true' || req.query.all === '1';
+    let list = [...gallery].sort((a: any, b: any) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0));
+    if (!showAll) list = list.filter((g: any) => g.isActive !== false);
+    if (category && category !== 'All') list = list.filter((g) => g.category === category);
+    res.json(list);
   });
 
   app.post('/api/gallery', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
@@ -25389,9 +25424,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (idx !== -1) {
       const oldImg = gallery[idx].fileKey || gallery[idx].image;
       const newImg = req.body.fileKey || req.body.image;
-      if (oldImg && newImg && oldImg !== newImg) {
-        await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
-      }
+      await deleteReplacedFile(oldImg, newImg);
 
       gallery[idx] = { ...gallery[idx], ...req.body, updatedAt: new Date().toISOString() };
       await persistentStorage.saveGallery(gallery);
@@ -25406,8 +25439,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const target = gallery.find((g) => g.id === id);
     if (target) {
       const img = target.fileKey || target.image;
-      if (img) {
-        await persistentStorage.deleteFile(img.replace(/^\/+/, '')).catch(() => {});
+      const imgKey = storageKeyOf(img);
+      if (imgKey) {
+        await persistentStorage.deleteFile(imgKey).catch(() => {});
       }
       await persistentStorage.deleteGalleryItem(id);
       gallery = gallery.filter((g) => g.id !== id);
@@ -25697,14 +25731,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       // Clean up replaced images in storage
       const oldDesktop = heroSlides[idx].desktopImageFileKey;
       const newDesktop = req.body.desktopImageFileKey;
-      if (oldDesktop && newDesktop && oldDesktop !== newDesktop) {
-        await persistentStorage.deleteFile(oldDesktop.replace(/^\/+/, '')).catch(() => {});
-      }
+      await deleteReplacedFile(oldDesktop, newDesktop);
       const oldMobile = heroSlides[idx].mobileImageFileKey;
       const newMobile = req.body.mobileImageFileKey;
-      if (oldMobile && newMobile && oldMobile !== newMobile) {
-        await persistentStorage.deleteFile(oldMobile.replace(/^\/+/, '')).catch(() => {});
-      }
+      await deleteReplacedFile(oldMobile, newMobile);
 
       heroSlides[idx] = {
         ...heroSlides[idx],
@@ -25805,9 +25835,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       const newPhotoFileKey = req.body.photoFileKey || req.body.photo;
 
       // Photo replacement lifecycle: if photo was replaced, remove old photo from storage
-      if (newPhotoFileKey && oldPhotoFileKey && newPhotoFileKey !== oldPhotoFileKey) {
-        await persistentStorage.deleteFile(oldPhotoFileKey.replace(/^\/+/, '')).catch(() => {});
-      }
+      await deleteReplacedFile(oldPhotoFileKey, newPhotoFileKey);
 
       leadership[idx] = {
         ...leadership[idx],
@@ -25883,9 +25911,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (idx !== -1) {
       const oldImg = websiteEvents[idx].imageFileKey || websiteEvents[idx].image;
       const newImg = req.body.imageFileKey || req.body.image;
-      if (oldImg && newImg && oldImg !== newImg) {
-        await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
-      }
+      await deleteReplacedFile(oldImg, newImg);
 
       const { interestedUserIds: _keepInterest, ...eventPatch } = req.body || {};
       websiteEvents[idx] = {

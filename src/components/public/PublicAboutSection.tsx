@@ -14,6 +14,7 @@ import {
 import { PublicLeadershipProfile } from '../../types';
 import { api } from '../../services/api';
 import { schoolIdentity } from '../../utils/schoolIdentity';
+import { mediaSrc } from '../../utils/publicMedia';
 
 export const PublicAboutSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'vision' | 'leadership'>('overview');
@@ -236,7 +237,7 @@ export const PublicAboutSection: React.FC = () => {
           <div id="leadership" className="space-y-6 animate-in fade-in duration-200">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
               {leadershipProfiles.slice(0, 2).map((prof) => {
-                const photoSrc = prof.photo || prof.photoUrl;
+                const photoSrc = mediaSrc(prof.photo, prof.photoUrl);
                 return (
                   <div
                     key={prof.id}

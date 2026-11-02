@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { PublicGalleryItem } from '../../types';
 import { api } from '../../services/api';
-import { getApiUrl } from '../../services/apiConfig';
+import { mediaSrc, visibleInOrder } from '../../utils/publicMedia';
 import { schoolIdentity } from '../../utils/schoolIdentity';
 
 /** School identity from saved School Settings (hidden when a value is not saved). */
@@ -28,23 +28,23 @@ export const PublicGallerySection: React.FC = () => {
   useEffect(() => {
     let isMounted = true;
     api.getGallery().then((data) => {
-      if (isMounted && Array.isArray(data) && data.length > 0) {
-        setGallery(data);
-      }
+      // Only photos switched on in Public Website Management, in their display order.
+      if (isMounted) setGallery(visibleInOrder(data));
     });
     return () => {
       isMounted = false;
     };
   }, []);
 
-  const getGalleryImageSrc = (item: PublicGalleryItem): string => {
-    const raw = item.imageUrl || item.image || '';
-    if (!raw) return '';
-    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
-    return getApiUrl(`/api/files/content?key=${encodeURIComponent(raw)}`);
-  };
+  // The stored file key first (always valid), then the saved address.
+  const getGalleryImageSrc = (item: PublicGalleryItem): string => mediaSrc(item.image, item.imageUrl, (item as any).fileKey);
 
-  const categories = ['All', 'Campus', 'Classrooms', 'Labs', 'Sports', 'Events', 'Cultural Activities', 'Hostel'];
+  // Filters come from the photos themselves, so every category used in the admin panel can be picked
+  // (the old fixed list did not match the admin's categories and those photos never showed up).
+  const categories = useMemo(
+    () => ['All', ...Array.from(new Set(gallery.map((g) => String(g.category || '').trim()).filter(Boolean)))],
+    [gallery]
+  );
 
   const filteredItems = useMemo(() => {
     if (selectedCategory === 'All') return gallery;

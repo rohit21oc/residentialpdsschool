@@ -27,6 +27,21 @@ import {
 import { PublicLeadershipProfile } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { PublicManagementProfileModal } from '../../public/PublicManagementProfileModal';
+import { mediaSrc } from '../../../utils/publicMedia';
+
+/** A photo that fails to load is replaced by the person's initials (no broken image / alt text). */
+const hideBrokenPhoto = (e: React.SyntheticEvent<HTMLImageElement>, name: string) => {
+  const img = e.currentTarget;
+  const box = img.parentElement;
+  img.style.display = 'none';
+  if (box && !box.querySelector('[data-initials]')) {
+    const d = document.createElement('div');
+    d.setAttribute('data-initials', '');
+    d.className = 'w-full h-full flex items-center justify-center bg-blue-50 text-blue-900 font-bold text-xs';
+    d.textContent = String(name || '?').replace(/^(dr|mr|mrs|ms|er|prof)\.?\s+/i, '').split(/\s+/).map((w) => w[0] || '').join('').slice(0, 2).toUpperCase();
+    box.appendChild(d);
+  }
+};
 
 interface LeadershipManagementTabProps {
   leadership: PublicLeadershipProfile[];
@@ -466,7 +481,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredMembers.map((member, index) => {
-              const photoSrc = (member.photo?.trim() || member.photoUrl?.trim()) || null;
+              const photoSrc = mediaSrc(member.photo, member.photoUrl) || null;
               const isMemberActive = member.isActive !== false && member.active !== false;
 
               return (
@@ -477,9 +492,10 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
                       {photoSrc ? (
                         <img
                           src={photoSrc}
-                          alt={member.name}
+                          alt=""
                           className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
+                          onError={(e) => hideBrokenPhoto(e, member.name)}
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center bg-blue-50 text-blue-900 font-bold text-xs">
@@ -633,7 +649,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
       {/* Mobile & Tablet Responsive Cards (< 1024px) */}
       <div className="lg:hidden space-y-4">
         {filteredMembers.map((member, index) => {
-          const photoSrc = (member.photo?.trim() || member.photoUrl?.trim()) || null;
+          const photoSrc = mediaSrc(member.photo, member.photoUrl) || null;
           const isMemberActive = member.isActive !== false && member.active !== false;
 
           return (
@@ -647,9 +663,10 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
                   {photoSrc ? (
                     <img
                       src={photoSrc}
-                      alt={member.name}
+                      alt=""
                       className="w-full h-full object-cover"
                       referrerPolicy="no-referrer"
+                      onError={(e) => hideBrokenPhoto(e, member.name)}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-blue-50 text-blue-900 font-bold text-sm">
@@ -794,7 +811,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
                   <div className="w-24 h-30 rounded-xl overflow-hidden bg-slate-200 border-2 border-slate-300 shadow-2xs shrink-0 flex items-center justify-center">
                     {photo && photo.trim() ? (
                       <img
-                        src={photo}
+                        src={mediaSrc(photo)}
                         alt="Preview"
                         className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"
