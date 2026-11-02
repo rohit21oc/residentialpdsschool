@@ -12,6 +12,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AttendanceRecord, Holiday, StaffAttendanceRecord, StaffLeave } from '../../types';
+import { api } from '../../services/api';
+import { DAY_NAMES, isWeekOff as isWeekOffDate, workingDaySet, UNMARKED_SALARY_CUT_FROM } from '../../utils/workingDays';
 
 export interface AttendanceCalendarProps {
   type: 'STUDENT' | 'STAFF';
@@ -26,6 +28,8 @@ export interface AttendanceCalendarProps {
   initialYear?: number;
   initialMonth?: number; // 0-indexed (0 = Jan, 11 = Dec)
   readOnly?: boolean;
+  /** School working weekdays; default: School Settings → School Working Days. Others are weekly offs. */
+  workingDays?: string[];
 }
 
 interface DayAttendanceInfo {
@@ -33,7 +37,10 @@ interface DayAttendanceInfo {
   dayNumber: number;
   isToday: boolean;
   isFuture: boolean;
-  isSunday: boolean;
+  /** Weekday not ticked in School Working Days. */
+  isWeekOff: boolean;
+  /** Staff: this day costs one day's salary (absent, or a past working day with no mark). */
+  salaryCut: boolean;
   status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'HOLIDAY' | 'LATE' | 'NOT_MARKED';
   record?: AttendanceRecord | StaffAttendanceRecord;
   holiday?: Holiday;
@@ -52,7 +59,12 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
   holidays = [],
   initialYear,
   initialMonth,
+  workingDays,
 }) => {
+  const workingSet = useMemo(
+    () => workingDaySet(workingDays && workingDays.length ? workingDays : (api.getSettings() as any)?.workingDays),
+    [workingDays]
+  );
   const today = new Date();
   const [currentYear, setCurrentYear] = useState<number>(
     initialYear !== undefined ? initialYear : today.getFullYear()
@@ -152,6 +164,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
     let countLate = 0;
     let countNotMarked = 0;
     let countWorkingDays = 0;
+    let countSalaryCut = 0;
 
     const todayStr = today.toISOString().split('T')[0];
 
@@ -162,7 +175,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
       const dd = String(day).padStart(2, '0');
       const dateStr = `${yyyy}-${mm}-${dd}`;
 
-      const isSunday = dateObj.getDay() === 0;
+      const isWeekOff = isWeekOffDate(dateStr, workingSet);
       const isToday = dateStr === todayStr;
       const isFuture = dateStr > todayStr;
 
@@ -186,9 +199,11 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         }
         if (type === 'STAFF') {
           const sr = r as StaffAttendanceRecord;
+          // Only this person's record (before, any staff member's record for the date was taken).
+          if (!staffId && !employeeId) return true;
           if (staffId && (sr.staffId === staffId || sr.employeeId === staffId)) return true;
           if (employeeId && sr.employeeId === employeeId) return true;
-          return true;
+          return false;
         }
         return true;
       });
@@ -234,12 +249,12 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
           countHoliday++;
         } else {
           status = 'NOT_MARKED';
-          if (!isFuture && !isSunday) countNotMarked++;
+          if (!isFuture && !isWeekOff) countNotMarked++;
         }
       } else {
-        if (isSunday) {
+        if (isWeekOff) {
           status = 'NOT_MARKED';
-          remarks = 'Weekly Off (Sunday)';
+          remarks = `Weekly off (${DAY_NAMES[dateObj.getDay()]})`;
         } else if (isFuture) {
           status = 'NOT_MARKED';
           remarks = 'Upcoming Day';
@@ -250,12 +265,26 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         }
       }
 
+      // Same rule as payroll: on a working day (not a holiday / approved leave) an absence costs one day's
+      // salary, and so does a past day with no mark at all (from the rule's start date).
+      const salaryCut =
+        type === 'STAFF' &&
+        !isWeekOff &&
+        status !== 'HOLIDAY' &&
+        status !== 'LEAVE' &&
+        (status === 'ABSENT' || (status === 'NOT_MARKED' && !isFuture && !isToday && dateStr >= UNMARKED_SALARY_CUT_FROM));
+      if (salaryCut) {
+        countSalaryCut++;
+        remarks = status === 'ABSENT' ? `${remarks ? `${remarks} · ` : ''}1 day salary cut` : 'Attendance not marked · 1 day salary cut';
+      }
+
       infos.push({
         dateStr,
         dayNumber: day,
         isToday,
         isFuture,
-        isSunday,
+        isWeekOff,
+        salaryCut,
         status,
         record,
         holiday,
@@ -284,12 +313,14 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         late: countLate,
         notMarked: countNotMarked,
         workingDays: countWorkingDays,
+        salaryCut: countSalaryCut,
         percentage,
       },
     };
-  }, [currentYear, currentMonth, records, approvedLeaves, holidays, studentId, staffId, employeeId, type]);
+  }, [currentYear, currentMonth, records, approvedLeaves, holidays, studentId, staffId, employeeId, type, workingSet]);
 
   const weekDayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const offLabelIdx = new Set(DAY_NAMES.map((n, i) => (workingSet.has(n.toLowerCase()) ? -1 : i)).filter((i) => i >= 0));
 
   return (
     <div className="space-y-4 text-xs font-sans">
@@ -477,6 +508,18 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             </div>
           </div>
 
+          {type === 'STAFF' && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-300" title="Absent days and past working days without a mark: one day's salary each">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-800">
+                <XCircle className="w-3 h-3 text-rose-600 shrink-0" />
+                <span>Salary cut</span>
+              </div>
+              <div className="text-xl font-black text-rose-950 font-mono mt-1">
+                {stats.salaryCut} <span className="text-[10px] font-normal text-rose-700">days</span>
+              </div>
+            </div>
+          )}
+
           <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
             <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-800">
               <Calendar className="w-3 h-3 text-indigo-600 shrink-0" />
@@ -525,6 +568,16 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             <span className="w-2.5 h-2.5 rounded-full bg-slate-300 border border-slate-400" />
             <strong>Not Marked (NM)</strong>
           </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="px-1 rounded text-[10px] border bg-slate-100 text-slate-400 border-slate-200 leading-none">OFF</span>
+            <strong>Weekly off</strong>
+          </span>
+          {type === 'STAFF' && (
+            <span className="inline-flex items-center gap-1">
+              <span className="text-[10px] font-bold text-rose-700">−1d</span>
+              <strong>1 day salary cut (absent / not marked)</strong>
+            </span>
+          )}
         </div>
       </div>
 
@@ -533,7 +586,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         {/* Days of week header */}
         <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-slate-500 pb-2 border-b border-slate-100">
           {weekDayLabels.map((wd, i) => (
-            <div key={wd} className={i === 0 ? 'text-rose-500' : ''}>
+            <div key={wd} className={offLabelIdx.has(i) ? 'text-rose-500' : ''} title={offLabelIdx.has(i) ? 'Weekly off' : undefined}>
               {wd}
             </div>
           ))}
@@ -571,7 +624,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             } else if (d.status === 'HOLIDAY') {
               badgeBg = 'bg-slate-100 text-slate-800 border-slate-300 font-bold';
               label = 'H';
-            } else if (d.isSunday) {
+            } else if (d.isWeekOff) {
               badgeBg = 'bg-slate-100 text-slate-400 border-slate-200';
               label = 'OFF';
             }
@@ -592,7 +645,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
                 <div className="flex items-center justify-between w-full">
                   <span
                     className={`text-xs font-mono font-bold ${
-                      d.isToday ? 'text-blue-700 underline' : d.isSunday ? 'text-rose-500' : 'text-slate-800'
+                      d.isToday ? 'text-blue-700 underline' : d.isWeekOff ? 'text-rose-500' : 'text-slate-800'
                     }`}
                   >
                     {d.dayNumber}
@@ -610,6 +663,11 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
                   >
                     {label}
                   </span>
+                  {d.salaryCut && (
+                    <span className="text-[9px] font-bold text-rose-700 leading-none" title="1 day salary cut">
+                      −1d
+                    </span>
+                  )}
                   {d.holiday && (
                     <span className="text-[10px] text-purple-700 font-semibold truncate hidden sm:block max-w-[60px]" title={d.holiday.name}>
                       {d.holiday.name}

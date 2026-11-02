@@ -32,13 +32,22 @@ export const MyAttendance: React.FC = () => {
     return { ok: true, data: r.ok ? r.data : [] };
   });
 
+  // Weekly offs come from School Settings → School Working Days.
+  const settings = useChildData(async () => {
+    const r = await apiService.getSchoolSettings();
+    return { ok: true, data: r.ok ? ((r.data as any)?.workingDays as string[] | undefined) : undefined };
+  });
+
   const monthly = useMemo(() => (activeChild && records.data ? summarizeAttendance(records.data, activeChild.id, month) : null), [records.data, activeChild?.id, month]);
   const statusByDate = useMemo(() => {
     const m: Record<string, CalStatus> = {};
     for (const d of monthly?.days || []) m[d.date] = d.status as CalStatus;
     return m;
   }, [monthly]);
-  const grid = useMemo(() => monthGrid(month, statusByDate, holidayDatesInMonth(holidays.data as any[], month), today), [month, statusByDate, holidays.data, today]);
+  const grid = useMemo(
+    () => monthGrid(month, statusByDate, holidayDatesInMonth(holidays.data as any[], month), today, settings.data || undefined),
+    [month, statusByDate, holidays.data, today, settings.data]
+  );
   const remarkFor = (date: string) => monthly?.days.find((d) => d.date === date)?.remarks;
 
   const change = (delta: number) => {

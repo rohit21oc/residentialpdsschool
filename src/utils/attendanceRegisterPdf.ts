@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { isWeekOff, workingDaySet } from './workingDays';
 import autoTable from 'jspdf-autotable';
 
 /**
@@ -45,7 +46,7 @@ export interface RegisterModel {
   weekdays: string[]; // Su Mo ...
   dayNumbers: number[];
   rows: RegisterRow[];
-  dailyPresent: (number | null)[]; // null on Sundays and holidays
+  dailyPresent: (number | null)[]; // null on weekly offs and holidays
   totals: { students: number; p: number; a: number; l: number; h: number; nm: number; percentage: string };
 }
 
@@ -62,15 +63,18 @@ export function buildAttendanceRegisterModel(
   records: RegisterRecord[],
   holidays: RegisterHoliday[],
   year: number,
-  month: number
+  month: number,
+  /** School working weekdays (School Settings); other weekdays are weekly offs. Default Mon–Sat. */
+  workingDays?: string[]
 ): RegisterModel {
+  const working = workingDaySet(workingDays);
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const byKey = new Map<string, string>();
   for (const r of records) byKey.set(`${r.studentId}|${r.date}`, String(r.status || '').toUpperCase());
 
   const dates = Array.from({ length: daysInMonth }, (_, i) => `${year}-${pad2(month + 1)}-${pad2(i + 1)}`);
   const isHoliday = dates.map((d) => holidays.some((h) => h.date === d || (h.endDate && d >= h.date && d <= h.endDate)));
-  const isSunday = dates.map((_, i) => new Date(year, month, i + 1).getDay() === 0);
+  const isSunday = dates.map((d) => isWeekOff(d, working)); // weekly off (name kept for the 'SUN' cell kind)
 
   const dailyPresent: (number | null)[] = dates.map((_, i) => (isSunday[i] || isHoliday[i] ? null : 0));
   const totals = { students: students.length, p: 0, a: 0, l: 0, h: 0, nm: 0, percentage: '' };
@@ -302,7 +306,7 @@ export function createAttendanceRegisterPdf(model: RegisterModel, meta: Register
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.8);
   doc.setTextColor(71, 85, 105);
-  doc.text('P = Present   A = Absent   L = Leave   LT = Late (counted present)   H = Holiday   NM = Not marked   — = Sunday   % = P / (P + A + L)', MARGIN, endY + 5);
+  doc.text('P = Present   A = Absent   L = Leave   LT = Late (counted present)   H = Holiday   NM = Not marked   — = Weekly off   % = P / (P + A + L)', MARGIN, endY + 5);
   doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.2);
   const sigY = endY + 15;

@@ -59,6 +59,7 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
   const deductions: { label: string; detail: string; amount: number }[] = [
     { label: 'Late arrival', detail: `${days(record.lateDays)} × 25% of ${inr(daily)}`, amount: Number(record.lateDeduction) || 0 },
     { label: 'Unpaid leave / absence', detail: `${days(record.unpaidLeaveDays)} × ${inr(daily)}`, amount: Number(record.unpaidLeaveDeduction) || 0 },
+    { label: 'Attendance not marked', detail: `${days(record.notMarkedDays)} × ${inr(daily)}`, amount: Number(record.notMarkedDeduction) || 0 },
     { label: 'Before salary start', detail: days(record.notEmployedDays), amount: Number(record.notEmployedDeduction) || 0 },
     { label: 'Other deductions', detail: '', amount: Number(record.otherDeductions) || 0 },
   ].filter((d) => d.amount > 0);

@@ -28,7 +28,27 @@ ok('totals add up to month length', Object.values(m.totals).reduce((a, b) => a +
 ok('present total counts only present', m.totals.present === 1 && m.totals.late === 1 && m.totals.absent === 1 && m.totals.halfDay === 1);
 
 const noSettings = buildMonthModel({ year: 2026, month: 9, todayIso: '2026-10-22', records: [] });
-ok('without working-day settings no weekly offs are invented', noSettings.totals.weekOff === 0 && !noSettings.hasAnyRecord);
+// Without saved working days the school default (Monday–Saturday, same as the server) is used.
+ok('without working-day settings Sundays are weekly offs (default Mon–Sat)', noSettings.totals.weekOff === 4 && !noSettings.hasAnyRecord);
+
+// Monday as weekly off (School Working Days without Monday): November 2026, today 20th.
+const nov = buildMonthModel({
+  year: 2026, month: 10, todayIso: '2026-11-20', salaryCut: true,
+  workingDays: ['Sunday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  records: [{ date: '2026-11-03', status: 'ABSENT' }, { date: '2026-11-04', status: 'PRESENT' }, { date: '2026-11-07', status: 'PRESENT' }],
+  holidays: [{ name: 'Children Day', date: '2026-11-14' }],
+});
+const nd = (n: number) => nov.weeks.flat().find((d) => d && d.day === n)!;
+ok('Monday off: Mondays are weekly off, Sundays are working days', nd(2).kind === 'WEEK_OFF' && nd(9).kind === 'WEEK_OFF' && nd(1).kind === 'NO_RECORD');
+ok('salary cut: absent day', nd(3).salaryCut === true && /salary cut/.test(nd(3).detail));
+ok('salary cut: past unmarked working day', nd(5).salaryCut === true && nd(1).salaryCut === true);
+ok('no cut on weekly off, holiday, present, today or future', !nd(2).salaryCut && !nd(14).salaryCut && !nd(4).salaryCut && !nd(20).salaryCut && !nd(25).salaryCut);
+// Working days 1–19 except Mondays (2, 9, 16) and the 14th holiday = 15; present 4th, 7th → 13 cut (incl. absent 3rd).
+ok('salary-cut total for the month so far', nov.totals.salaryCut === 13);
+const novStudent = buildMonthModel({ year: 2026, month: 10, todayIso: '2026-11-20', workingDays: ['Sunday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], records: [{ date: '2026-11-03', status: 'ABSENT' }] });
+ok('students (salaryCut off): nothing marked as a cut', novStudent.totals.salaryCut === 0 && !novStudent.weeks.flat().some((d) => d?.salaryCut));
+const oct = buildMonthModel({ year: 2026, month: 9, todayIso: '2026-11-20', salaryCut: true, records: [{ date: '2026-10-05', status: 'ABSENT' }] });
+ok('before the rule start (Oct): unmarked days not cut, absence still cut', oct.totals.salaryCut === 1);
 ok('month navigation wraps years', shiftMonth(2026, 0, -1).year === 2025 && shiftMonth(2026, 0, -1).month === 11 && shiftMonth(2026, 11, 1).year === 2027);
 ok('status mapping', kindFromStatus('on leave') === 'LEAVE' && kindFromStatus('LWP') === 'ABSENT' && kindFromStatus('NOT_MARKED') === null);
 console.log(`\n${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

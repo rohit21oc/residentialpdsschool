@@ -18,6 +18,8 @@ interface Props {
   title?: string;
   /** Loads every record of the person. Month navigation then happens locally. */
   load: () => Promise<CalendarSource>;
+  /** Staff calendars: show absent and unmarked working days as a one-day salary cut. */
+  salaryCut?: boolean;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -36,7 +38,7 @@ const KIND_STYLE: Record<DayKind, { bg: string; fg: string; label: string }> = {
 
 const todayIsoIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().substring(0, 10);
 
-export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load }) => {
+export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load, salaryCut = false }) => {
   const today = todayIsoIST();
   const [cursor, setCursor] = useState({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 });
   const [source, setSource] = useState<CalendarSource | null>(null);
@@ -72,8 +74,9 @@ export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load
         leaves: source?.leaves || [],
         workingDays,
         todayIso: today,
+        salaryCut,
       }),
-    [cursor, source, workingDays, today]
+    [cursor, source, workingDays, today, salaryCut]
   );
 
   const go = (delta: number) => {
@@ -128,6 +131,7 @@ export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load
                     >
                       <Text style={[styles.dayText, { color: KIND_STYLE[d.kind].fg }, d.iso === today && styles.todayText]}>{d.day}</Text>
                     </View>
+                    {d.salaryCut ? <Text style={styles.cutMark}>−1 day</Text> : null}
                   </TouchableOpacity>
                 ) : (
                   <View key={`p${wi}-${di}`} style={styles.cell} />
@@ -162,6 +166,12 @@ export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load
                 t.noRecord ? `${t.noRecord} without a record` : '',
               ].filter(Boolean).join(' • ')}
             </Text>
+          )}
+          {salaryCut && t.salaryCut > 0 && (
+            <View style={styles.cutBox} accessibilityRole="text">
+              <Text style={styles.cutTitle}>Salary cut: {t.salaryCut} day{t.salaryCut === 1 ? '' : 's'}</Text>
+              <Text style={styles.cutText}>Each absent day and each past working day without attendance is cut at one day's salary (monthly salary ÷ 30).</Text>
+            </View>
           )}
           {!model.hasAnyRecord && <Text style={styles.footnote}>No attendance has been recorded for this month.</Text>}
 
@@ -198,6 +208,10 @@ const styles = StyleSheet.create({
   dayBubbleOutline: { borderWidth: 1, borderColor: BRAND_COLORS.borderColor },
   today: { borderWidth: 2, borderColor: BRAND_COLORS.primaryRoyal },
   dayText: { fontSize: 13, fontWeight: '600' },
+  cutMark: { fontSize: 8, fontWeight: '800', color: '#B91C1C', marginTop: 1 },
+  cutBox: { marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' },
+  cutTitle: { fontSize: 13, fontWeight: '800', color: '#991B1B' },
+  cutText: { fontSize: 11, color: '#7F1D1D', marginTop: 2, lineHeight: 15 },
   todayText: { fontWeight: '800' },
   detail: { backgroundColor: BRAND_COLORS.infoLight, borderRadius: 10, padding: 10, marginTop: 8 },
   detailTitle: { fontSize: 12, fontWeight: '800', color: BRAND_COLORS.primary },

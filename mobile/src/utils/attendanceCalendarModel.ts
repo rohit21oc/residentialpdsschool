@@ -14,6 +14,8 @@ export type DayKind =
   | 'NO_RECORD'
   | 'FUTURE';
 
+import { isWeekOff, workingDaySet, UNMARKED_SALARY_CUT_FROM } from './workingDays';
+
 export interface CalendarRecord { date: string; status?: string; checkInTime?: string; markedAt?: string; remarks?: string }
 
 /** "09:12 AM" in India time from an ISO timestamp (older records only have when they were saved). */
@@ -34,6 +36,8 @@ export interface CalendarDay {
   detail: string;
   checkInTime?: string;
   remarks?: string;
+  /** Staff: this day costs one day's salary (absent, or a past working day with no mark). */
+  salaryCut?: boolean;
 }
 
 export interface MonthTotals {
@@ -45,6 +49,8 @@ export interface MonthTotals {
   holiday: number;
   weekOff: number;
   noRecord: number;
+  /** Staff only: days charged one day's salary (absent + unmarked working days). */
+  salaryCut: number;
 }
 
 export interface MonthModel {
@@ -58,7 +64,6 @@ export interface MonthModel {
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const pad = (n: number) => String(n).padStart(2, '0');
 export const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
 const dateOnly = (v?: string) => String(v || '').substring(0, 10);
@@ -86,6 +91,8 @@ export function buildMonthModel(input: {
   /** School working weekdays, e.g. ['Monday', ...]. Weekly offs are only shown when this is known. */
   workingDays?: string[];
   todayIso: string;
+  /** Staff calendars: mark absent / unmarked working days as a one-day salary cut (payroll rule). */
+  salaryCut?: boolean;
 }): MonthModel {
   const { year, month, todayIso } = input;
   const recByDate = new Map<string, CalendarRecord>();
@@ -93,9 +100,8 @@ export function buildMonthModel(input: {
     const d = dateOnly(r.date);
     if (d && kindFromStatus(r.status) && !recByDate.has(d)) recByDate.set(d, r);
   }
-  const workingSet = Array.isArray(input.workingDays) && input.workingDays.length > 0
-    ? new Set(input.workingDays.map((d) => d.trim().toLowerCase()))
-    : null;
+  // School Working Days; Monday–Saturday when the school has not saved them (same default as the server).
+  const workingSet = workingDaySet(input.workingDays);
 
   const holidayFor = (iso: string) =>
     (input.holidays || []).find((h) => {
@@ -106,14 +112,13 @@ export function buildMonthModel(input: {
   const leaveFor = (iso: string) =>
     (input.leaves || []).find((l) => String(l.status || '').toUpperCase() === 'APPROVED' && iso >= dateOnly(l.startDate) && iso <= dateOnly(l.endDate));
 
-  const totals: MonthTotals = { present: 0, late: 0, halfDay: 0, absent: 0, leave: 0, holiday: 0, weekOff: 0, noRecord: 0 };
+  const totals: MonthTotals = { present: 0, late: 0, halfDay: 0, absent: 0, leave: 0, holiday: 0, weekOff: 0, noRecord: 0, salaryCut: 0 };
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const cells: Array<CalendarDay | null> = Array(firstDow).fill(null);
 
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = isoOf(year, month, d);
-    const dow = new Date(Date.UTC(year, month, d)).getUTCDay();
     const rec = recByDate.get(iso);
     const hol = holidayFor(iso);
     const lv = leaveFor(iso);
@@ -133,7 +138,7 @@ export function buildMonthModel(input: {
     } else if (lv) {
       kind = 'LEAVE';
       detail = `Approved leave${lv.leaveType ? ` (${String(lv.leaveType).toLowerCase()})` : ''}`;
-    } else if (workingSet && !workingSet.has(DAY_NAMES[dow].toLowerCase())) {
+    } else if (isWeekOff(iso, workingSet)) {
       kind = 'WEEK_OFF';
       detail = 'Weekly off';
     } else if (iso > todayIso) {
@@ -154,7 +159,17 @@ export function buildMonthModel(input: {
       case 'WEEK_OFF': totals.weekOff++; break;
       case 'NO_RECORD': totals.noRecord++; break;
     }
-    cells.push({ iso, day: d, kind, detail, checkInTime: rec?.checkInTime || (kind === 'PRESENT' || kind === 'LATE' ? istTime(rec?.markedAt) : undefined), remarks: rec?.remarks });
+    // Payroll rule: on a working day an absence costs one day's salary, and so does a past day with no
+    // mark at all (from the rule's start date). Weekly offs, holidays and approved leave are not cut.
+    const salaryCut =
+      !!input.salaryCut &&
+      !isWeekOff(iso, workingSet) &&
+      (kind === 'ABSENT' || (kind === 'NO_RECORD' && iso < todayIso && iso >= UNMARKED_SALARY_CUT_FROM));
+    if (salaryCut) {
+      totals.salaryCut++;
+      detail = `${kind === 'ABSENT' ? 'Absent' : 'Attendance not marked'} · 1 day salary cut`;
+    }
+    cells.push({ iso, day: d, kind, detail, salaryCut, checkInTime: rec?.checkInTime || (kind === 'PRESENT' || kind === 'LATE' ? istTime(rec?.markedAt) : undefined), remarks: rec?.remarks });
   }
   while (cells.length % 7 !== 0) cells.push(null);
   const weeks: MonthModel['weeks'] = [];

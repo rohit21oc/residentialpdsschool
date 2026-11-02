@@ -165,7 +165,7 @@ export const MyStaffProfile: React.FC<Props> = ({ user, onOpen, records, onLogou
 
       <EditContactCard phone={p?.phone} alternatePhone={p?.alternatePhone} address={address} onSaved={() => load()} />
 
-      <AttendanceCalendar key={calendarKey} title="My attendance" load={loadCalendar} />
+      <AttendanceCalendar key={calendarKey} title="My attendance" load={loadCalendar} salaryCut />
       <LeavePanel kind="staff" subjectId={user.id} employeeId={user.employeeId} onChanged={() => setCalendarKey((k) => k + 1)} />
 
       <NotificationsCard />

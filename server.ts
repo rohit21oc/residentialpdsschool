@@ -15012,7 +15012,8 @@ async function startServer() {
       const leaveDates = leaveWorkingDates(
         leave.startDate,
         leave.endDate,
-        holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027'))
+        holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')),
+        schoolSettings.workingDays
       );
       for (const curDateStr of leaveDates) {
         const existingIdx = staffAttendance.findIndex(
@@ -15112,7 +15113,8 @@ async function startServer() {
     const workingLeaveDates = leaveWorkingDates(
       String(leaveData.startDate),
       String(leaveData.endDate),
-      holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027'))
+      holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')),
+      schoolSettings.workingDays
     );
     const leaveInvalid = validateLeaveInput({ ...leaveData, reason: leaveData.reason || 'Personal leave request' }, workingLeaveDates.length);
     if (leaveInvalid) {
@@ -15482,6 +15484,7 @@ async function startServer() {
             leaves: staffLeaves,
             holidays,
             generatedBy: options?.generatedBy,
+            workingDays: schoolSettings.workingDays,
           });
 
           if (!record) {

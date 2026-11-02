@@ -466,6 +466,11 @@ export interface StaffPayrollRecord {
   chargeableLeaveDays?: number;
   holidayDays?: number;
   weeklyOffDays?: number;
+  /** Working days marked Absent (each = one day's salary). */
+  absentDays?: number;
+  /** Working days with no attendance mark at all (each = one day's salary). */
+  notMarkedDays?: number;
+  notMarkedDeduction?: number;
   lateDeduction?: number;
   unpaidLeaveDeduction?: number;
   /** Calendar days of the month before the person's salary start date (joined mid-month). */
@@ -485,6 +490,7 @@ export interface StaffPayrollRecord {
     tds?: number;
     insurance?: number;
     leaveDeduction?: number;
+    notMarkedDeduction?: number;
     other?: number;
   };
   totalAllowances: number;
