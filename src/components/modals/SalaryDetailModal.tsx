@@ -27,11 +27,13 @@ export const SalaryDetailModal: React.FC<SalaryDetailModalProps> = ({
   const lateDeduction = record.lateDeduction ?? Math.round((dailyRate * 0.25 * lateDays) * 100) / 100;
   const unpaidDays = record.unpaidLeaveDays || 0;
   const unpaidDeduction = record.unpaidLeaveDeduction ?? Math.round((dailyRate * unpaidDays) * 100) / 100;
+  const notMarkedDays = record.notMarkedDays || 0;
+  const notMarkedDeduction = record.notMarkedDeduction || 0;
   const otherDeductions = record.otherDeductions || 0;
   const beforeStartDays = record.notEmployedDays || 0;
   const beforeStartDeduction = record.notEmployedDeduction || 0;
   const totalDeductions =
-    record.totalDeductions ?? Math.round((lateDeduction + unpaidDeduction + beforeStartDeduction + otherDeductions) * 100) / 100;
+    record.totalDeductions ?? Math.round((lateDeduction + unpaidDeduction + notMarkedDeduction + beforeStartDeduction + otherDeductions) * 100) / 100;
   const netSalary = record.netSalary ?? Math.max(0, Math.round((monthlySalary - totalDeductions) * 100) / 100);
   const isPaid = record.paymentStatus === 'PAID';
   const inr = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -40,7 +42,8 @@ export const SalaryDetailModal: React.FC<SalaryDetailModalProps> = ({
 
   const rows: { label: string; formula: string; amount: number }[] = [
     { label: 'Late arrival', formula: `${d(lateDays)} × 25% × ${inr(dailyRate)}`, amount: lateDeduction },
-    { label: 'Unpaid leave / absence', formula: `${d(unpaidDays)} × ${inr(dailyRate)}`, amount: unpaidDeduction },
+    { label: 'Unpaid leave / absence', formula: `${d(unpaidDays)} × ${inr(dailyRate)}${record.absentDays ? ` (${d(record.absentDays)} marked absent)` : ''}`, amount: unpaidDeduction },
+    ...(notMarkedDeduction > 0 ? [{ label: 'Attendance not marked', formula: `${d(notMarkedDays)} (working days without a mark) × ${inr(dailyRate)}`, amount: notMarkedDeduction }] : []),
     ...(beforeStartDeduction > 0 ? [{ label: 'Before salary start', formula: `${d(beforeStartDays)} of the month before "Salary from"`, amount: beforeStartDeduction }] : []),
     ...(otherDeductions > 0 ? [{ label: 'Other deductions', formula: '', amount: otherDeductions }] : []),
   ];

@@ -232,7 +232,8 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
       const gross = rec.monthlySalary || rec.grossSalary || 0;
       const net = rec.netSalary || 0;
       const late = rec.lateDeduction || 0;
-      const leave = rec.unpaidLeaveDeduction || 0;
+      // Absence, extra leave and working days without attendance are all one day's salary each.
+      const leave = (rec.unpaidLeaveDeduction || 0) + (rec.notMarkedDeduction || 0);
       const other = rec.otherDeductions || 0;
 
       totalMonthlyGross += gross;
@@ -323,7 +324,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
   );
   const deductionOf = (rec: StaffPayrollRecord) =>
     Number(rec.totalDeductions) ||
-    (rec.lateDeduction || 0) + (rec.unpaidLeaveDeduction || 0) + (rec.notEmployedDeduction || 0) + (rec.otherDeductions || 0);
+    (rec.lateDeduction || 0) + (rec.unpaidLeaveDeduction || 0) + (rec.notMarkedDeduction || 0) + (rec.notEmployedDeduction || 0) + (rec.otherDeductions || 0);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
@@ -521,7 +522,13 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                           {rec.lateDeduction ? <>{inr(rec.lateDeduction)}<span className="block text-xs text-slate-500">{rec.lateDays} day{rec.lateDays === 1 ? '' : 's'}</span></> : <span className="text-slate-400">—</span>}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums">
-                          {rec.unpaidLeaveDeduction ? <>{inr(rec.unpaidLeaveDeduction)}<span className="block text-xs text-slate-500">{rec.unpaidLeaveDays} day{rec.unpaidLeaveDays === 1 ? '' : 's'}</span></> : <span className="text-slate-400">—</span>}
+                          {(rec.unpaidLeaveDeduction || 0) + (rec.notMarkedDeduction || 0) ? (
+                            <>
+                              {inr((rec.unpaidLeaveDeduction || 0) + (rec.notMarkedDeduction || 0))}
+                              {rec.unpaidLeaveDays ? <span className="block text-xs text-slate-500">{rec.unpaidLeaveDays} day{rec.unpaidLeaveDays === 1 ? '' : 's'} absent / leave</span> : null}
+                              {rec.notMarkedDays ? <span className="block text-xs text-rose-700">{rec.notMarkedDays} day{rec.notMarkedDays === 1 ? '' : 's'} not marked</span> : null}
+                            </>
+                          ) : <span className="text-slate-400">—</span>}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums">
                           {other ? <>{inr(other)}{rec.notEmployedDays ? <span className="block text-xs text-slate-500">{rec.notEmployedDays} day{rec.notEmployedDays === 1 ? '' : 's'} before start</span> : null}</> : <span className="text-slate-400">—</span>}

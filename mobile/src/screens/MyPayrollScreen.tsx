@@ -235,9 +235,41 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                         </View>
                       )}
 
+                      {!!rec.unpaidLeaveDays && rec.unpaidLeaveDays > 0 && (
+                        <View style={styles.breakdownRow}>
+                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>
+                            Absent / unpaid leave: {rec.unpaidLeaveDays} day{rec.unpaidLeaveDays === 1 ? '' : 's'}
+                            {rec.absentDays ? ` (${rec.absentDays} absent)` : ''}
+                          </Text>
+                          <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>-{formatRupees(rec.unpaidLeaveDeduction)}</Text>
+                        </View>
+                      )}
+
+                      {!!rec.notMarkedDays && rec.notMarkedDays > 0 && (
+                        <View style={styles.breakdownRow}>
+                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>
+                            Attendance not marked: {rec.notMarkedDays} day{rec.notMarkedDays === 1 ? '' : 's'}
+                          </Text>
+                          <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>-{formatRupees(rec.notMarkedDeduction)}</Text>
+                        </View>
+                      )}
+
+                      {!!rec.lateDays && rec.lateDays > 0 && (
+                        <View style={styles.breakdownRow}>
+                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>Late: {rec.lateDays} day{rec.lateDays === 1 ? '' : 's'} (¼ day each)</Text>
+                          <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>-{formatRupees(rec.lateDeduction)}</Text>
+                        </View>
+                      )}
+
+                      {!!((rec.unpaidLeaveDays || 0) + (rec.notMarkedDays || 0)) && rec.dailySalary !== undefined && (
+                        <Text style={styles.cutNote}>
+                          1 day salary = {formatRupees(rec.dailySalary)} (monthly ÷ 30). Absent and unmarked working days are cut at 1 day each.
+                        </Text>
+                      )}
+
                       {rec.deductions !== undefined && (
                         <View style={styles.breakdownRow}>
-                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>Deductions</Text>
+                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>Total deductions</Text>
                           <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>-{formatRupees(rec.deductions)}</Text>
                         </View>
                       )}
@@ -496,6 +528,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     marginBottom: 8,
   },
+  cutNote: { fontSize: 11, color: '#7F1D1D', marginTop: 4, marginBottom: 6, lineHeight: 15 },
   breakdownRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -505,6 +538,8 @@ const styles = StyleSheet.create({
   breakdownLabel: {
     fontSize: 11,
     color: '#475569',
+    flexShrink: 1,
+    marginRight: 8,
   },
   breakdownVal: {
     fontSize: 11,

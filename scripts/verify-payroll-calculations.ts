@@ -2,7 +2,9 @@
  * Offline unit checks for the salary calculation (server/services/payrollService.ts).
  * Expected values are worked out independently from the documented school rules:
  *   daily rate = monthly / 30; late = 25% of a day per late day; unpaid absence = 1 day per day;
- *   holidays, Sundays and unmarked days are not deducted; of the approved leave taken in a month only
+ *   holidays and weekly offs (days not in School Working Days, default Sunday) are not deducted; a
+ *   working day with no attendance mark is cut like an absence from UNMARKED_SALARY_CUT_FROM on (only
+ *   days before "today"); of the approved leave taken in a month only
  *   1 day (SICK preferred) is forgiven, every further leave day is deducted at monthly / 30.
  *
  * Usage: npx tsx scripts/verify-payroll-calculations.ts
@@ -126,6 +128,60 @@ const run = (opts: { staff?: any; attendance?: any[]; leaves?: any[]; holidays?:
   const r = run({ attendance: [att('2026-09-01', 'ABSENT')], staff: { ...base, monthlySalary: 30000 } });
   check('Gross equals the configured monthly salary', r?.grossSalary === 30000 && r?.dailySalary === 1000);
   check('Record is PENDING when generated', r?.paymentStatus === 'PENDING');
+}
+
+// ---- Weekly offs from School Working Days, and working days without any attendance mark ----
+// November 2026: 30 days, starts on a Sunday. Sundays 1, 8, 15, 22, 29; Mondays 2, 9, 16, 23, 30.
+const runNov = (o: { attendance?: any[]; workingDays?: string[]; todayIso?: string; holidays?: any[]; leaves?: any[] }) =>
+  calculateStaffSalaryForMonth({
+    staff: base, year: 2026, monthIndex: 11,
+    attendanceRecords: (o.attendance || []) as any, leaves: (o.leaves || []) as any, holidays: (o.holidays || []) as any,
+    workingDays: o.workingDays, todayIso: o.todayIso || '2026-12-05',
+  });
+const allMarked = (except: string[] = [], offDay = 0) => {
+  const list: any[] = [];
+  for (let d = 1; d <= 30; d++) {
+    const iso = `2026-11-${String(d).padStart(2, '0')}`;
+    if (new Date(`${iso}T00:00:00Z`).getUTCDay() === offDay || except.includes(iso)) continue;
+    list.push(att(iso, 'PRESENT'));
+  }
+  return list;
+};
+{
+  const r = runNov({ attendance: allMarked() });
+  check('Nov: every working day present → full salary, 5 Sundays off', r?.netSalary === 30000 && r?.weeklyOffDays === 5 && (r as any)?.notMarkedDays === 0, `net ${r?.netSalary} off ${r?.weeklyOffDays}`);
+}
+{
+  const r = runNov({ attendance: allMarked(['2026-11-03', '2026-11-04']) });
+  check('Nov: 2 working days not marked → 2 × 1,000 cut', (r as any)?.notMarkedDeduction === 2000 && r?.netSalary === 28000 && (r as any)?.notMarkedDays === 2, `${(r as any)?.notMarkedDeduction}`);
+}
+{
+  const r = runNov({ attendance: [...allMarked(['2026-11-03']), att('2026-11-03', 'ABSENT')] });
+  check('Nov: 1 absent → 1,000 cut, absentDays 1', r?.unpaidLeaveDeduction === 1000 && (r as any)?.absentDays === 1 && r?.netSalary === 29000, `${r?.unpaidLeaveDeduction}`);
+}
+{
+  // Monday is the weekly off (Monday unticked, Sunday ticked).
+  const wd = ['Sunday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const r = runNov({ attendance: allMarked([], 1), workingDays: wd });
+  check('Nov, Monday off: Sundays worked, 5 Mondays off → full salary', r?.netSalary === 30000 && r?.weeklyOffDays === 5, `net ${r?.netSalary} off ${r?.weeklyOffDays}`);
+  const r2b = runNov({ attendance: allMarked([], 0), workingDays: wd });
+  check('Nov, Monday off: Mondays not marked are not cut; Sundays not marked are (5 days)', (r2b as any)?.notMarkedDays === 5 && r2b?.netSalary === 25000, `${(r2b as any)?.notMarkedDays} ${r2b?.netSalary}`);
+}
+{
+  const r = runNov({ attendance: [], todayIso: '2026-11-05' });
+  check('Nov mid-month (today 5th): only 2nd–4th charged (today and later not)', (r as any)?.notMarkedDays === 3, `${(r as any)?.notMarkedDays}`);
+}
+{
+  const r = runNov({ attendance: allMarked(['2026-11-14']), holidays: [{ date: '2026-11-14', name: 'Children Day' }] });
+  check('Nov: unmarked holiday → not cut', (r as any)?.notMarkedDays === 0 && r?.netSalary === 30000, `${(r as any)?.notMarkedDays}`);
+}
+{
+  const r = runNov({ attendance: allMarked(['2026-11-18']), leaves: [leave('2026-11-18', '2026-11-18', 'APPROVED', 'SICK')] });
+  check('Nov: approved leave day not marked → leave rules (1 forgiven), not "not marked"', (r as any)?.notMarkedDays === 0 && r?.netSalary === 30000, `${(r as any)?.notMarkedDays}`);
+}
+{
+  const r = run({ attendance: [] });
+  check('Before the rule start (Sep 2026): unmarked days not cut', r?.netSalary === 30000 && (r as any)?.notMarkedDays === 0);
 }
 
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll payroll calculation checks passed.');

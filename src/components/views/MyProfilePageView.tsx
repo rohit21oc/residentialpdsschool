@@ -2262,12 +2262,13 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                           </span>
                         </div>
                         <div className="p-3 bg-white rounded-xl border border-slate-200">
-                          <span className="text-[10px] text-rose-500 block font-semibold">Unpaid Leave</span>
+                          <span className="text-[10px] text-rose-500 block font-semibold">Absent / Not Marked</span>
                           <strong className="text-rose-700 block mt-0.5 font-mono text-sm">
-                            -₹{(latestSlip.unpaidLeaveDeduction || 0).toLocaleString('en-IN')}
+                            -₹{((latestSlip.unpaidLeaveDeduction || 0) + ((latestSlip as any).notMarkedDeduction || 0)).toLocaleString('en-IN')}
                           </strong>
                           <span className="text-[10px] text-slate-400 font-normal">
-                            ({latestSlip.unpaidLeaveDays || 0} days)
+                            ({latestSlip.unpaidLeaveDays || 0} absent/leave
+                            {(latestSlip as any).notMarkedDays ? `, ${(latestSlip as any).notMarkedDays} not marked` : ''})
                           </span>
                         </div>
                         <div className="p-3 bg-white rounded-xl border border-slate-200">

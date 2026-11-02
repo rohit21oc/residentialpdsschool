@@ -146,7 +146,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         )}
 
-        <AttendanceCalendar key={calendarKey} title="My Attendance" load={loadCalendar} />
+        <AttendanceCalendar key={calendarKey} title="My Attendance" load={loadCalendar} salaryCut={!isStudent} />
         <LeavePanel
           kind={isStudent ? 'student' : 'staff'}
           subjectId={isStudent ? user.studentId || user.id : user.id}

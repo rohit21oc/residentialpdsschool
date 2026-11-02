@@ -11,6 +11,7 @@ export interface CalCell {
   /** Attendance (or holiday) status shown on this day, if any. */
   status?: CalStatus;
   isToday: boolean;
+  /** Weekly off: a weekday not ticked in School Working Days (name kept for existing screens). */
   isSunday: boolean;
 }
 
@@ -22,11 +23,14 @@ export function daysInMonth(ym: string): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
+import { isWeekOff, workingDaySet } from './workingDays';
+
 /**
  * A Monday-first month grid (rows of 7) like a wall calendar. Attendance wins over a holiday on the
  * same day; a Sunday never shows as absent. `statusByDate` and `holidayDates` are YYYY-MM-DD keyed.
  */
-export function monthGrid(ym: string, statusByDate: Record<string, CalStatus>, holidayDates: Set<string>, today: string): CalCell[][] {
+export function monthGrid(ym: string, statusByDate: Record<string, CalStatus>, holidayDates: Set<string>, today: string, workingDays?: string[]): CalCell[][] {
+  const working = workingDaySet(workingDays);
   const [y, m] = ym.split('-').map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); // 0 = Sunday
   const lead = (first + 6) % 7; // Monday-first offset
@@ -35,14 +39,13 @@ export function monthGrid(ym: string, statusByDate: Record<string, CalStatus>, h
   for (let i = 0; i < lead; i++) cells.push({ date: null, day: 0, isToday: false, isSunday: false });
   for (let d = 1; d <= total; d++) {
     const date = `${y}-${pad(m)}-${pad(d)}`;
-    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     const rec = statusByDate[date];
     cells.push({
       date,
       day: d,
       status: rec ?? (holidayDates.has(date) ? 'HOLIDAY' : undefined),
       isToday: date === today,
-      isSunday: dow === 0,
+      isSunday: isWeekOff(date, working),
     });
   }
   while (cells.length % 7 !== 0) cells.push({ date: null, day: 0, isToday: false, isSunday: false });

@@ -1,5 +1,6 @@
 import { StaffPayrollRecord, TeacherStaff, StaffAttendanceRecord, StaffLeave, Holiday } from '../../src/types/index.ts';
 import { StaffPayrollModel } from '../models/StaffPayroll.ts';
+import { isWeekOff, workingDaySet, UNMARKED_SALARY_CUT_FROM } from '../../src/utils/workingDays.ts';
 
 export const MONTH_NAMES = [
   'January',
@@ -171,8 +172,14 @@ export function calculateStaffSalaryForMonth(params: {
   holidays: Holiday[];
   otherDeductions?: number;
   generatedBy?: string;
+  /** School working weekdays (School Settings). Other weekdays are weekly offs. Default Mon–Sat. */
+  workingDays?: string[];
+  /** "Today" in India (YYYY-MM-DD); days from today on are not charged as unmarked. Default: now. */
+  todayIso?: string;
 }): StaffPayrollRecord | null {
   const { staff, year, monthIndex, attendanceRecords, leaves, holidays, otherDeductions = 0, generatedBy } = params;
+  const workingSet = workingDaySet(params.workingDays);
+  const todayIso = params.todayIso || getNowInAsiaKolkata().isoDate;
 
   // 1. Eligibility Check: Joining Date & Employment Status
   const { monthName, payrollMonth, startDate, endDate, daysInMonth } = getMonthPeriodMeta(year, monthIndex);
@@ -281,11 +288,12 @@ export function calculateStaffSalaryForMonth(params: {
   const leaveDaysTaken: string[] = [];
   let holidayDays = 0;
   let weeklyOffDays = 0;
+  // Working days with no attendance mark at all (charged one day each, see below).
+  let notMarkedDays = 0;
+  let absentDays = 0;
 
   for (let day = 1; day <= daysInMonth; day++) {
     const curDate = `${payrollMonth}-${String(day).padStart(2, '0')}`;
-    const dateObj = new Date(year, monthIndex - 1, day);
-    const dayOfWeek = dateObj.getDay(); // 0 = Sunday
 
     // If before joining date in the same month
     if (joiningDate && curDate < joiningDate) {
@@ -293,7 +301,8 @@ export function calculateStaffSalaryForMonth(params: {
       continue;
     }
 
-    if (dayOfWeek === 0) {
+    // Weekly off = a weekday that is not ticked in School Working Days.
+    if (isWeekOff(curDate, workingSet)) {
       weeklyOffDays++;
       continue;
     }
@@ -335,6 +344,7 @@ export function calculateStaffSalaryForMonth(params: {
         recordedStatus === 'LWP'
       ) {
         unpaidLeaveDays++;
+        absentDays++;
       } else if (recordedStatus === 'ON_LEAVE' || recordedStatus === 'LEAVE') {
         // Check if approved paid
         if (approvedPaidLeaveDates.has(curDate)) {
@@ -349,9 +359,10 @@ export function calculateStaffSalaryForMonth(params: {
       } else {
         presentDays++;
       }
-    } else {
-      // If attendance was not marked for this date:
-      // School policy: do not penalize if attendance records were simply not marked that day
+    } else if (curDate >= UNMARKED_SALARY_CUT_FROM && curDate < todayIso) {
+      // School rule: a working day without any attendance mark is cut like an absence (one day's
+      // salary). Today and later are not charged yet; days before the rule started are not charged.
+      notMarkedDays++;
     }
   }
 
@@ -376,12 +387,15 @@ export function calculateStaffSalaryForMonth(params: {
   // B. Unpaid leave deduction = (Monthly Salary / 30) * unpaidLeaveDays
   const unpaidLeaveDeduction = calculateUnpaidLeaveDeduction(monthlySalary, unpaidLeaveDays);
 
+  // B2. Working days with no attendance mark: one day's salary each (monthly / 30)
+  const notMarkedDeduction = calculateUnpaidLeaveDeduction(monthlySalary, notMarkedDays);
+
   // C. Days before the salary start date in this month (joined / started mid-month)
   const notEmployedDeduction = daysBeforeStart > 0 ? Math.round(((monthlySalary * daysBeforeStart) / daysInMonth) * 100) / 100 : 0;
 
   // D. Total deductions & Net Payable
   const totalDeductions =
-    Math.round((lateDeduction + unpaidLeaveDeduction + notEmployedDeduction + (otherDeductions || 0)) * 100) / 100;
+    Math.round((lateDeduction + unpaidLeaveDeduction + notMarkedDeduction + notEmployedDeduction + (otherDeductions || 0)) * 100) / 100;
   const netSalary = Math.max(0, Math.round((monthlySalary - totalDeductions) * 100) / 100);
 
   // 6. Earnings: the school records one monthly salary per person, so that is the only earning shown.
@@ -417,6 +431,9 @@ export function calculateStaffSalaryForMonth(params: {
     chargeableLeaveDays,
     holidayDays,
     weeklyOffDays,
+    absentDays,
+    notMarkedDays,
+    notMarkedDeduction,
     lateDeduction,
     unpaidLeaveDeduction,
     notEmployedDays: daysBeforeStart,
@@ -426,6 +443,7 @@ export function calculateStaffSalaryForMonth(params: {
     allowances: {},
     deductions: {
       leaveDeduction: unpaidLeaveDeduction,
+      notMarkedDeduction,
       other: lateDeduction + notEmployedDeduction + (otherDeductions || 0),
     },
     totalAllowances,
@@ -440,7 +458,7 @@ export function calculateStaffSalaryForMonth(params: {
         action: 'PAYROLL_GENERATED',
         performedBy: generatedBy || 'SYSTEM_SCHEDULER',
         timestamp: new Date().toISOString(),
-        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction, ₹${unpaidLeaveDeduction} leave deduction${daysBeforeStart ? ` and ₹${notEmployedDeduction} for ${daysBeforeStart} day(s) before the salary start date` : ''} (${leaveDaysTaken.length} leave day(s), ${waivedLeaveDates.length} forgiven, ${chargeableLeaveDays} deducted)`,
+        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction, ₹${unpaidLeaveDeduction} leave deduction${notMarkedDays ? `, ₹${notMarkedDeduction} for ${notMarkedDays} working day(s) without attendance` : ''}${daysBeforeStart ? ` and ₹${notEmployedDeduction} for ${daysBeforeStart} day(s) before the salary start date` : ''} (${leaveDaysTaken.length} leave day(s), ${waivedLeaveDates.length} forgiven, ${chargeableLeaveDays} deducted)`,
       },
     ],
   };

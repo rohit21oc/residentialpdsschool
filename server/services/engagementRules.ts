@@ -3,6 +3,8 @@
  * so scripts/verify-engagement-rules.ts can check them offline.
  */
 
+import { isWeekOff, workingDaySet } from '../../src/utils/workingDays.ts';
+
 export const LEAVE_APPROVAL_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
 /** Who may message parents and send fee-due alerts. Teachers are limited to their own classes. */
 export const PARENT_CHAT_STAFF_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER', 'HOSTEL_WARDEN'];
@@ -38,15 +40,16 @@ export function eachDate(start: string, end: string): string[] {
   return out;
 }
 
-/** Sundays and holidays are not leave days; only school working days count. */
-export function leaveWorkingDates(start: string, end: string, holidays: Array<{ date?: string; endDate?: string }> = []): string[] {
+/** Weekly offs (days not in School Working Days) and holidays are not leave days; only working days count. */
+export function leaveWorkingDates(start: string, end: string, holidays: Array<{ date?: string; endDate?: string }> = [], workingDays?: string[]): string[] {
   const holidaySet = new Set<string>();
   for (const h of holidays) {
     const from = String(h?.date || '').slice(0, 10);
     const to = String(h?.endDate || h?.date || '').slice(0, 10);
     for (const d of eachDate(from, to)) holidaySet.add(d);
   }
-  return eachDate(start, end).filter((d) => new Date(`${d}T00:00:00Z`).getUTCDay() !== 0 && !holidaySet.has(d));
+  const working = workingDaySet(workingDays);
+  return eachDate(start, end).filter((d) => !isWeekOff(d, working) && !holidaySet.has(d));
 }
 
 /** Validates a leave application. Returns an error message, or null when it is fine. */

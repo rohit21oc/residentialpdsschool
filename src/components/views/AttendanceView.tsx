@@ -62,6 +62,7 @@ import { hasPermission } from '../../utils/rbac';
 import { ParentAttendanceView } from '../parent/ParentAttendanceView';
 import { IdCardScanModal } from '../attendance/IdCardScanModal';
 import { canMarkStaffAttendance } from '../../constants/staffRoles';
+import { isWeekOff, workingDaySet } from '../../utils/workingDays';
 
 /** Current time in India as "hh:mm AM" (the format the register uses). */
 const indiaTimeNow = (): string =>
@@ -498,6 +499,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   // MONTHLY REGISTER TAB STATE & PRINT CONFIG
   // =========================================================================
   const activeSchoolSettings = propSettings || api.getSettings();
+  // Weekly offs = weekdays not ticked in School Working Days (Timetable settings), not always Sunday.
+  const weekOffSet = workingDaySet((activeSchoolSettings as any)?.workingDays);
+  const isWeekOffDay = (y: number, m: number, d: number) =>
+    isWeekOff(`${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`, weekOffSet);
   const schoolName = activeSchoolSettings?.schoolName || 'Residential P.D.S. Public School';
   const schoolLogoSrc = getSchoolLogoSrc(activeSchoolSettings?.schoolLogo);
   const schoolAddress = activeSchoolSettings?.schoolAddress || '';
@@ -539,7 +544,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       for (let d = 1; d <= daysInRegisterMonth; d++) {
         const dayNum = d;
         const dateStr = `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-        const isSun = new Date(registerYear, registerMonth, dayNum).getDay() === 0;
+        const isSun = isWeekOffDay(registerYear, registerMonth, dayNum);
 
         const holiday = holidaysList.find(
           (hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate)
@@ -588,7 +593,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       monthlyClassAttendance.map((r) => ({ studentId: r.studentId, date: r.date, status: String(r.status) })),
       holidaysList.map((h) => ({ date: h.date, endDate: h.endDate })),
       registerYear,
-      registerMonth
+      registerMonth,
+      (activeSchoolSettings as any)?.workingDays
     );
     let logoBase64: string | null = null;
     try {
@@ -1561,7 +1567,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                     {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
                       const dayNum = d + 1;
                       const dateObj = new Date(registerYear, registerMonth, dayNum);
-                      const isSun = dateObj.getDay() === 0;
+                      const isSun = isWeekOffDay(registerYear, registerMonth, dayNum);
                       return (
                         <th
                           key={dayNum}
@@ -1646,7 +1652,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                           {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
                             const dayNum = d + 1;
                             const dateStr = `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-                            const isSun = new Date(registerYear, registerMonth, dayNum).getDay() === 0;
+                            const isSun = isWeekOffDay(registerYear, registerMonth, dayNum);
 
                             // Check holiday
                             const holiday = holidaysList.find(
@@ -1733,7 +1739,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                       {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
                         const dayNum = d + 1;
                         const dateStr = `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-                        const isSun = new Date(registerYear, registerMonth, dayNum).getDay() === 0;
+                        const isSun = isWeekOffDay(registerYear, registerMonth, dayNum);
                         const holiday = holidaysList.find(
                           (hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate)
                         );

@@ -30,10 +30,13 @@ const StaffPayrollSchema = new Schema(
     chargeableLeaveDays: { type: Number, default: 0 },
     holidayDays: { type: Number, default: 0 },
     weeklyOffDays: { type: Number, default: 0 },
+    absentDays: { type: Number, default: 0 },
+    notMarkedDays: { type: Number, default: 0 }, // working days with no attendance mark
 
     // Deductions breakdown
     lateDeduction: { type: Number, default: 0 }, // (monthlySalary / 30) * 0.25 * lateDays
     unpaidLeaveDeduction: { type: Number, default: 0 }, // (monthlySalary / 30) * unpaidLeaveDays
+    notMarkedDeduction: { type: Number, default: 0 }, // (monthlySalary / 30) * notMarkedDays
     notEmployedDays: { type: Number, default: 0 }, // days of the month before the salary start date
     notEmployedDeduction: { type: Number, default: 0 }, // monthlySalary * notEmployedDays / days in month
     otherDeductions: { type: Number, default: 0 },
@@ -53,6 +56,7 @@ const StaffPayrollSchema = new Schema(
       tds: { type: Number, default: 0 },
       insurance: { type: Number, default: 0 },
       leaveDeduction: { type: Number, default: 0 },
+      notMarkedDeduction: { type: Number, default: 0 },
       other: { type: Number, default: 0 },
     },
     totalAllowances: { type: Number, default: 0 },

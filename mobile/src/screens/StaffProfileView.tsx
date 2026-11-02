@@ -120,7 +120,7 @@ export const StaffProfileView: React.FC<Props> = ({ user, staff: initial, onBack
             )}
           </>
         )}
-        {tab === 'attendance' && <AttendanceCalendar title="Attendance" load={loadCalendar} />}
+        {tab === 'attendance' && <AttendanceCalendar title="Attendance" load={loadCalendar} salaryCut />}
         {tab === 'leave' && <LeaveTab staff={staff} />}
         {tab === 'payroll' && canSeePayroll && <PayrollTab staff={staff} />}
         {tab === 'idcard' && <IdCardTab staff={staff} user={user} />}

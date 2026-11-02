@@ -20,6 +20,18 @@ export interface PayrollView {
   paymentDate?: string;
   paymentMethod?: string;
   transactionReference?: string;
+  /** One day's salary (monthly ÷ 30). */
+  dailySalary?: number;
+  /** Working days marked Absent, and working days with no attendance mark (each = one day's salary). */
+  absentDays?: number;
+  notMarkedDays?: number;
+  notMarkedDeduction?: number;
+  /** Absent + unpaid / extra leave days and their amount. */
+  unpaidLeaveDays?: number;
+  unpaidLeaveDeduction?: number;
+  lateDays?: number;
+  lateDeduction?: number;
+  weeklyOffDays?: number;
 }
 
 const num = (v: unknown): number | undefined =>
@@ -39,6 +51,15 @@ export function normalizePayrollRecord(raw: any): PayrollView {
     paymentDate: raw?.paymentDate || undefined,
     paymentMethod: raw?.paymentMethod || raw?.paymentMode || undefined,
     transactionReference: raw?.transactionReference || undefined,
+    dailySalary: num(raw?.dailySalary),
+    absentDays: num(raw?.absentDays),
+    notMarkedDays: num(raw?.notMarkedDays),
+    notMarkedDeduction: num(raw?.notMarkedDeduction),
+    unpaidLeaveDays: num(raw?.unpaidLeaveDays),
+    unpaidLeaveDeduction: num(raw?.unpaidLeaveDeduction),
+    lateDays: num(raw?.lateDays),
+    lateDeduction: num(raw?.lateDeduction),
+    weeklyOffDays: num(raw?.weeklyOffDays),
   };
 }
 
