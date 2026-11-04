@@ -31,6 +31,8 @@ import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { authService } from '../../services/authService';
 import { StudentFeeStructureEditor } from './StudentFeeStructureEditor';
 import { EditableFeeHead, normalizeFeeHeads } from '../../utils/feeProfileEdit';
+import { classSectionOptions, sectionForClass } from '../../utils/classSections';
+import { useFreshClasses } from '../../hooks/useFreshClasses';
 
 interface StudentEditModalProps {
   isOpen: boolean;
@@ -43,10 +45,12 @@ interface StudentEditModalProps {
 export const StudentEditModal: React.FC<StudentEditModalProps> = ({
   isOpen,
   student,
-  classes,
+  classes: classesProp,
   onClose,
   onStudentUpdated,
 }) => {
+  // Current classes and sections from the server (a section added in Academic Structure shows up here).
+  const classes = useFreshClasses(classesProp, isOpen);
   const [previewDoc, setPreviewDoc] = useState<AttachedDocument | null>(null);
   const [formData, setFormData] = useState<Partial<Student>>({});
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -496,7 +500,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                       ...formData,
                       classId: e.target.value,
                       className: sel ? sel.name : formData.className,
-                      section: sel?.sections[0] || 'A',
+                      section: sectionForClass(sel, formData.section),
                     });
                   }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
@@ -516,7 +520,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                   onChange={(e) => setFormData({ ...formData, section: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
                 >
-                  {(selectedClass?.sections || ['A', 'B', 'C']).map((sec) => (
+                  {(classSectionOptions(selectedClass).length ? classSectionOptions(selectedClass) : [formData.section || 'A']).map((sec) => (
                     <option key={sec} value={sec}>
                       Section {sec}
                     </option>

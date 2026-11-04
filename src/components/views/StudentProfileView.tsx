@@ -74,6 +74,7 @@ import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { hasPermission } from '../../utils/rbac';
 import { NOT_CONFIGURED, affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+import { classSectionOptions, sectionForClass } from '../../utils/classSections';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -2640,7 +2641,11 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 <select
                   required
                   value={promoteTargetClassId}
-                  onChange={(e) => setPromoteTargetClassId(e.target.value)}
+                  onChange={(e) => {
+                    setPromoteTargetClassId(e.target.value);
+                    // Keep the section if the new class has it, otherwise its first section.
+                    setPromoteTargetSection(sectionForClass(classes.find((c) => c.id === e.target.value), promoteTargetSection));
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:ring-1 focus:ring-blue-600"
                 >
                   <option value="">Select Next Class</option>
@@ -2660,9 +2665,16 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                     onChange={(e) => setPromoteTargetSection(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
                   >
-                    <option value="A">Section A</option>
-                    <option value="B">Section B</option>
-                    <option value="C">Section C</option>
+                    {/* Sections of the class chosen above (Academic Structure), not a fixed A / B / C list */}
+                    {(() => {
+                      const target = classes.find((c) => c.id === promoteTargetClassId);
+                      const opts = classSectionOptions(target);
+                      return (opts.length ? opts : [promoteTargetSection || 'A']).map((sec) => (
+                        <option key={sec} value={sec}>
+                          Section {sec}
+                        </option>
+                      ));
+                    })()}
                   </select>
                 </div>
 
