@@ -61,6 +61,8 @@ import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
 import { ParentAttendanceView } from '../parent/ParentAttendanceView';
 import { IdCardScanModal } from '../attendance/IdCardScanModal';
+import { StudentCalendarPicker } from '../attendance/StudentCalendarPicker';
+import { PersonAvatar } from '../common/PersonAvatar';
 import { canMarkStaffAttendance } from '../../constants/staffRoles';
 import { isWeekOff, workingDaySet } from '../../utils/workingDays';
 
@@ -644,22 +646,80 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   // STUDENT LEDGER TAB STATE
   // =========================================================================
   const [ledgerStudentId, setLedgerStudentId] = useState<string>('');
-  const [ledgerSearch, setLedgerSearch] = useState<string>('');
 
+
+  // Students this user may look up: everyone for administrators, only their own classes / sections for a
+  // teacher (before, the list showed every student in the school to teachers too).
+  // Teachers may view the calendar of every class they teach (marking stays limited to the class they
+  // are in charge of), so the picker uses the full teaching assignment, not only the in-charge class.
+  const [ledgerScope, setLedgerScope] = useState<{ allAccess: boolean; classes: { classId: string; className: string; sections: string[] }[] }>({
+    allAccess: !isTeacher,
+    classes: [],
+  });
   useEffect(() => {
-    if (enrolledStudents.length > 0 && !ledgerStudentId) {
-      setLedgerStudentId(enrolledStudents[0].id);
-    }
-  }, [enrolledStudents, ledgerStudentId]);
+    if (!isTeacher || activeTab !== 'LEDGER') return;
+    let alive = true;
+    api.getAssignedClassesForAttendance().then((res) => {
+      if (alive) setLedgerScope({ allAccess: res.allAccess, classes: res.classes });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isTeacher, activeTab, refreshTrigger]);
+  const ledgerClasses = isTeacher && !ledgerScope.allAccess ? ledgerScope.classes : availableClasses;
+
+  // Load the current student list when the tab opens (students added on another computer show up).
+  const [ledgerStudentsVersion, setLedgerStudentsVersion] = useState(0);
+  useEffect(() => {
+    if (activeTab !== 'LEDGER') return;
+    let alive = true;
+    api
+      .syncStudents()
+      .then(() => alive && setLedgerStudentsVersion((v) => v + 1))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [activeTab]);
+
+  const ledgerStudentPool = useMemo(() => {
+    const all = api.getStudents().filter((s) => !['DELETED', 'ARCHIVED'].includes(String((s as any).status || '').toUpperCase()));
+    if (!isTeacher || ledgerScope.allAccess) return all;
+    const allowed = new Map<string, Set<string>>(ledgerScope.classes.map((c) => [c.classId, new Set(c.sections.map((x) => String(x).toUpperCase()))]));
+    return all.filter((s) => {
+      const secs = allowed.get(s.classId);
+      return !!secs && (secs.size === 0 || secs.has(String(s.section || '').toUpperCase()));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Recomputed when the tab opens and when the class list loads, since students may arrive after mount.
+  }, [isTeacher, ledgerScope, refreshTrigger, activeTab, enrolledStudents, ledgerStudentsVersion]);
 
   const targetLedgerStudent = useMemo(() => {
-    return api.getStudents().find((s) => s.id === ledgerStudentId);
-  }, [ledgerStudentId, refreshTrigger]);
+    return ledgerStudentPool.find((s) => s.id === ledgerStudentId);
+  }, [ledgerStudentId, ledgerStudentPool]);
 
-  const ledgerRecords = useMemo(() => {
-    if (!ledgerStudentId) return [];
-    return api.getAttendance(undefined, undefined, undefined).filter((a) => a.studentId === ledgerStudentId);
-  }, [ledgerStudentId, refreshTrigger]);
+  useEffect(() => {
+    // Default: the first student of the class open on the Daily tab (or of the picker's list).
+    if (!ledgerStudentId || !ledgerStudentPool.some((s) => s.id === ledgerStudentId)) {
+      const first = enrolledStudents.find((st) => ledgerStudentPool.some((s) => s.id === st.id)) || ledgerStudentPool[0];
+      if (first && first.id !== ledgerStudentId) setLedgerStudentId(first.id);
+    }
+  }, [enrolledStudents, ledgerStudentId, ledgerStudentPool]);
+
+  // Every attendance record of the chosen student from the server (the browser copy holds only the
+  // days that were opened, so older months showed as "not marked").
+  const [ledgerRecords, setLedgerRecords] = useState<AttendanceRecord[]>([]);
+  useEffect(() => {
+    if (!ledgerStudentId || activeTab !== 'LEDGER') return;
+    let alive = true;
+    setLedgerRecords(api.getAttendance().filter((a) => a.studentId === ledgerStudentId));
+    api.fetchStudentCalendar(ledgerStudentId).then((d) => {
+      if (alive && Array.isArray(d?.records)) setLedgerRecords(d.records as AttendanceRecord[]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ledgerStudentId, activeTab, refreshTrigger]);
 
   // =========================================================================
   // STAFF ATTENDANCE TAB STATE
@@ -959,7 +1019,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               activeTab === 'LEDGER' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Student Ledger
+            Student Calendar
           </button>
 
           {canManageStaffAttendance && (
@@ -1795,7 +1855,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
             {/* Print Footer: Legend and Signature Blocks */}
             <div className="hidden print:block p-2 pt-3 border-t border-slate-300 text-[7.5pt] text-slate-700">
               <div className="flex items-center justify-between text-[7pt] text-slate-600 mb-4 bg-slate-50 px-2 py-1 border border-slate-200 rounded-xs">
-                <span><strong>Legend:</strong> [P] Present &bull; [A] Absent &bull; [L] Leave &bull; [LT] Late &bull; [H] Holiday &bull; [NM] Not Marked &bull; [&mdash;] Sunday / Off</span>
+                <span><strong>Legend:</strong> [P] Present &bull; [A] Absent &bull; [L] Leave &bull; [LT] Late &bull; [H] Holiday &bull; [NM] Not Marked &bull; [&mdash;] Weekly off</span>
                 <span>Printed from School Management System</span>
               </div>
 
@@ -1823,44 +1883,27 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       {/* ========================================================================= */}
       {activeTab === 'LEDGER' && (
         <div className="space-y-4">
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">Select Student</label>
-                <select
-                  value={ledgerStudentId}
-                  onChange={(e) => setLedgerStudentId(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-xl font-bold text-xs bg-white min-w-[220px]"
-                >
-                  {api.getStudents().map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} (Roll: {s.rollNumber}, Class: {s.className || s.classId}-{s.section})
-                    </option>
-                  ))}
-                </select>
+          <StudentCalendarPicker
+            students={ledgerStudentPool}
+            classes={ledgerClasses}
+            selectedId={ledgerStudentId}
+            onSelect={setLedgerStudentId}
+          />
+
+          {targetLedgerStudent && (
+            <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 flex items-center gap-3">
+              <PersonAvatar name={targetLedgerStudent.name} photo={targetLedgerStudent.photo} size={44} />
+              <div className="min-w-0">
+                <strong className="block text-sm font-bold text-slate-900 truncate">{targetLedgerStudent.name}</strong>
+                <span className="block text-xs text-slate-500 truncate">
+                  {targetLedgerStudent.className || targetLedgerStudent.classId}-{targetLedgerStudent.section}
+                  {' · '}Adm {targetLedgerStudent.admissionNumber || '—'}
+                  {(targetLedgerStudent as any).registrationNumber ? ` · Reg ${(targetLedgerStudent as any).registrationNumber}` : ''}
+                  {targetLedgerStudent.rollNumber ? ` · Roll ${targetLedgerStudent.rollNumber}` : ''}
+                </span>
               </div>
             </div>
-
-            {targetLedgerStudent && (
-              <div className="flex items-center gap-3">
-                <div className="text-right">
-                  <strong className="block text-xs font-bold text-slate-900">{targetLedgerStudent.name}</strong>
-                  <span className="text-[11px] text-slate-500 font-mono">Adm: {targetLedgerStudent.admissionNumber}</span>
-                </div>
-                {targetLedgerStudent.photo ? (
-                  <img
-                    src={getFileContentUrl(targetLedgerStudent.photo)}
-                    alt={targetLedgerStudent.name}
-                    className="w-10 h-10 rounded-xl object-cover border border-slate-200"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center">
-                    {targetLedgerStudent.name.charAt(0)}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          )}
 
           {/* Interactive Attendance Calendar for Student */}
           {targetLedgerStudent && (
