@@ -48,6 +48,7 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 import { navigate } from '../../services/routerService';
 import { ParentStudentsView } from '../parent/ParentStudentsView';
 import { PromoteClassModal } from '../modals/PromoteClassModal';
+import { classSectionOptions } from '../../utils/classSections';
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -214,11 +215,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
     if (selectedClass !== 'ALL') {
       const cls = classes.find((c) => c.name.toLowerCase() === selectedClass.toLowerCase() || c.id.toLowerCase() === selectedClass.toLowerCase());
-      if (cls && Array.isArray(cls.sections) && cls.sections.length > 0) {
-        return cls.sections;
-      }
+      const opts = classSectionOptions(cls);
+      if (opts.length) return opts;
     }
-    return ['A', 'B', 'C'];
+    // All classes: every section that any class has (not a fixed A / B / C list).
+    const all = new Set<string>();
+    classes.forEach((c) => classSectionOptions(c).forEach((s) => all.add(s)));
+    return all.size ? Array.from(all).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) : ['A'];
   }, [classes, isTeacher, assignedClassesData, selectedClass]);
 
   // Auto-reset section if it is no longer valid for the selected class

@@ -41,6 +41,8 @@ import { AdmissionPreviewPage, AdmissionFormData } from './admission/AdmissionPr
 import { AdmissionConfirmModal } from './admission/AdmissionConfirmModal';
 import { AdmissionSuccessPage } from './admission/AdmissionSuccessPage';
 import { FeeStructureStep } from './admission/FeeStructureStep';
+import { classSectionOptions, sectionForClass } from '../../utils/classSections';
+import { useFreshClasses } from '../../hooks/useFreshClasses';
 
 interface StudentAdmissionModalProps {
   isOpen: boolean;
@@ -65,8 +67,10 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
   isOpen,
   onClose,
   onStudentAdmitted,
-  classes,
+  classes: classesProp,
 }) => {
+  // Current classes and sections from the server (a section added in Academic Structure shows up here).
+  const classes = useFreshClasses(classesProp, isOpen);
   const [viewMode, setViewMode] = useState<ModalViewMode>('form');
   const [currentStep, setCurrentStep] = useState<AdmissionStep>(1);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
@@ -824,6 +828,15 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     }
     resetForm();
   };
+
+  // When the class list is refreshed, keep the chosen section valid for the chosen class.
+  useEffect(() => {
+    const cls = classes.find((c) => c.id === formData.classId);
+    if (!cls) return;
+    const fixed = sectionForClass(cls, formData.section);
+    if (fixed !== formData.section) setFormData((prev) => ({ ...prev, section: fixed }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classes, formData.classId]);
 
   if (!isOpen) return null;
 
@@ -1614,6 +1627,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                             ...formData,
                             classId: e.target.value,
                             className: c ? c.name : formData.className,
+                            section: sectionForClass(c, formData.section),
                           });
                         }}
                         className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-bold"
@@ -1633,7 +1647,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                         onChange={(e) => setFormData({ ...formData, section: e.target.value })}
                         className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-bold"
                       >
-                        {(selectedClass?.sections || ['A', 'B', 'C']).map((sec) => (
+                        {(classSectionOptions(selectedClass).length ? classSectionOptions(selectedClass) : [formData.section || 'A']).map((sec) => (
                           <option key={sec} value={sec}>
                             Section {sec}
                           </option>

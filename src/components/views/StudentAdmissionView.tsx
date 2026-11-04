@@ -47,6 +47,8 @@ import { AdmissionConfirmModal } from '../modals/admission/AdmissionConfirmModal
 import { AdmissionSuccessPage } from '../modals/admission/AdmissionSuccessPage';
 import { FeeStructureStep } from '../modals/admission/FeeStructureStep';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { classSectionOptions, sectionForClass } from '../../utils/classSections';
+import { useFreshClasses } from '../../hooks/useFreshClasses';
 
 export interface StudentAdmissionViewProps {
   settings?: SchoolSettings;
@@ -70,11 +72,13 @@ const STEP_LABELS: { step: AdmissionStep; title: string; subtitle: string }[] = 
 
 export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   settings = api.getSettings(),
-  classes = api.getClasses(),
+  classes: classesProp,
   onBack,
   onStudentAdmitted,
   onOpenProfile,
 }) => {
+  // Current classes and sections from the server (a section added in Academic Structure shows up here).
+  const classes = useFreshClasses(classesProp);
   const [viewMode, setViewMode] = useState<ViewMode>('form');
   const [currentStep, setCurrentStep] = useState<AdmissionStep>(1);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
@@ -893,7 +897,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // When the class list is refreshed, keep the chosen section valid for the chosen class.
+  useEffect(() => {
+    const cls = classes.find((c) => c.id === formData.classId);
+    if (!cls) return;
+    const fixed = sectionForClass(cls, formData.section);
+    if (fixed !== formData.section) setFormData((prev) => ({ ...prev, section: fixed }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classes, formData.classId]);
+
   const selectedClass = classes.find((c) => c.id === formData.classId);
+  // Sections come from the class (Academic Structure), not a fixed A / B / C list.
+  const sectionOptions = classSectionOptions(selectedClass).length ? classSectionOptions(selectedClass) : [formData.section || 'A'];
   const logoSrc = getSchoolLogoSrc(settings);
 
   return (
@@ -1703,6 +1718,8 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                           ...formData,
                           classId: e.target.value,
                           className: sel ? sel.name : formData.className,
+                          // Keep the section if the new class has it, otherwise its first section.
+                          section: sectionForClass(sel, formData.section),
                         });
                       }}
                       className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm bg-white font-bold text-slate-900 focus:ring-2 focus:ring-blue-600"
@@ -1722,9 +1739,11 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                       onChange={(e) => setFormData({ ...formData, section: e.target.value })}
                       className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm bg-white font-bold text-slate-900 focus:ring-2 focus:ring-blue-600"
                     >
-                      <option value="A">Section A</option>
-                      <option value="B">Section B</option>
-                      <option value="C">Section C</option>
+                      {sectionOptions.map((sec) => (
+                        <option key={sec} value={sec}>
+                          Section {sec}
+                        </option>
+                      ))}
                     </select>
                   </div>
 

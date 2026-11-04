@@ -21,6 +21,7 @@ import { validateExamSchedule } from '../../utils/examSchedule';
 import { AcademicClass, Exam, ExamScheduleItem, SchoolSettings, Subject } from '../../types';
 import { api } from '../../services/api';
 import { getApiUrl } from '../../services/apiConfig';
+import { classSectionOptions } from '../../utils/classSections';
 
 interface ExamCreateEditModalProps {
   isOpen: boolean;
@@ -769,11 +770,21 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                   onChange={(e) => setSection(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
                 >
-                  <option value="ALL">All Sections (A, B, C, D)</option>
-                  <option value="A">Section A</option>
-                  <option value="B">Section B</option>
-                  <option value="C">Section C</option>
-                  <option value="D">Section D</option>
+                  <option value="ALL">All sections</option>
+                  {/* Sections of the selected classes (Academic Structure), not a fixed A–D list */}
+                  {(() => {
+                    const pool = selectedClasses.length ? selectedClasses : activeClassesList;
+                    const set = new Set<string>();
+                    pool.forEach((c) => classSectionOptions(c).forEach((x) => set.add(x)));
+                    if (section && section !== 'ALL') set.add(section);
+                    return Array.from(set)
+                      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+                      .map((x) => (
+                        <option key={x} value={x}>
+                          Section {x}
+                        </option>
+                      ));
+                  })()}
                 </select>
               </div>
 
