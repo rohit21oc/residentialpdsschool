@@ -13,6 +13,7 @@ import {
   LogOut,
   Calendar,
   Eye,
+  Wallet,
 } from 'lucide-react';
 import {
   AcademicClass,
@@ -27,6 +28,9 @@ import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
+import { authService } from '../../services/authService';
+import { StudentFeeStructureEditor } from './StudentFeeStructureEditor';
+import { EditableFeeHead, normalizeFeeHeads } from '../../utils/feeProfileEdit';
 
 interface StudentEditModalProps {
   isOpen: boolean;
@@ -51,6 +55,11 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
   const [routesList, setRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
   const [hostelsList, setHostelsList] = useState<Hostel[]>(() => api.getHostels());
   const [roomsList, setRoomsList] = useState<HostelRoom[]>(() => api.getHostelRooms());
+  // Fee structure (admission step 4 heads). null = the student has no fee structure of their own.
+  const [feeHeads, setFeeHeads] = useState<EditableFeeHead[] | null>(null);
+  const [savedFeeHeads, setSavedFeeHeads] = useState<EditableFeeHead[]>([]);
+  const [successNote, setSuccessNote] = useState<string | null>(null);
+  const canEditFees = authService.hasPermission('fees.structure.manage');
 
   useEffect(() => {
     if (isOpen) {
@@ -110,6 +119,10 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
       });
       setValidationError(null);
       setIsSuccess(false);
+      setSuccessNote(null);
+      const saved = normalizeFeeHeads(student.feeProfile?.feeHeads);
+      setSavedFeeHeads(saved);
+      setFeeHeads(saved.length ? saved : null);
     }
   }, [student, isOpen]);
 
@@ -213,8 +226,13 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
 
       const targetStudentId = student.id || (student as any)._id || student.admissionNumber;
 
+      // Send the fee structure only when it was changed here (the server bills newly added one-time fees).
+      const feeChanged =
+        canEditFees && !!feeHeads && JSON.stringify(normalizeFeeHeads(feeHeads)) !== JSON.stringify(savedFeeHeads);
       const updated = await api.updateStudentAsync(targetStudentId, {
         ...formData,
+        // Unchanged: leave the stored fee structure alone (a possibly older copy in this browser is not sent).
+        feeProfile: feeChanged ? ({ ...(student.feeProfile || {}), feeHeads: normalizeFeeHeads(feeHeads) } as any) : undefined,
         photo: photoToSave,
         photoFileKey: photoFileKeyToSave,
         documents: documentsToSave,
@@ -235,11 +253,15 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         });
       }
 
+      const bill = (updated as any)?.feeStructureBill;
+      setSuccessNote(
+        bill ? `New bill ${bill.invoiceNumber} for ₹${Number(bill.total).toLocaleString('en-IN')} created for the added fees.` : null
+      );
       setIsSuccess(true);
       setTimeout(() => {
         onStudentUpdated(updated);
         onClose();
-      }, 500);
+      }, bill ? 2500 : 500);
     } catch (err: any) {
       console.error('[StudentEditModal] Update error:', err);
       setValidationError(err.message || 'Failed to update student record on server.');
@@ -295,7 +317,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         {isSuccess && (
           <div className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-xs text-emerald-800 shrink-0">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Student profile successfully updated!</span>
+            <span>Student profile successfully updated!{successNote ? ` ${successNote}` : ''}</span>
           </div>
         )}
 
@@ -1391,6 +1413,40 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               </div>
             );
           })()}
+
+          {/* Section 7: Fee structure (same heads as admission step 4) */}
+          {canEditFees && (
+            <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+              <div className="pb-2 mb-3 border-b border-slate-200">
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 text-emerald-600" />
+                  <span>7. Fee Structure</span>
+                </h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  The fees this student pays, as chosen at admission. Switch a fee on or off, change its amount for this student, or add a custom fee.
+                </p>
+              </div>
+              <StudentFeeStructureEditor
+                heads={feeHeads}
+                savedHeads={savedFeeHeads}
+                onChange={setFeeHeads}
+                classConfig={api.getEffectiveFeeConfig(
+                  formData.classId || student.classId,
+                  formData.section || student.section,
+                  student.academicSession || api.getSettings().currentAcademicSession || '2026-2027',
+                  (formData as any).category || (student as any).category
+                )}
+                facility={{
+                  transportRequired: formData.transportRequired,
+                  transportMonthlyFee: formData.transportMonthlyFee,
+                  hostelRequired: formData.hostelRequired,
+                  hostelStatus: formData.hostelStatus,
+                  hostelMonthlyFee: formData.hostelMonthlyFee,
+                  messMonthlyFee: formData.messMonthlyFee,
+                }}
+              />
+            </div>
+          )}
 
           {/* Footer actions */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 shrink-0">
