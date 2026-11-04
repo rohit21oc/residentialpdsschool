@@ -165,6 +165,7 @@ import {
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staffRoles.ts';
+import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
 
 // Central in-memory state for customized role permissions
@@ -9991,6 +9992,41 @@ async function startServer() {
       updates.name = [updates.firstName, updates.middleName, updates.lastName].filter(Boolean).join(' ') || updates.name || existing.name;
     }
 
+    // Fee structure (the admission fee heads). Only people who may manage fee structures can change it
+    // (Super Admin, School Admin, or anyone granted "fees.structure.manage"); for others the stored
+    // profile is kept. The heads are cleaned and the totals recalculated on the server.
+    const prevFeeHeads = JSON.parse(JSON.stringify(existing.feeProfile?.feeHeads || []));
+    let feeProfileEdited = false;
+    if (updates.feeProfile !== undefined) {
+      const actor = (req as any).currentUser as User | undefined;
+      const mayEditFees = !!actor && hasPermission(actor, 'fees.structure.manage');
+      const incoming = updates.feeProfile;
+      if (!mayEditFees || !incoming || typeof incoming !== 'object' || !Array.isArray((incoming as any).feeHeads)) {
+        delete updates.feeProfile;
+      } else {
+        const heads = normalizeFeeHeads((incoming as any).feeHeads);
+        const sameAsBefore = JSON.stringify(normalizeFeeHeads(prevFeeHeads)) === JSON.stringify(heads);
+        if (sameAsBefore && existing.feeProfile) {
+          delete updates.feeProfile;
+        } else {
+          feeProfileEdited = true;
+          const cls = classes.find((c) => c.id === (updates.classId || existing.classId));
+          updates.feeProfile = {
+            ...(existing.feeProfile || {}),
+            ...(incoming as any),
+            className: cls?.name || existing.className,
+            section: updates.section || existing.section,
+            academicSession: existing.academicSession || schoolSettings.currentAcademicSession,
+            feeHeads: heads,
+            ...feeProfileTotals(heads),
+            transportIncluded: heads.some((h) => h.selected && facilityKindOf(h.head) === 'transport'),
+            hostelIncluded: heads.some((h) => h.selected && facilityKindOf(h.head) === 'hostel'),
+            updatedAt: new Date().toISOString(),
+          };
+        }
+      }
+    }
+
     // Validate only the fields being changed so partial edits keep working.
     if (updates.name !== undefined && !String(updates.name || '').trim()) {
       return res.status(400).json({ success: false, error: "Student's name cannot be empty." });
@@ -10349,6 +10385,80 @@ async function startServer() {
       });
     }
 
+    // Hostel / mess fee heads follow the hostel residency (like the transport head above). Before, a
+    // student admitted as a day scholar kept switched-off hostel heads after a hostel was allotted by
+    // editing, and since a listed head stops the facility charge, hostel and mess were never billed.
+    {
+      const s = students[index];
+      if (s.feeProfile && Array.isArray(s.feeProfile.feeHeads)) {
+        const hostelActive = !!(s.hostelRequired && s.hostelStatus !== 'VACATED' && s.hostelRoomId && s.hostelBedNumber);
+        for (const h of s.feeProfile.feeHeads) {
+          const kind = facilityKindOf(h.head);
+          if (kind === 'hostel') {
+            if (hostelActive && Number(s.hostelMonthlyFee) > 0) h.amount = Number(s.hostelMonthlyFee);
+            h.selected = hostelActive && Number(h.amount) > 0;
+          } else if (kind === 'mess') {
+            if (hostelActive && s.messMonthlyFee !== undefined && s.messMonthlyFee !== null) h.amount = Math.max(0, Number(s.messMonthlyFee) || 0);
+            h.selected = hostelActive && Number(h.amount) > 0;
+          }
+        }
+        Object.assign(s.feeProfile, feeProfileTotals(normalizeFeeHeads(s.feeProfile.feeHeads)), {
+          hostelIncluded: hostelActive,
+          transportIncluded: !!s.transportRequired,
+        });
+      }
+    }
+
+    // Fee structure edited: one-time / yearly heads that were added or switched on are billed once now,
+    // in their own bill. Monthly heads go into the coming monthly bills; amounts already billed stay.
+    let feeStructureBill: FeeLedgerEntry | null = null;
+    if (feeProfileEdited) {
+      const s = students[index];
+      // A student without a fee structure of their own was charged by the class fee settings (one-time
+      // charges at admission), so those defaults are the "before" and are not billed a second time.
+      const before = prevFeeHeads.length
+        ? normalizeFeeHeads(prevFeeHeads)
+        : buildDefaultFeeHeads(getEffectiveFeeConfigServer(s.classId, s.section, s.academicSession || schoolSettings.currentAcademicSession, s.category), s);
+      const billable = newlyBillableHeads(before, normalizeFeeHeads(s.feeProfile?.feeHeads || []));
+      if (billable.length) {
+        const total = Math.round(billable.reduce((a, b) => a + b.amount, 0) * 100) / 100;
+        const nowIso = new Date().toISOString();
+        const session = s.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+        feeStructureBill = {
+          id: `fl-ext-${s.id}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          invoiceNumber: `INV-EXT-${(s.admissionNumber || s.id).slice(-6)}-${Date.now().toString(36).toUpperCase()}`,
+          studentId: s.id,
+          admissionNumber: s.admissionNumber || '',
+          studentName: s.name,
+          className: s.className,
+          section: s.section,
+          academicSession: session,
+          feeMonth: `Additional charges ${todayIstServer()}`,
+          monthYear: `Additional charges ${todayIstServer()}`,
+          billingPeriod: 'ONE_TIME',
+          feeType: 'Additional charges (fee structure updated)',
+          breakdown: billable.map((b) => ({ head: b.head, amount: b.amount, isOneTime: true })),
+          amount: total,
+          discount: 0,
+          fine: 0,
+          total,
+          totalAmount: total,
+          paidAmount: 0,
+          pendingAmount: total,
+          status: 'PENDING',
+          dueDate: addDaysIsoServer(15),
+          billKind: 'EXTRA',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        } as FeeLedgerEntry;
+        feeLedgers.unshift(feeStructureBill);
+        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+        if (mongoService.isConnected()) {
+          mongoService.insertFeeLedger(feeStructureBill).catch(() => {});
+        }
+      }
+    }
+
     persistentStorage.saveStudentsToDisk(students);
     await persistentStorage.saveStudent(students[index]);
     if (mongoService.isConnected()) {
@@ -10402,7 +10512,25 @@ async function startServer() {
       section: students[index].section,
       description: `Updated student record for ${students[index].name}`,
     });
-    res.json(stripStudentSecrets(students[index]));
+    if (feeProfileEdited) {
+      const fp = students[index].feeProfile;
+      logAudit(
+        updateActor?.name || 'Administrator',
+        (updateActor?.role as UserRole) || 'SCHOOL_ADMIN',
+        'STUDENT_FEE_STRUCTURE_UPDATE',
+        'Student',
+        targetId,
+        `Fee structure changed for ${students[index].name}: monthly ₹${fp?.totalMonthlyFee ?? 0}, one-time ₹${fp?.totalOneTimeFee ?? 0}, yearly ₹${fp?.totalYearlyFee ?? 0}` +
+          (feeStructureBill ? `; new bill ${feeStructureBill.invoiceNumber} for ₹${feeStructureBill.totalAmount}` : '')
+      );
+    }
+    res.json({
+      ...stripStudentSecrets(students[index]),
+      // Bill created by this edit for newly added one-time / yearly heads (shown to the office).
+      ...(feeStructureBill
+        ? { feeStructureBill: { invoiceNumber: feeStructureBill.invoiceNumber, total: feeStructureBill.totalAmount, items: feeStructureBill.breakdown } }
+        : {}),
+    });
   };
 
   app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
