@@ -5003,7 +5003,17 @@ class SchoolApiService {
     }).catch(() => {});
   }
 
-  async updateTimetableConfigAsync(updates: { workingDays?: string[]; periods?: TimetablePeriodConfig[]; schoolTiming?: { startTime: string; endTime: string } }): Promise<void> {
+  /**
+   * Saves working days, school hours and period timings (one setting for every class and section).
+   * The server checks the timings (valid, end after start, no overlap) and moves every scheduled slot
+   * to the new times of its period. Throws the server's message when it refuses, instead of keeping an
+   * unsaved copy in this browser as before.
+   */
+  async updateTimetableConfigAsync(updates: {
+    workingDays?: string[];
+    periods?: TimetablePeriodConfig[];
+    schoolTiming?: { startTime: string; endTime: string };
+  }): Promise<{ slotsUpdated: number; slotsInRemovedOrBreakPeriods: number }> {
     const cleanUpdates = { ...updates };
     if (Array.isArray(cleanUpdates.periods)) {
       cleanUpdates.periods = cleanUpdates.periods.map((p, idx) => ({
@@ -5012,32 +5022,32 @@ class SchoolApiService {
         name: p.name || `Period ${idx + 1}`,
       }));
     }
-
-    // Update local cache synchronously
-    this.updateTimetableConfig(cleanUpdates);
-
-    // Persist to backend without duplicate concurrent calls
-    const promises: Promise<any>[] = [];
-    if (cleanUpdates.workingDays || cleanUpdates.schoolTiming) {
-      const settingsPayload: Partial<SchoolSettings> = {};
-      if (cleanUpdates.workingDays) settingsPayload.workingDays = cleanUpdates.workingDays;
-      if (cleanUpdates.schoolTiming) settingsPayload.schoolTiming = cleanUpdates.schoolTiming;
-      promises.push(
-        fetch(getApiUrl('/api/settings'), {
-          method: 'PUT',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(settingsPayload),
-        }).catch((err) => console.warn('[TimetableConfig] Settings update notice:', err))
-      );
+    const res = await fetch(getApiUrl('/api/timetables/config'), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(cleanUpdates),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.error || 'The timetable settings could not be saved.');
     }
-    promises.push(
-      fetch(getApiUrl('/api/timetables/config'), {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(cleanUpdates),
-      }).catch((err) => console.warn('[TimetableConfig] Config update notice:', err))
-    );
-    await Promise.allSettled(promises);
+    this.updateTimetableConfig({
+      ...cleanUpdates,
+      ...(data?.config?.periods ? { periods: data.config.periods } : {}),
+      ...(data?.config?.workingDays ? { workingDays: data.config.workingDays } : {}),
+      ...(data?.config?.schoolTiming ? { schoolTiming: data.config.schoolTiming } : {}),
+    });
+    if (cleanUpdates.workingDays || cleanUpdates.schoolTiming) {
+      this.cache.settings = {
+        ...(this.cache.settings as any),
+        ...(cleanUpdates.workingDays ? { workingDays: cleanUpdates.workingDays } : {}),
+        ...(cleanUpdates.schoolTiming ? { schoolTiming: cleanUpdates.schoolTiming, schoolStartTime: cleanUpdates.schoolTiming.startTime, schoolEndTime: cleanUpdates.schoolTiming.endTime } : {}),
+      } as any;
+      this.persist();
+    }
+    // Slots of every class now carry the new times; reload them.
+    if (Number(data?.slotsUpdated) > 0) await this.syncTimetable().catch(() => []);
+    return { slotsUpdated: Number(data?.slotsUpdated) || 0, slotsInRemovedOrBreakPeriods: Number(data?.slotsInRemovedOrBreakPeriods) || 0 };
   }
 
   normalizeSessionName(raw?: string): string {

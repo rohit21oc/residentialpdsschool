@@ -1475,7 +1475,8 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                                 <span className="font-semibold text-slate-600">
                                   {slot.roomNumber || 'Room 204'}
                                 </span>
-                                <span>{slot.startTime || period.startTime}</span>
+                                {/* Time from the school-wide period setting (same for every class). */}
+                                <span>{period.startTime || slot.startTime}</span>
                               </div>
 
                               {/* Quick Edit & Delete Hover Actions */}
@@ -1869,11 +1870,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       <PeriodConfigModal
         isOpen={isPeriodConfigOpen}
         onClose={() => setIsPeriodConfigOpen(false)}
-        onSaved={() => {
-          setTimetableConfig(api.getTimetableConfig());
+        onSaved={(message?: string) => {
+          const cfg = api.getTimetableConfig();
+          setTimetableConfig(cfg);
+          // Lessons on screen (including unsaved edits) take the new times of their period.
+          const byNum = new Map((cfg.periods || []).map((p) => [p.periodNumber, p]));
+          const retime = (list: TimetableSlot[]) =>
+            list.map((sl) => {
+              const per = byNum.get(sl.periodNumber);
+              return per && !per.isBreak ? { ...sl, startTime: per.startTime, endTime: per.endTime } : sl;
+            });
+          setCurrentSlots((prev) => retime(prev));
+          setSavedSlots((prev) => retime(prev));
           setNotification({
             type: 'success',
-            message: 'Timetable period configuration updated successfully!',
+            message: message || 'Period timings saved.',
           });
         }}
         initialPeriods={timetableConfig.periods || []}
