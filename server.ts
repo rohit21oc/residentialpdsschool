@@ -12524,11 +12524,44 @@ async function startServer() {
     return null;
   }
 
+  /**
+   * Period timings are one school-wide setting. Every timetable slot keeps a copy of its period's
+   * start / end time, so after the timings change all slots of every class and section are updated to
+   * the new times of their period number. Before, the old times stayed on the slots already scheduled.
+   * Returns how many slots changed and how many sit in a period that is now a break or no longer exists.
+   */
+  async function applyPeriodTimingsToSlots(): Promise<{ updated: number; orphaned: number }> {
+    const byNum = new Map<number, any>(timetablePeriods.map((p: any) => [Number(p.periodNumber), p]));
+    let updated = 0;
+    let orphaned = 0;
+    for (const slot of timetable as any[]) {
+      const num = Number(slot.periodNumber ?? slot.period);
+      const period = byNum.get(num);
+      if (!period || period.isBreak) {
+        orphaned++;
+        continue;
+      }
+      if (slot.startTime !== period.startTime || slot.endTime !== period.endTime) {
+        slot.startTime = period.startTime;
+        slot.endTime = period.endTime;
+        slot.updatedAt = new Date().toISOString();
+        updated++;
+      }
+    }
+    if (updated) {
+      await persistentStorage.saveTimetableAsync(timetable);
+      if (mongoService.isConnected()) await mongoService.saveAllTimetable(timetable).catch(() => {});
+      persistentStorage.saveTimetableToDisk(timetable);
+      broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { periodsApplied: true }, { description: `Applied new period timings to ${updated} timetable slot(s)` });
+    }
+    return { updated, orphaned };
+  }
+
   app.get('/api/timetables/periods', (req: Request, res: Response) => {
     res.json(timetablePeriods);
   });
 
-  app.post('/api/timetables/periods', requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
+  app.post('/api/timetables/periods', requireRole(TIMETABLE_WRITE_ROLES), async (req: Request, res: Response) => {
     const { periods } = req.body;
     if (Array.isArray(periods)) {
       const periodProblem = validateTimetablePeriods(periods);
@@ -12555,7 +12588,8 @@ async function startServer() {
       persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { periods: timetablePeriods }, { description: 'Updated timetable period settings' });
     }
-    res.json({ success: true, periods: timetablePeriods });
+    const applied = Array.isArray(periods) ? await applyPeriodTimingsToSlots() : { updated: 0, orphaned: 0 };
+    res.json({ success: true, periods: timetablePeriods, slotsUpdated: applied.updated, slotsInRemovedOrBreakPeriods: applied.orphaned });
   });
 
   // Timetable Configuration (working days, periods, school timings)
@@ -12572,7 +12606,7 @@ async function startServer() {
     });
   });
 
-  app.post(['/api/timetables/config', '/api/timetable/config'], requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
+  app.post(['/api/timetables/config', '/api/timetable/config'], requireRole(TIMETABLE_WRITE_ROLES), async (req: Request, res: Response) => {
     const { workingDays, periods, schoolTiming } = req.body;
     if (Array.isArray(periods)) {
       const periodProblem = validateTimetablePeriods(periods);
@@ -12612,9 +12646,13 @@ async function startServer() {
       persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
     }
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    // Same timings for every class and section: update the slots already scheduled.
+    const applied = Array.isArray(periods) ? await applyPeriodTimingsToSlots() : { updated: 0, orphaned: 0 };
     broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { workingDays: schoolSettings.workingDays, periods: timetablePeriods, schoolTiming: schoolSettings.schoolTiming }, { description: 'Updated timetable schedule settings' });
     res.json({
       success: true,
+      slotsUpdated: applied.updated,
+      slotsInRemovedOrBreakPeriods: applied.orphaned,
       config: {
         workingDays: schoolSettings.workingDays,
         periods: timetablePeriods,

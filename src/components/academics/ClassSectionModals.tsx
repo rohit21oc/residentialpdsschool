@@ -26,6 +26,7 @@ import {
   TimetablePeriodConfig,
 } from '../../types';
 import { api } from '../../services/api';
+import { PeriodRow, checkPeriods, chainAfter, durationMinutes, fromMinutes, fromPickerValue, generatePeriods, nextPeriod, renumber, toMinutes, toPickerValue } from '../../utils/periodTimings';
 
 // ==========================================
 // 1. CLASS MODAL (Create / Edit)
@@ -1297,14 +1298,31 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
 // ==========================================
 // 5. TIMETABLE PERIOD CONFIG MODAL
 // ==========================================
+// One setting for the whole school: the same periods and times for every class and section. Saving
+// also moves every lesson already scheduled to the new times of its period (server).
 interface PeriodConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (message?: string) => void;
   initialPeriods: TimetablePeriodConfig[];
   initialDays: string[];
   schoolTiming: { startTime: string; endTime: string };
 }
+
+/** Time picker (the device's clock / time selector) that reads and writes "hh:mm AM/PM". */
+const TimePicker: React.FC<{ value: string; onChange: (v: string) => void; label: string; className?: string }> = ({ value, onChange, label, className = '' }) => (
+  <input
+    type="time"
+    step={300}
+    value={toPickerValue(value)}
+    onChange={(e) => {
+      const v = fromPickerValue(e.target.value);
+      if (v) onChange(v);
+    }}
+    aria-label={label}
+    className={`px-2.5 py-2 border border-slate-300 rounded-lg text-sm font-medium tabular-nums bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 ${className}`}
+  />
+);
 
 export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
   isOpen,
@@ -1314,227 +1332,285 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
   initialDays,
   schoolTiming,
 }) => {
-  const [periods, setPeriods] = useState<TimetablePeriodConfig[]>(initialPeriods);
+  const [periods, setPeriods] = useState<PeriodRow[]>(renumber((initialPeriods || []) as PeriodRow[]));
   const [workingDays, setWorkingDays] = useState<string[]>(initialDays);
   const [startTime, setStartTime] = useState(schoolTiming.startTime || '08:00 AM');
   const [endTime, setEndTime] = useState(schoolTiming.endTime || '02:00 PM');
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [backToBack, setBackToBack] = useState(true);
+  const [showQuick, setShowQuick] = useState(false);
+  const [quick, setQuick] = useState({ firstStart: '08:00 AM', periodMinutes: 40, count: 8, breakAfter: 4, breakMinutes: 30 });
 
   useEffect(() => {
-    setPeriods(initialPeriods);
+    if (!isOpen) return;
+    setPeriods(renumber((initialPeriods || []) as PeriodRow[]));
     setWorkingDays(initialDays);
     setStartTime(schoolTiming.startTime || '08:00 AM');
     setEndTime(schoolTiming.endTime || '02:00 PM');
+    setSaveError(null);
+    setShowQuick(!(initialPeriods || []).length);
+    setQuick((q) => ({ ...q, firstStart: schoolTiming.startTime || q.firstStart }));
   }, [initialPeriods, initialDays, schoolTiming, isOpen]);
 
   if (!isOpen) return null;
 
   const allWeekDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const { errors, warnings } = checkPeriods(periods, { startTime, endTime });
 
-  const toggleDay = (d: string) => {
-    setWorkingDays((prev) =>
-      prev.includes(d) ? prev.filter((day) => day !== d) : [...prev, d]
-    );
-  };
+  const toggleDay = (d: string) => setWorkingDays((prev) => (prev.includes(d) ? prev.filter((day) => day !== d) : [...prev, d]));
 
-  const handlePeriodChange = (idx: number, field: keyof TimetablePeriodConfig, val: any) => {
-    const next = [...periods];
-    next[idx] = { ...next[idx], [field]: val };
+  const changeTime = (idx: number, field: 'startTime' | 'endTime', val: string) => {
+    let next = periods.map((p, i) => {
+      if (i !== idx) return p;
+      if (field === 'startTime' && backToBack) {
+        // Moving a start keeps the period's length.
+        const len = durationMinutes(p);
+        const s = toMinutes(val);
+        return { ...p, startTime: val, endTime: s !== null && len && len > 0 ? fromMinutes(s + len) : p.endTime };
+      }
+      return { ...p, [field]: val };
+    });
+    if (backToBack) next = chainAfter(next, idx);
     setPeriods(next);
   };
 
-  const addPeriod = () => {
-    const nextNum = periods.length + 1;
-    setPeriods([
-      ...periods,
-      {
-        periodNumber: nextNum,
-        name: `Period ${nextNum}`,
-        startTime: '01:45 PM',
-        endTime: '02:30 PM',
-      },
-    ]);
-  };
-
+  const changeField = (idx: number, patch: Partial<PeriodRow>) => setPeriods(periods.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
+  const addPeriod = () => setPeriods(renumber([...periods, nextPeriod(periods)]));
   const removePeriod = (idx: number) => {
     if (periods.length <= 1) return;
-    const filtered = periods.filter((_, i) => i !== idx).map((p, i) => ({
-      ...p,
-      periodNumber: i + 1,
-    }));
-    setPeriods(filtered);
+    let next = periods.filter((_, i) => i !== idx);
+    if (backToBack && idx > 0) next = chainAfter(next, idx - 1);
+    setPeriods(renumber(next));
+  };
+  const applyQuick = () => {
+    const rows = generatePeriods(quick);
+    if (!rows.length) return;
+    setPeriods(rows);
+    setShowQuick(false);
   };
 
   const handleSave = async () => {
+    if (errors.length) return;
     setIsSaving(true);
+    setSaveError(null);
     try {
-      const cleanPeriods = periods.map((p, idx) => ({
-        ...p,
-        periodNumber: idx + 1,
-        name: p.name || `Period ${idx + 1}`,
-      }));
-      await api.updateTimetableConfigAsync({
+      const result = await api.updateTimetableConfigAsync({
         workingDays,
-        periods: cleanPeriods,
+        periods: renumber(periods) as TimetablePeriodConfig[],
         schoolTiming: { startTime, endTime },
       });
-      onSaved();
+      const parts = ['Period timings saved for every class and section.'];
+      if (result.slotsUpdated) parts.push(`${result.slotsUpdated} scheduled lesson${result.slotsUpdated === 1 ? '' : 's'} moved to the new times.`);
+      if (result.slotsInRemovedOrBreakPeriods) parts.push(`${result.slotsInRemovedOrBreakPeriods} lesson${result.slotsInRemovedOrBreakPeriods === 1 ? ' is' : 's are'} in a period that is now a break or removed; move or delete ${result.slotsInRemovedOrBreakPeriods === 1 ? 'it' : 'them'}.`);
+      onSaved(parts.join(' '));
       onClose();
-    } catch (err) {
-      console.error('[PeriodConfigModal] Failed to save timetable configuration:', err);
-      onSaved();
-      onClose();
+    } catch (err: any) {
+      setSaveError(err?.message || 'The settings could not be saved.');
     } finally {
       setIsSaving(false);
     }
   };
 
+  const numCls = 'w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl my-6 overflow-hidden animate-fadeIn">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-100 text-blue-700 rounded-xl">
+    <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-900/50 sm:p-4" onClick={() => !isSaving && onClose()}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Period timings and schedule settings"
+        className="bg-white sm:rounded-2xl shadow-2xl border border-slate-200 w-full sm:max-w-3xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 bg-blue-100 text-blue-700 rounded-xl shrink-0">
               <Clock className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Period Timings & Schedule Settings</h3>
-              <p className="text-xs text-slate-500">Configure institutional working days, periods, and recess breaks</p>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900">Period Timings & Schedule Settings</h3>
+              <p className="text-xs text-slate-500">One timing for every class and section</p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-4 h-4" />
+          <button onClick={onClose} aria-label="Close" className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-          {/* School Hours */}
-          <div className="grid grid-cols-2 gap-4 p-4 bg-slate-50 border border-slate-200 rounded-xl">
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">School Opening Time</label>
-              <input
-                type="text"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">School Closing Time</label>
-              <input
-                type="text"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-              />
-            </div>
+        <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
+          <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-sm text-blue-950">
+            These periods and times are used by <b>all classes and sections</b>. When you save, lessons already in the timetable move to the new
+            time of their period.
           </div>
 
-          {/* Working Days Selection */}
+          {/* School hours */}
+          <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+            <label className="block">
+              <span className="text-xs font-bold text-slate-700 block mb-1">School opening time</span>
+              <TimePicker value={startTime} onChange={setStartTime} label="School opening time" className="w-full" />
+            </label>
+            <label className="block">
+              <span className="text-xs font-bold text-slate-700 block mb-1">Dispersal / End time</span>
+              <TimePicker value={endTime} onChange={setEndTime} label="Dispersal time" className="w-full" />
+              <span className="block text-[11px] text-slate-500 mt-1">Also the staff out time</span>
+            </label>
+          </div>
+
+          {/* Working days */}
           <div>
-            <label className="text-xs font-bold text-slate-700 block mb-2">School Working Days</label>
+            <span className="text-xs font-bold text-slate-700 block mb-2">School working days</span>
             <div className="flex flex-wrap gap-2">
               {allWeekDays.map((d) => {
-                const isSelected = workingDays.includes(d);
+                const on = workingDays.includes(d);
                 return (
                   <button
                     key={d}
                     type="button"
+                    aria-pressed={on}
                     onClick={() => toggleDay(d)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-                      isSelected
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    }`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}
                   >
                     {d}
                   </button>
                 );
               })}
             </div>
+            <p className="text-[11px] text-slate-500 mt-1.5">Days not selected are weekly offs (attendance calendars and payroll).</p>
           </div>
 
-          {/* Periods Table */}
+          {/* Quick setup */}
+          <div className="rounded-xl border border-slate-200">
+            <button type="button" onClick={() => setShowQuick((v) => !v)} aria-expanded={showQuick} className="w-full px-4 py-3 flex items-center justify-between text-left">
+              <span>
+                <span className="block text-sm font-bold text-slate-900">Quick setup</span>
+                <span className="block text-xs text-slate-500">Create the whole day from the first period, period length and break</span>
+              </span>
+              <span className="text-xs font-semibold text-blue-700">{showQuick ? 'Hide' : 'Open'}</span>
+            </button>
+            {showQuick && (
+              <div className="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <label className="block col-span-2 sm:col-span-1">
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">First period starts</span>
+                    <TimePicker value={quick.firstStart} onChange={(v) => setQuick({ ...quick, firstStart: v })} label="First period starts" className="w-full" />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Period length (min)</span>
+                    <input type="number" min={5} max={120} value={quick.periodMinutes} onChange={(e) => setQuick({ ...quick, periodMinutes: Number(e.target.value) })} className={numCls} />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Periods a day</span>
+                    <input type="number" min={1} max={16} value={quick.count} onChange={(e) => setQuick({ ...quick, count: Number(e.target.value) })} className={numCls} />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Break after period</span>
+                    <input type="number" min={0} max={16} value={quick.breakAfter} onChange={(e) => setQuick({ ...quick, breakAfter: Number(e.target.value) })} className={numCls} />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-semibold text-slate-600 block mb-1">Break length (min)</span>
+                    <input type="number" min={0} max={120} value={quick.breakMinutes} onChange={(e) => setQuick({ ...quick, breakMinutes: Number(e.target.value) })} className={numCls} />
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-500">
+                    {(() => {
+                      const rows = generatePeriods(quick);
+                      return rows.length ? `${rows[0].startTime} to ${rows[rows.length - 1].endTime}` : '';
+                    })()}
+                  </span>
+                  <button type="button" onClick={applyQuick} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800">
+                    Create periods
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Periods */}
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-slate-700 block">Daily Period Timings</label>
-              <button
-                type="button"
-                onClick={addPeriod}
-                className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Period</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span className="text-xs font-bold text-slate-700">Daily periods ({periods.length})</span>
+              <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                <input type="checkbox" checked={backToBack} onChange={(e) => setBackToBack(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+                Keep periods back to back (changing a time moves the later periods)
+              </label>
             </div>
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs">
-              {periods.map((p, idx) => (
-                <div key={idx} className="p-3 bg-white flex flex-wrap items-center gap-3">
-                  <span className="w-6 font-bold text-slate-400 text-center">#{p.periodNumber}</span>
-                  <input
-                    type="text"
-                    value={p.name}
-                    onChange={(e) => handlePeriodChange(idx, 'name', e.target.value)}
-                    placeholder="Period Name"
-                    className="flex-1 min-w-[120px] px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold"
-                  />
-                  <input
-                    type="text"
-                    value={p.startTime}
-                    onChange={(e) => handlePeriodChange(idx, 'startTime', e.target.value)}
-                    placeholder="08:00 AM"
-                    className="w-24 px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-center font-mono font-medium"
-                  />
-                  <span className="text-slate-300">-</span>
-                  <input
-                    type="text"
-                    value={p.endTime}
-                    onChange={(e) => handlePeriodChange(idx, 'endTime', e.target.value)}
-                    placeholder="08:45 AM"
-                    className="w-24 px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-center font-mono font-medium"
-                  />
-                  <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+            <ul className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+              {periods.map((p, idx) => {
+                const len = durationMinutes(p);
+                return (
+                  <li key={idx} className={`p-3 grid grid-cols-[auto_1fr_auto] sm:grid-cols-[2rem_1fr_auto_auto_4rem_auto_auto] items-center gap-2 sm:gap-3 ${p.isBreak ? 'bg-amber-50/60' : 'bg-white'}`}>
+                    <span className="text-xs font-bold text-slate-400 text-center">#{idx + 1}</span>
                     <input
-                      type="checkbox"
-                      checked={Boolean(p.isBreak)}
-                      onChange={(e) => handlePeriodChange(idx, 'isBreak', e.target.checked)}
-                      className="rounded text-blue-600"
+                      type="text"
+                      value={p.name}
+                      onChange={(e) => changeField(idx, { name: e.target.value })}
+                      placeholder={p.isBreak ? 'Break' : `Period ${idx + 1}`}
+                      aria-label={`Period ${idx + 1} name`}
+                      className="min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg text-sm font-semibold"
                     />
-                    <span>Break</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => removePeriod(idx)}
-                    className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => removePeriod(idx)}
+                      disabled={periods.length <= 1}
+                      aria-label={`Remove ${p.name || `period ${idx + 1}`}`}
+                      className="sm:order-last p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-30"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                    {/* Phone: start – end on one line, length + break below. Desktop: one row. */}
+                    <div className="col-span-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:contents">
+                      <TimePicker value={p.startTime} onChange={(v) => changeTime(idx, 'startTime', v)} label={`${p.name} start`} className="min-w-0 w-full sm:w-32" />
+                      <span className="text-slate-400 text-xs sm:hidden">to</span>
+                      <TimePicker value={p.endTime} onChange={(v) => changeTime(idx, 'endTime', v)} label={`${p.name} end`} className="min-w-0 w-full sm:w-32" />
+                    </div>
+                    <div className="col-span-3 flex items-center justify-between gap-3 sm:contents">
+                      <span className={`text-xs tabular-nums sm:w-14 sm:text-right ${len !== null && len > 0 ? 'text-slate-500' : 'text-red-600 font-semibold'}`}>{len !== null ? `${len} min` : '—'}</span>
+                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                        <input type="checkbox" checked={Boolean(p.isBreak)} onChange={(e) => changeField(idx, { isBreak: e.target.checked, breakType: e.target.checked ? 'RECESS' : undefined })} className="h-4 w-4 accent-amber-600" />
+                        Break
+                      </label>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <button type="button" onClick={addPeriod} className="mt-2 text-sm font-semibold text-blue-700 hover:text-blue-900 inline-flex items-center gap-1">
+              <Plus className="w-4 h-4" /> Add period
+            </button>
+          </div>
+
+          {(errors.length > 0 || warnings.length > 0 || saveError) && (
+            <div className="space-y-2">
+              {saveError && <div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800">{saveError}</div>}
+              {errors.map((e) => (
+                <div key={e} className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-800 flex gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {e}
+                </div>
+              ))}
+              {warnings.map((w) => (
+                <div key={w} className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900 flex gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> {w}
                 </div>
               ))}
             </div>
-          </div>
+          )}
+        </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
-            >
-              {isSaving ? 'Saving...' : 'Save Schedule Configuration'}
-            </button>
-          </div>
+        <div className="px-4 sm:px-6 py-3 flex items-center justify-end gap-2.5 border-t border-slate-100 bg-white shrink-0">
+          <button type="button" onClick={onClose} className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving || errors.length > 0}
+            className="px-4 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white rounded-lg text-sm font-bold"
+          >
+            {isSaving ? 'Saving…' : 'Save for all classes'}
+          </button>
         </div>
       </div>
     </div>
