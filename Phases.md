@@ -862,3 +862,8 @@
 - **Records put back in step** (`reconcileHostelBeds`, run when the Hostel page, Dashboard or reports load): a hostel student whose recorded bed is free gets it back; a bed held by a student who was withdrawn / transferred / made inactive / vacated or no longer exists is freed; a student holding two beds keeps the one on the record; a student holding a bed gets the hostel fields on their record. Changes are logged on the server.
 - **Students marked hostel without a bed** (their bed is taken or gone) are listed on the Hostel page with an "Allocate bed" button (opens on their hostel with the student chosen). The allocate list's "has a bed, will be moved" now follows the beds, not the student record.
 - **Verified:** local data with a withdrawn student holding a bed and a hostel student whose bed was unlinked → "1 re-linked, 1 freed", Dashboard beds 3 = overview 3 = Hostel page 3; one student whose room no longer exists listed; Allocate bed → 4 = 4 = 4 and the notice is gone. Browser at 1366 px and 390 px, no horizontal scroll.
+
+## Phase 65 — Website hero slider: next photo every 3 seconds
+- `PublicHeroCarousel`: each slide shows for 3 seconds (was 6.5 s), then the next photo fades in (0.9 s fade), looping.
+- It no longer stops while the mouse is over the hero (on a desktop the pointer usually rests there, so it looked stuck) or after a click on a dot/button. It pauses only while a keyboard user is on its buttons.
+- **Verified (browser, mouse over the hero):** slide 1 → 2 → 3 → 4 changes at 3-second intervals.
