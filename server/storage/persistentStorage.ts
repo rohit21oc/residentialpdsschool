@@ -92,9 +92,25 @@ class PersistentStorageManager {
   private mongoFailedPermanently = false;
   private lastConnectAttempt = 0;
   private isConnecting = false;
+  private reconnectTimer: any = null;
+  /** Last connection error (password removed), shown on /api/health. */
+  public lastDbError: string | null = null;
 
   public isReady(): boolean {
-    return !this.mongoFailedPermanently && mongoose.connection.readyState === 1;
+    // Connected is connected, even if an earlier attempt failed.
+    return mongoose.connection.readyState === 1;
+  }
+
+  /**
+   * Keeps trying to reach MongoDB every 20 s while it is down. Before, one slow or failed attempt
+   * at server start left login offline until the server was restarted.
+   */
+  private startReconnectLoop(): void {
+    if (this.reconnectTimer) return;
+    this.reconnectTimer = setInterval(() => {
+      if (this.isReady() && mongoService.isConnected()) return;
+      this.ensureConnected(true).catch(() => {});
+    }, 20000);
   }
 
   /**
@@ -158,20 +174,27 @@ class PersistentStorageManager {
           minPoolSize: 2,
           maxIdleTimeMS: 45000,
           socketTimeoutMS: 45000,
-          serverSelectionTimeoutMS: 3000,
+          // 3 s was too short for a shared host reaching Atlas: the first attempt failed and login stayed offline.
+          serverSelectionTimeoutMS: 10000,
           heartbeatFrequencyMS: 10000,
           autoIndex: false,
         });
         console.log('[PersistentStorage] Mongoose connected successfully to database:', mongoose.connection.name);
+        this.lastDbError = null;
       }
     } catch (connErr: any) {
-      this.mongoFailedPermanently = true;
-      console.warn('[PersistentStorage] MongoDB connection attempt failed, operating in reliable local JSON fallback mode:', connErr?.message);
+      this.noteDbError(connErr);
+      console.warn('[PersistentStorage] MongoDB connection attempt failed; retrying every 20 s:', this.lastDbError);
     }
+    this.startReconnectLoop();
 
-    if (this.isReady()) {
+    {
       mongoose.connection.on('disconnected', () => {
         console.warn('[PersistentStorage] Mongoose connection disconnected.');
+      });
+      mongoose.connection.on('reconnected', () => {
+        console.log('[PersistentStorage] Mongoose reconnected.');
+        this.lastDbError = null;
       });
       mongoose.connection.on('error', (err) => {
         console.error('[PersistentStorage] Mongoose connection error:', err?.message);
@@ -2453,16 +2476,29 @@ class PersistentStorageManager {
     });
   }
 
+  private noteDbError(e: any): void {
+    const msg = String(e?.message || e || 'unknown error').replace(/mongodb(\+srv)?:\/\/[^@\s]*@/gi, 'mongodb$1://***@');
+    this.lastDbError = msg;
+    // A wrong user/password will not fix itself: stop hammering Atlas until the server restarts.
+    if (/Authentication failed|bad auth/i.test(msg)) this.mongoFailedPermanently = true;
+  }
+
   // --- Connection Resilience & Auto-Reconnect ---
-  public async ensureConnected(): Promise<void> {
-    if (this.isReady() || this.mongoFailedPermanently) return;
-    if (this.isConnecting) return;
+  /** Tries to (re)connect both database connections. `urgent` (login, retry loop) skips the 15 s throttle. */
+  public async ensureConnected(urgent = false): Promise<void> {
+    if (this.isReady() && mongoService.isConnected()) return;
+    if (this.mongoFailedPermanently) return;
+    if (this.isConnecting) {
+      // Someone else is connecting: wait for it (up to 12 s).
+      for (let i = 0; i < 120 && this.isConnecting; i++) await new Promise((r) => setTimeout(r, 100));
+      return;
+    }
 
     const rawUri = process.env.MONGODB_URI;
     if (!rawUri || !rawUri.trim()) return;
 
     const now = Date.now();
-    if (now - this.lastConnectAttempt < 60000) return;
+    if (!urgent && now - this.lastConnectAttempt < 15000) return;
     this.lastConnectAttempt = now;
 
     this.isConnecting = true;
@@ -2475,18 +2511,17 @@ class PersistentStorageManager {
           minPoolSize: 2,
           maxIdleTimeMS: 45000,
           socketTimeoutMS: 45000,
-          serverSelectionTimeoutMS: 2500,
+          serverSelectionTimeoutMS: 10000,
           heartbeatFrequencyMS: 10000,
           autoIndex: false,
         });
         console.log('[PersistentStorage] Reconnected to MongoDB Atlas successfully.');
+        this.lastDbError = null;
       }
-      await mongoService.ensureConnected().catch(() => {});
+      if (!mongoService.isConnected()) await mongoService.ensureConnected().catch(() => {});
     } catch (e: any) {
-      if (e?.message?.includes('Authentication failed') || e?.message?.includes('bad auth')) {
-        this.mongoFailedPermanently = true;
-      }
-      console.warn('[PersistentStorage] Background reconnect note:', e?.message);
+      this.noteDbError(e);
+      console.warn('[PersistentStorage] Background reconnect note:', this.lastDbError);
     } finally {
       this.isConnecting = false;
     }

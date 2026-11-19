@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue, useEffect } from 'react';
 import {
   Download,
   Eye,
@@ -19,6 +19,8 @@ import {
   Sparkles,
   Award,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   AlertTriangle,
   X,
   Check,
@@ -60,6 +62,10 @@ interface StudentsViewProps {
   onNavigate?: (module: string) => void;
 }
 
+const PAGE_SIZES = [20, 40, 50, 100];
+/** Other-session notice closed in this page load (a refresh shows it again). */
+let sessionNoticeClosed = false;
+
 export const StudentsView: React.FC<StudentsViewProps> = ({
   userRole,
   currentUser: propUser,
@@ -88,7 +94,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
 
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
-  const classes = api.getClasses();
+  // api.getClasses() returns a new array each call; without useMemo every click re-ran all the
+  // class / count / filter calculations below (the page felt slow with ~700 students).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const classes = useMemo(() => api.getClasses(), [students]);
 
   // Teacher assigned classes & subjects state
   const [assignedClassesData, setAssignedClassesData] = useState<{
@@ -115,6 +124,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   // "Show them" on the other-session notice: list only active students saved in another session.
   const [sessionIssueOnly, setSessionIssueOnly] = useState(false);
   const [movingSession, setMovingSession] = useState(false);
+  // The other-session notice can be closed; it comes back after a page refresh.
+  const [sessionNoticeHidden, setSessionNoticeHidden] = useState(sessionNoticeClosed);
+  // Pagination: render one page of rows (rendering all ~700 rows with photos made the page slow to open).
+  const [pageSize, setPageSize] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('students_page_size'));
+      return PAGE_SIZES.includes(v) ? v : 20;
+    } catch {
+      return 20;
+    }
+  });
+  const [page, setPage] = useState(1);
 
   // Load the list from the server when the page opens (for every role). Until it arrives the table
   // shows a loading state, not "no students found".
@@ -338,8 +359,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
     // Class-wise count
     const classCountMap: Record<string, number> = {};
-    availableClasses.forEach((c) => {
-      classCountMap[c.name] = teacherScopedStudents.filter((s) => s.classId === c.id || s.className === c.name).length;
+    // One pass: each student counted once for the class matching its id (or else its name).
+    const byId = new Map(availableClasses.map((c) => [c.id, c.name] as const));
+    const byName = new Map(availableClasses.map((c) => [c.name, c.name] as const));
+    availableClasses.forEach((c) => (classCountMap[c.name] = 0));
+    teacherScopedStudents.forEach((s) => {
+      const name = ((s.classId && byId.get(s.classId)) || (s.className && byName.get(s.className))) as string | undefined;
+      if (name) classCountMap[name]++;
     });
 
     // Section-wise count
@@ -363,9 +389,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   }, [teacherScopedStudents, availableClasses, settings.currentAcademicSession]);
 
   // Filter students
+  // Typing stays smooth: the list is filtered with the deferred search text.
+  const deferredSearch = useDeferredValue(searchTerm);
   const filteredStudents = useMemo(() => {
+    const term = deferredSearch.toLowerCase().trim();
+    const otherIds = sessionIssueOnly ? new Set(stats.otherSessionIds) : null;
     return teacherScopedStudents.filter((s) => {
-      const term = searchTerm.toLowerCase().trim();
       const matchesSearch =
         !term ||
         s.name.toLowerCase().includes(term) ||
@@ -412,10 +441,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }
       }
 
-      const matchesSessionIssue = !sessionIssueOnly || stats.otherSessionIds.includes(s.id);
+      const matchesSessionIssue = !otherIds || otherIds.has(s.id);
       return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear && matchesSubject && matchesSessionIssue;
     });
-  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments, sessionIssueOnly, stats, sessionOptions]);
+  }, [teacherScopedStudents, deferredSearch, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments, sessionIssueOnly, stats, sessionOptions]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredStudents.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pagedStudents = useMemo(() => filteredStudents.slice((safePage - 1) * pageSize, safePage * pageSize), [filteredStudents, safePage, pageSize]);
+  // New search / filter → back to page 1.
+  useEffect(() => {
+    setPage(1);
+  }, [deferredSearch, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, sessionIssueOnly]);
+  const changePageSize = (n: number) => {
+    setPageSize(n);
+    setPage(1);
+    try {
+      localStorage.setItem('students_page_size', String(n));
+    } catch {
+      /* not saved */
+    }
+  };
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -1008,8 +1054,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       </div>
 
       {/* Active students saved under another academic session: not in the counts above or on the Dashboard */}
-      {stats.otherSessionIds.length > 0 && !isTeacher && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+      {stats.otherSessionIds.length > 0 && !isTeacher && !sessionNoticeHidden && (
+        <div className="relative rounded-xl border border-amber-300 bg-amber-50 p-4 pr-11 flex flex-col sm:flex-row sm:items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              sessionNoticeClosed = true;
+              setSessionNoticeHidden(true);
+            }}
+            className="absolute top-2 right-2 p-1.5 rounded-lg text-amber-800 hover:bg-amber-100"
+            aria-label="Close this notice (it shows again after a refresh)"
+            title="Close (shows again after a refresh)"
+          >
+            <X className="w-4 h-4" />
+          </button>
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
           <div className="flex-1 text-sm text-amber-950">
             <b>{stats.otherSessionIds.length} active student{stats.otherSessionIds.length === 1 ? ' is' : 's are'} saved in another session</b> (
@@ -1221,12 +1279,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         {/* Phone layout: one card per student (the table below is used on tablets and desktops) */}
         <ul className="md:hidden divide-y divide-slate-100" aria-label="Students">
           {filteredStudents.length > 0 ? (
-            filteredStudents.map((s) => (
+            pagedStudents.map((s) => (
               <li key={`card-${s.id}`} className="p-4 space-y-2.5">
                 <div className="flex items-start gap-3">
                   <div className="w-11 h-11 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 font-bold text-blue-900 text-sm">
                     {s.photo && fileUploadService.getFileUrl(s.photo) ? (
-                      <img src={fileUploadService.getFileUrl(s.photo)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                      <img src={fileUploadService.getFileUrl(s.photo)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     ) : (
                       <span>{s.name.charAt(0)}</span>
                     )}
@@ -1295,7 +1353,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredStudents.length > 0 ? (
-                filteredStudents.map((s) => (
+                pagedStudents.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/90 transition-colors">
                     {/* Checkbox */}
                     <td className="py-3.5 px-3 text-center">
@@ -1473,13 +1531,70 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         {/* Table Footer */}
         <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            Showing <strong className="text-slate-800">{filteredStudents.length}</strong> of{' '}
-            <strong className="text-slate-800">{students.length}</strong> total registered students
+            {filteredStudents.length > 0 ? (
+              <>
+                Showing <strong className="text-slate-800">{(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredStudents.length)}</strong> of{' '}
+                <strong className="text-slate-800">{filteredStudents.length}</strong>
+                {filteredStudents.length !== students.length && <> (filtered from {students.length})</>} students
+              </>
+            ) : (
+              <>No students to show</>
+            )}
           </span>
-          <span className="font-mono text-[11px] text-slate-500 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-            8-Digit Immutable Admission Sequence Active (Session {settings.currentAcademicSession})
-          </span>
+          <nav className="flex flex-wrap items-center gap-2" aria-label="Students pages">
+            <label className="flex items-center gap-1.5">
+              <span>Rows</span>
+              <select
+                value={pageSize}
+                onChange={(e) => changePageSize(Number(e.target.value))}
+                className="px-2 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold text-slate-800"
+                aria-label="Rows per page"
+              >
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setPage(1)}
+              disabled={safePage <= 1}
+              className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              aria-label="First page"
+            >
+              «
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage(safePage - 1)}
+              disabled={safePage <= 1}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            </button>
+            <span className="px-1 font-semibold text-slate-800 whitespace-nowrap">
+              Page {safePage} of {pageCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage(safePage + 1)}
+              disabled={safePage >= pageCount}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            >
+              Next <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage(pageCount)}
+              disabled={safePage >= pageCount}
+              className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              aria-label="Last page"
+            >
+              »
+            </button>
+          </nav>
         </div>
       </div>
 

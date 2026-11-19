@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useDeferredValue } from 'react';
+import { Pager, loadPageSize, savePageSize } from '../common/Pager';
 import { Search, X } from 'lucide-react';
 import { Student, FeeLedgerEntry, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
@@ -8,15 +9,23 @@ import { classLabel, inr } from './feeFormat';
 interface StudentFeeSearchPanelProps {
   onSelectStudent: (studentId: string) => void;
   settings: SchoolSettings;
+  /** Changes when the fee data was reloaded (re-reads students and bills). */
+  dataVersion?: number;
 }
 
 export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
   onSelectStudent,
   settings,
+  dataVersion,
 }) => {
-  const students = api.getStudents();
-  const classes = api.getClasses();
-  const allLedgers = api.getFeeLedgersSync();
+  // These api calls build new arrays every time; read them once per data reload, not on every
+  // keystroke (with thousands of bills each letter typed recomputed every balance).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const students = useMemo(() => api.getStudents(), [dataVersion]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const classes = useMemo(() => api.getClasses(), [dataVersion]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const allLedgers = useMemo(() => api.getFeeLedgersSync(), [dataVersion]);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedClassId, setSelectedClassId] = useState<string>('ALL');
@@ -65,6 +74,7 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
   }, [students, studentBalances]);
 
   // Filtered Students
+  const deferredQuery = useDeferredValue(searchQuery);
   const filteredStudents = useMemo(() => {
     return students.filter((student) => {
       if (!student) return false;
@@ -77,8 +87,8 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
       if (selectedClassId !== 'ALL' && student.classId !== selectedClassId) return false;
 
       // Search query filter (Name, Admission No, Registration No)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (deferredQuery.trim()) {
+        const q = deferredQuery.toLowerCase().trim();
         const matchesName = student.name ? student.name.toLowerCase().includes(q) : false;
         const matchesAdm = student.admissionNumber ? student.admissionNumber.toLowerCase().includes(q) : false;
         const matchesReg = student.registrationNumber
@@ -98,7 +108,14 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
 
       return true;
     });
-  }, [students, searchQuery, selectedClassId, duesFilter, studentBalances]);
+  }, [students, deferredQuery, selectedClassId, duesFilter, studentBalances]);
+  const [pageSize, setPageSize] = useState(() => loadPageSize('fee_students_page_size'));
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [deferredQuery, selectedClassId, duesFilter]);
+  const pageStudents = useMemo(() => {
+    const p = Math.min(page, Math.max(1, Math.ceil(filteredStudents.length / pageSize)));
+    return filteredStudents.slice((p - 1) * pageSize, p * pageSize);
+  }, [filteredStudents, page, pageSize]);
 
   const chip = (active: boolean) =>
     `h-9 px-3 rounded-md text-sm transition-colors ${active ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
@@ -181,7 +198,7 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredStudents.map((student) => {
+                {pageStudents.map((student) => {
                   const bal = studentBalances[student.id];
                   const pending = bal?.pending || 0;
                   const photoKey = student.photo || student.photoFileKey || (student as any)?.avatar;
@@ -235,9 +252,18 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
             </table>
           </div>
         )}
-        <p className="px-4 py-3 border-t border-slate-200 text-sm text-slate-500">
-          Showing {filteredStudents.length} of {students.length} students
-        </p>
+        <Pager
+          total={filteredStudents.length}
+          page={page}
+          pageSize={pageSize}
+          noun="students"
+          onPage={setPage}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(1);
+            savePageSize('fee_students_page_size', n);
+          }}
+        />
       </div>
     </div>
   );

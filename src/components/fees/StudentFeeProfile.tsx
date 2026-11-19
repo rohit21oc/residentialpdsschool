@@ -33,7 +33,7 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 import { formatDateDisplay } from '../../utils/feeDateHelper';
 import { classLabel, inr, ledgerStatus } from './feeFormat';
 import { StatusPill } from '../modals/CollectPaymentModal';
-import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
+import { exportReceiptToPdf, ledgerToDueBill } from '../../utils/receiptPdfExporter';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { AddBillModal } from '../modals/AddBillModal';
 import { CollectPaymentModal } from '../modals/CollectPaymentModal';
@@ -789,6 +789,17 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                                   </button>
                                 ) : null;
                               })()}
+                              {balance > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptToPrint(ledgerToDueBill(ledger, student))}
+                                  className="p-1.5 text-red-700 hover:text-red-900 hover:bg-red-50 rounded-md"
+                                  title="Unpaid bill: download / print (same format as the receipt)"
+                                  aria-label={`Unpaid bill ${ledger.invoiceNumber || ''}: download or print`}
+                                >
+                                  <FileText className="w-4 h-4" aria-hidden />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

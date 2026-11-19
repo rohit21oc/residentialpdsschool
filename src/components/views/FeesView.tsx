@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, Plus, Printer, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Loader2, Plus, Printer, Search } from 'lucide-react';
+import { studentDueBill } from '../../utils/receiptPdfExporter';
+import { Pager, loadPageSize, savePageSize } from '../common/Pager';
 import { FeeLedgerEntry, FeePayment, SchoolSettings, Student, UserRole, User } from '../../types';
 import { api } from '../../services/api';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
@@ -44,7 +46,7 @@ const StaffFeesView: React.FC<FeesViewProps> = ({ settings, initialTab, onTabCha
   const [activeTab, setActiveTab] = useState<FeesTab>(() => normalise(initialTab));
   // Read the shared cache on every render; `refresh` only triggers a re-render. A snapshot taken on first render
   // went stale while data was still loading, so Dues showed "no dues" and Collect fee showed no students.
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const [ledgersLoaded, setLedgersLoaded] = useState(() => api.getFeeLedgersSync().length > 0);
   const payments = api.getFeePayments();
   const ledgers = api.getFeeLedgersSync();
@@ -158,7 +160,7 @@ const StaffFeesView: React.FC<FeesViewProps> = ({ settings, initialTab, onTabCha
             settings={settings}
           />
         ) : (
-          <StudentFeeSearchPanel onSelectStudent={(id) => setProfileStudentId(id)} settings={settings} />
+          <StudentFeeSearchPanel onSelectStudent={(id) => setProfileStudentId(id)} settings={settings} dataVersion={tick} />
         ))}
 
       {activeTab === 'LEDGER' && (
@@ -180,7 +182,7 @@ const StaffFeesView: React.FC<FeesViewProps> = ({ settings, initialTab, onTabCha
       )}
 
       {activeTab === 'DEFAULTERS' && (
-        <DuesList ledgers={ledgers} students={students} loaded={ledgersLoaded} onOpenStudent={openStudent} onCollect={startCollect} />
+        <DuesList ledgers={ledgers} students={students} loaded={ledgersLoaded} onOpenStudent={openStudent} onCollect={startCollect} onPrintBill={setReceipt} />
       )}
 
       {launcherOpen && (
@@ -344,10 +346,18 @@ const PaymentsTable: React.FC<{
 }> = ({ payments, onOpenStudent, onPrint }) => {
   const [q, setQ] = useState('');
   const term = q.trim().toLowerCase();
-  const rows = payments
-    .filter((p) => !term || [p.receiptNumber, p.studentName, p.admissionNumber, p.transactionReference].some((v) => String(v || '').toLowerCase().includes(term)))
-    .sort((a, b) => String(b.paymentDate || b.createdAt || '').localeCompare(String(a.paymentDate || a.createdAt || '')));
+  const rows = useMemo(
+    () =>
+      payments
+        .filter((p) => !term || [p.receiptNumber, p.studentName, p.admissionNumber, p.transactionReference].some((v) => String(v || '').toLowerCase().includes(term)))
+        .sort((a, b) => String(b.paymentDate || b.createdAt || '').localeCompare(String(a.paymentDate || a.createdAt || ''))),
+    [payments, term]
+  );
   const total = rows.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const [pageSize, setPageSize] = useState(() => loadPageSize('payments_page_size'));
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [term]);
+  const pageRows = rows.slice((Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize))) - 1) * pageSize).slice(0, pageSize);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200">
@@ -386,7 +396,7 @@ const PaymentsTable: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((p) => (
+              {pageRows.map((p) => (
                 <tr key={p.id || p.receiptNumber} className="hover:bg-slate-50">
                   <td className="px-4 py-3 font-mono text-slate-900 whitespace-nowrap">{p.receiptNumber}</td>
                   <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{formatDate(p.paymentDate)}</td>
@@ -427,6 +437,18 @@ const PaymentsTable: React.FC<{
               ))}
             </tbody>
           </table>
+          <Pager
+            total={rows.length}
+            page={page}
+            pageSize={pageSize}
+            noun="payments"
+            onPage={setPage}
+            onPageSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+              savePageSize('payments_page_size', n);
+            }}
+          />
         </div>
       )}
     </div>
@@ -439,7 +461,8 @@ const DuesList: React.FC<{
   loaded: boolean;
   onOpenStudent: (id: string) => void;
   onCollect: (s: Student) => void;
-}> = ({ ledgers, students, loaded, onOpenStudent, onCollect }) => {
+  onPrintBill: (bill: FeePayment) => void;
+}> = ({ ledgers, students, loaded, onOpenStudent, onCollect, onPrintBill }) => {
   const [q, setQ] = useState('');
   const today = new Date().toISOString().substring(0, 10);
   const rows = useMemo(() => {
@@ -466,6 +489,10 @@ const DuesList: React.FC<{
     (r) => !term || [r.student.name, r.student.admissionNumber, r.student.fatherName, r.student.className].some((v) => String(v || '').toLowerCase().includes(term))
   );
   const total = rows.reduce((s, r) => s + r.due, 0);
+  const [pageSize, setPageSize] = useState(() => loadPageSize('dues_page_size'));
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [term]);
+  const pageShown = shown.slice((Math.min(page, Math.max(1, Math.ceil(shown.length / pageSize))) - 1) * pageSize).slice(0, pageSize);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200">
@@ -496,7 +523,7 @@ const DuesList: React.FC<{
         </div>
       ) : (
         <ul className="divide-y divide-slate-200">
-          {shown.map(({ student, due, overdue, bills }) => (
+          {pageShown.map(({ student, due, overdue, bills }) => (
             <li key={student.id} className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="min-w-0 flex-1">
                 <button type="button" onClick={() => onOpenStudent(student.id)} className="text-sm font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left">
@@ -522,6 +549,17 @@ const DuesList: React.FC<{
                 </div>
                 <button
                   type="button"
+                  onClick={() => {
+                    const bill = studentDueBill(ledgers, student);
+                    if (bill) onPrintBill(bill);
+                  }}
+                  className="h-10 px-3 rounded-lg border border-red-300 text-red-700 hover:bg-red-50 text-sm font-semibold inline-flex items-center gap-1.5"
+                  title="Unpaid bill: download / print (same format as the receipt)"
+                >
+                  <FileText className="w-4 h-4" aria-hidden /> Bill
+                </button>
+                <button
+                  type="button"
                   onClick={() => onCollect(student)}
                   className="h-10 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold"
                 >
@@ -531,6 +569,20 @@ const DuesList: React.FC<{
             </li>
           ))}
         </ul>
+      )}
+      {shown.length > 0 && (
+        <Pager
+          total={shown.length}
+          page={page}
+          pageSize={pageSize}
+          noun="students"
+          onPage={setPage}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(1);
+            savePageSize('dues_page_size', n);
+          }}
+        />
       )}
     </div>
   );

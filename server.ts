@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import zlib from 'zlib';
 import express, { Request, Response, NextFunction } from 'express';
 import http from 'http';
 import path from 'path';
@@ -2015,6 +2016,30 @@ async function startServer() {
   const app = express();
   const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
+  // Gzip for API JSON (no extra package needed). The student / fee / attendance lists were sent
+  // uncompressed (several MB per page load on a phone connection), a main reason the site felt slow.
+  app.use((req, res, next) => {
+    if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) || !req.path.startsWith('/api/')) return next();
+    const origJson = res.json.bind(res);
+    res.json = ((body: any) => {
+      try {
+        if (res.headersSent || res.getHeader('Content-Encoding')) return origJson(body);
+        const raw = Buffer.from(JSON.stringify(body) ?? 'null');
+        if (raw.length < 2048) return origJson(body);
+        const zipped = zlib.gzipSync(raw, { level: 5 });
+        if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', String(zipped.length));
+        res.append('Vary', 'Accept-Encoding');
+        res.end(zipped);
+        return res;
+      } catch {
+        return origJson(body);
+      }
+    }) as any;
+    next();
+  });
+
 
   // Production-grade CORS middleware - MUST execute FIRST before body parsing or routes
   app.use((req, res, next) => {
@@ -2146,8 +2171,17 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (req: Request, res: Response) => {
+    const mongoStatus = mongoService.getStatus();
     res.json({
       status: 'UP',
+      // Login needs both connections. `error` has the password removed.
+      database: {
+        configured: !!process.env.MONGODB_URI,
+        connected: mongoService.isConnected() && mongoose.connection.readyState === 1,
+        mongoose: ['disconnected', 'connected', 'connecting', 'disconnecting'][mongoose.connection.readyState] || String(mongoose.connection.readyState),
+        native: mongoService.isConnected() ? 'connected' : 'disconnected',
+        error: mongoService.isConnected() && mongoose.connection.readyState === 1 ? null : persistentStorage.lastDbError || String(mongoStatus.error || '').replace(/mongodb(\+srv)?:\/\/[^@\s]*@/gi, 'mongodb$1://***@') || null,
+      },
       application: 'Single School Management System (SMS)',
       school: schoolSettings.schoolName,
       code: schoolSettings.schoolCode,
@@ -2531,11 +2565,18 @@ async function startServer() {
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
   app.post('/api/auth/login', loginThrottleGuard, async (req: Request, res: Response) => {
     try {
-      // Fail securely if database is unavailable
-      if (!mongoService.isConnected() || (mongoose.connection && mongoose.connection.readyState !== 1)) {
+      // Database down? Try to reconnect now (up to ~12 s) before giving up, instead of failing at once.
+      const dbUp = () => mongoService.isConnected() && mongoose.connection.readyState === 1;
+      if (!dbUp()) {
+        await Promise.race([persistentStorage.ensureConnected(true).catch(() => {}), new Promise((r) => setTimeout(r, 12000))]);
+      }
+      // Fail securely if database is still unavailable
+      if (!dbUp()) {
+        console.warn('[Auth] Login refused: database not reachable.', persistentStorage.lastDbError || mongoService.getStatus().error || '');
         return res.status(503).json({
           success: false,
-          error: 'Database unavailable. Authentication service is temporarily offline.',
+          error: 'The school server cannot reach its database right now. Please try again in a minute.',
+          code: 'DB_UNAVAILABLE',
         });
       }
 
@@ -27161,7 +27202,39 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const resolvedDistDir = getResolvedDistDir();
     // Serve static compiled assets
     // redirect:false so /about and /about/ reach the SPA sender below (page-specific search tags from live settings) instead of the pre-built copy.
-    app.use(express.static(resolvedDistDir, { index: false, redirect: false }));
+    // Built JS/CSS files have a content hash in their names: gzip them once (kept in memory) and let
+    // browsers keep them for a year, instead of re-downloading ~2 MB uncompressed on every visit.
+    const gzCache = new Map<string, Buffer>();
+    app.get(/^\/assets\/.+\.(js|css|svg|json|mjs)$/, (req, res, next) => {
+      const file = path.join(resolvedDistDir, req.path);
+      if (!file.startsWith(resolvedDistDir) || !fs.existsSync(file)) return next();
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.append('Vary', 'Accept-Encoding');
+      if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next();
+      try {
+        let gz = gzCache.get(file);
+        if (!gz) {
+          gz = zlib.gzipSync(fs.readFileSync(file), { level: 9 });
+          gzCache.set(file, gz);
+        }
+        const ext = path.extname(file);
+        res.setHeader('Content-Type', ext === '.css' ? 'text/css; charset=utf-8' : ext === '.svg' ? 'image/svg+xml' : ext === '.json' ? 'application/json' : 'application/javascript; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', String(gz.length));
+        return res.end(gz);
+      } catch {
+        return next();
+      }
+    });
+    app.use(
+      express.static(resolvedDistDir, {
+        index: false,
+        redirect: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        },
+      })
+    );
 
     // Infallible SPA HTML sender that guarantees 200 OK on every frontend route refresh / direct URL
     const sendSpaHtml = (req: Request, res: Response, next?: any) => {
