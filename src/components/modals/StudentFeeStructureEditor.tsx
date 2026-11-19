@@ -29,6 +29,11 @@ interface Props {
   /** Class fee settings for "Set up from class fee" / "Reset to class fee". */
   classConfig: any;
   facility: { transportRequired?: boolean; transportMonthlyFee?: number; hostelRequired?: boolean; hostelMonthlyFee?: number; messMonthlyFee?: number; hostelStatus?: string };
+  /**
+   * Changes this student's own Transport / Hostel / Mess monthly fee (kept in the facility fields the
+   * server bills from). Without it the facility rows are read-only.
+   */
+  onFacilityFeeChange?: (kind: 'transport' | 'hostel' | 'mess', amount: number) => void;
 }
 
 const HOW_OFTEN: { label: string; frequency: FeeHeadFrequency; category: FeeHeadCategory }[] = [
@@ -59,7 +64,7 @@ function whenCharged(h: EditableFeeHead): string {
   return 'Billed once when added';
 }
 
-export const StudentFeeStructureEditor: React.FC<Props> = ({ heads, savedHeads, onChange, classConfig, facility }) => {
+export const StudentFeeStructureEditor: React.FC<Props> = ({ heads, savedHeads, onChange, classConfig, facility, onFacilityFeeChange }) => {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [howOften, setHowOften] = useState(0);
@@ -71,7 +76,8 @@ export const StudentFeeStructureEditor: React.FC<Props> = ({ heads, savedHeads, 
     if (!heads) return [];
     return heads.map((h) => {
       const kind = facilityKindOf(h.head);
-      if (kind === 'transport') return { ...h, selected: !!facility.transportRequired, amount: facility.transportRequired ? Number(facility.transportMonthlyFee) || h.amount : h.amount };
+      if (kind === 'transport')
+        return { ...h, selected: !!facility.transportRequired, amount: facility.transportRequired && facility.transportMonthlyFee !== undefined && facility.transportMonthlyFee !== null ? Math.max(0, Number(facility.transportMonthlyFee) || 0) : h.amount };
       if (kind === 'hostel') return { ...h, selected: hostelActive && Number(facility.hostelMonthlyFee ?? h.amount) > 0, amount: hostelActive ? Number(facility.hostelMonthlyFee) || h.amount : h.amount };
       if (kind === 'mess') {
         const amt = hostelActive && facility.messMonthlyFee !== undefined ? Math.max(0, Number(facility.messMonthlyFee) || 0) : h.amount;
@@ -135,7 +141,10 @@ export const StudentFeeStructureEditor: React.FC<Props> = ({ heads, savedHeads, 
       {/* Fee heads */}
       <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white overflow-hidden">
         {shown.map((h) => {
-          const facilityHead = !!facilityKindOf(h.head);
+          const facilityKind = facilityKindOf(h.head);
+          const facilityHead = !!facilityKind;
+          // Facility amounts can be changed for this student (e.g. ₹400 transport where the stop fare is ₹600).
+          const facilityEditable = facilityHead && !!onFacilityFeeChange && h.selected;
           // Added for this student (or a class extra item): can be removed. Built-in heads are only switched off.
           const custom = h.id.startsWith('head-custom-') && !facilityHead;
           return (
@@ -157,9 +166,13 @@ export const StudentFeeStructureEditor: React.FC<Props> = ({ heads, savedHeads, 
                   </span>
                   <span className="block text-xs text-slate-500">
                     {facilityHead ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Lock className="w-3 h-3" /> Set in the {facilityKindOf(h.head) === 'transport' ? 'Transport' : 'Hostel'} section above
-                      </span>
+                      facilityEditable ? (
+                        <span>Monthly bill · this student's own amount (switch the facility on or off in the {facilityKind === 'transport' ? 'Transport' : 'Hostel'} section)</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" /> {h.selected ? 'Set' : 'Switch on'} in the {facilityKind === 'transport' ? 'Transport' : 'Hostel'} section above
+                        </span>
+                      )
                     ) : (
                       whenCharged(h)
                     )}
@@ -175,8 +188,12 @@ export const StudentFeeStructureEditor: React.FC<Props> = ({ heads, savedHeads, 
                     min={0}
                     step="1"
                     value={h.amount}
-                    disabled={facilityHead || !h.selected}
-                    onChange={(e) => update(h.id, { amount: Math.max(0, Number(e.target.value) || 0) })}
+                    disabled={facilityHead ? !facilityEditable : !h.selected}
+                    onChange={(e) => {
+                      const v = Math.max(0, Number(e.target.value) || 0);
+                      if (facilityKind && onFacilityFeeChange) onFacilityFeeChange(facilityKind as 'transport' | 'hostel' | 'mess', v);
+                      update(h.id, { amount: v });
+                    }}
                     className={`${inputCls} pl-7 text-right tabular-nums disabled:bg-slate-100 disabled:text-slate-500`}
                     aria-label={`${h.head} amount`}
                   />

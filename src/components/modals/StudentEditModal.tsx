@@ -990,12 +990,35 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                         <span>•</span>
                         <span>Driver: <strong className="text-slate-900">{formData.driverName || selectedRoute?.driverName || 'Not Set'} ({formData.driverContact || selectedRoute?.driverPhone || 'N/A'})</strong></span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-slate-600 font-medium">Monthly Fare:</span>
-                        <strong className="text-emerald-800 font-mono font-bold bg-white px-2 py-0.5 rounded border border-emerald-200">
-                          ₹{Number(formData.transportMonthlyFee || 0).toLocaleString('en-IN')} / mo
-                        </strong>
-                      </div>
+                      {(() => {
+                        const stop = availableStops.find((x) => x.id === formData.transportStopId) || availableStops.find((x) => x.stopName === formData.transportStopName);
+                        const standard = stop ? Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0) || 0 : null;
+                        const fare = Number(formData.transportMonthlyFee || 0);
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label htmlFor="edit-transport-fare" className="text-slate-600 font-medium">Monthly fare for this student (₹):</label>
+                            <input
+                              id="edit-transport-fare"
+                              type="number"
+                              min={0}
+                              value={formData.transportMonthlyFee ?? ''}
+                              onChange={(e) => setFormData({ ...formData, transportMonthlyFee: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                              className="w-24 px-2 py-1 border border-emerald-300 rounded bg-white font-mono font-bold text-emerald-800 text-xs"
+                            />
+                            {standard !== null && fare !== standard && (
+                              <button
+                                type="button"
+                                onClick={() => setFormData({ ...formData, transportMonthlyFee: standard })}
+                                className="text-[11px] text-blue-700 underline"
+                                title="Use the stop's standard fare"
+                              >
+                                Standard ₹{standard.toLocaleString('en-IN')}
+                              </button>
+                            )}
+                            {standard !== null && fare === standard && <span className="text-[11px] text-slate-500">Standard fare</span>}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 ) : (
@@ -1448,6 +1471,12 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                   hostelMonthlyFee: formData.hostelMonthlyFee,
                   messMonthlyFee: formData.messMonthlyFee,
                 }}
+                onFacilityFeeChange={(kind, amount) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    ...(kind === 'transport' ? { transportMonthlyFee: amount } : kind === 'hostel' ? { hostelMonthlyFee: amount } : { messMonthlyFee: amount }),
+                  }))
+                }
               />
             </div>
           )}

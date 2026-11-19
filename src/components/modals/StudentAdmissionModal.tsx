@@ -43,6 +43,7 @@ import { AdmissionSuccessPage } from './admission/AdmissionSuccessPage';
 import { FeeStructureStep } from './admission/FeeStructureStep';
 import { classSectionOptions, sectionForClass } from '../../utils/classSections';
 import { useFreshClasses } from '../../hooks/useFreshClasses';
+import { admissionSessionOptions } from '../../utils/academicSession';
 
 interface StudentAdmissionModalProps {
   isOpen: boolean;
@@ -1657,17 +1658,34 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
 
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Academic Session *</label>
-                      <select
-                        value={formData.academicSession}
-                        onChange={(e) => setFormData({ ...formData, academicSession: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium text-slate-800"
-                      >
-                        {api.getAcademicSessions().map((s) => (
-                          <option key={s.id} value={s.name}>
-                            {s.name} {s.status === 'ACTIVE' ? '(Current Active)' : ''}
-                          </option>
-                        ))}
-                      </select>
+                      {(() => {
+                        const current = api.getActiveAcademicSession()?.name || formData.academicSession;
+                        const opts = admissionSessionOptions(api.getAcademicSessions(), current);
+                        const chosen = opts.find((o) => o.name === formData.academicSession);
+                        return (
+                          <>
+                            <select
+                              value={formData.academicSession}
+                              onChange={(e) => {
+                                const next = opts.find((o) => o.name === e.target.value);
+                                if (!next) return;
+                                const start = next.upcoming ? next.startDate : new Date().toISOString().substring(0, 10);
+                                setFormData({ ...formData, academicSession: next.name, enrollmentDate: start, feeStartDate: start });
+                              }}
+                              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium text-slate-800"
+                            >
+                              {opts.map((o) => (
+                                <option key={o.name} value={o.name}>
+                                  {o.name} {o.upcoming ? '(next session · advance admission)' : '(current)'}
+                                </option>
+                              ))}
+                            </select>
+                            {chosen?.upcoming && (
+                              <p className="text-[11px] text-sky-700 mt-1">Saved as ADMITTED; becomes ACTIVE when {chosen.name} is activated (classes and fees from {chosen.startDate}).</p>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
 
                     <div>

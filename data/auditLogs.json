@@ -1,5 +1,38 @@
 [
   {
+    "id": "log-1795086239722-n1c5y",
+    "timestamp": "2026-11-19 11:03:59",
+    "userName": "System",
+    "role": "SYSTEM",
+    "action": "AUDIT_LOGS_ARCHIVED",
+    "entity": "AuditLog",
+    "entityId": "2026-04,2026-06,2026-08,2026-09,2026-10",
+    "ipAddress": "127.0.0.1",
+    "details": "Monthly audit archive written for 2026-04, 2026-06, 2026-08, 2026-09, 2026-10"
+  },
+  {
+    "id": "log-1795086059566-ouqraa",
+    "timestamp": "2026-11-19 11:00:59",
+    "userName": "SYSTEM_SCHEDULER",
+    "role": "SUPER_ADMIN",
+    "action": "PAYROLL_BEFORE_SALARY_START_REMOVED",
+    "entity": "StaffPayroll",
+    "entityId": "prune-1795086059566",
+    "ipAddress": "127.0.0.1",
+    "details": "Removed 42 unpaid salary record(s) dated before the staff member's \"Salary from\" date: pay-t-1791810473005-2026-08, pay-t-1791810473005-2026-07, pay-t-1791810473005-2026-06, pay-t-1791810473005-2026-05, pay-t-1791810473005-2026-04, pay-t-1791810425598-2026-04, pay-t-1791810398304-2026-08, pay-t-1791810425598-2026-08, pay-t-1791810398304-2026-07, pay-t-1791810425598-2026-07, pay-t-1791810398304-2026-06, pay-t-1791810425598-2026-06, pay-t-1791810398304-2026-05, pay-t-1791810425598-2026-05, pay-t-1791810398304-2026-04, pay-t-1791810398304-2026-09, pay-t-9-2026-05, pay-t-1790083831473-2026-05, pay-t-4-2026-05, pay-t-1789975305012-2026-06, pay-t-8-2026-06, pay-t-9-2026-06, pay-t-8-2026-05, pay-t-1789975305012-2026-05, pay-t-4-2026-04, pay-t-1790083831473-2026-04, pay-t-9-2026-04, pay-t-8-2026-04, pay-t-1789975305012-2026-04, pay-t-9-2026-08, pay-t-1790083831473-2026-08, pay-t-4-2026-08, pay-t-1791806377751-2026-09, pay-t-8-2026-08, pay-t-1790083831473-2026-06, pay-t-4-2026-06, pay-t-1789975"
+  },
+  {
+    "id": "log-1795086059594-emggiis",
+    "timestamp": "2026-11-19 11:00:59",
+    "userName": "SYSTEM_SCHEDULER",
+    "role": "SUPER_ADMIN",
+    "action": "AUTO_PAYROLL_GENERATED",
+    "entity": "StaffPayroll",
+    "entityId": "batch-1795086059594",
+    "ipAddress": "127.0.0.1",
+    "details": "Automatically generated 16 monthly staff payroll records with attendance-based deductions"
+  },
+  {
     "id": "log-fee-fp-1790772590093",
     "timestamp": "2026-10-25 12:44:15",
     "userName": "Mr. Vikram Sethi",

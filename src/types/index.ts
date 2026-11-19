@@ -272,6 +272,8 @@ export interface AttachedDocument {
 
 export type StudentStatus =
   | 'ACTIVE'
+  /** Admitted in advance for an upcoming session; becomes ACTIVE when that session is activated. */
+  | 'ADMITTED'
   | 'INACTIVE'
   | 'ON_LEAVE'
   | 'SUSPENDED'

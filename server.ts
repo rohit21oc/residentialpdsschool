@@ -165,7 +165,7 @@ import {
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staffRoles.ts';
-import { sameSession, inCurrentSession } from './src/utils/academicSession.ts';
+import { sameSession, inCurrentSession, sessionKey, sessionStartDate } from './src/utils/academicSession.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
 
@@ -7561,9 +7561,11 @@ async function startServer() {
     schoolSettings.currentAcademicSession = ses.name;
     ses.updatedAt = new Date().toISOString();
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    // Students admitted in advance for this session start now.
+    const activatedStudents = activateAdvanceAdmissionsServer(ses.name);
     logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_ACTIVATED', 'AcademicSession', id, `Activated academic session ${ses.name}`);
     broadcastRealtimeEvent('SESSION', 'ACTIVATE', ses, { academicSession: ses.name, description: `Activated academic session ${ses.name}` });
-    res.json({ success: true, activeSession: ses });
+    res.json({ success: true, activeSession: ses, activatedStudents });
   });
 
   app.delete(
@@ -7588,6 +7590,46 @@ async function startServer() {
     broadcastRealtimeEvent('SESSION', 'DELETE', { id }, { description: `Deleted academic session ${ses.name}` });
     res.json({ success: true });
   });
+
+  // ---- Advance admission (next session) ----
+  // A session whose start year is after the current session's.
+  function isUpcomingSessionServer(name?: string): boolean {
+    const cur = Number(sessionKey(schoolSettings.currentAcademicSession || '2026-2027'));
+    const ask = Number(sessionKey(name));
+    return Number.isFinite(cur) && Number.isFinite(ask) && ask > cur;
+  }
+  function sessionStartDateServer(name?: string): string {
+    const ses = (schoolSettings.academicSessions || []).find((x: any) => sameSession(x?.name, name));
+    return sessionStartDate(name, ses?.startDate) || todayIstServer();
+  }
+  /** ADMITTED students of `sessionName` become ACTIVE; their first month is billed. Returns how many. */
+  function activateAdvanceAdmissionsServer(sessionName: string): number {
+    let n = 0;
+    const now = new Date().toISOString();
+    const newBills: FeeLedgerEntry[] = [];
+    for (const st of students) {
+      if (st.status !== 'ADMITTED' || !sameSession(st.academicSession, sessionName)) continue;
+      st.status = 'ACTIVE';
+      (st as any).updatedAt = now;
+      n++;
+      try {
+        const bill = createEnrollmentMonthInvoiceServer(st);
+        if (bill) newBills.push(bill);
+      } catch {
+        /* the monthly engine bills it later */
+      }
+      if (mongoService.isConnected()) mongoService.updateStudent(st.id, st).catch(() => {});
+    }
+    if (n) {
+      persistentStorage.saveStudentsToDisk(students);
+      if (newBills.length) {
+        feeLedgers.unshift(...newBills);
+        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+        if (mongoService.isConnected()) newBills.forEach((b) => mongoService.insertFeeLedger(b).catch(() => {}));
+      }
+    }
+    return n;
+  }
 
   // Helper function for building dynamic executive dashboard summary
   const buildExecutiveDashboardSummary = (req: Request) => {
@@ -8921,7 +8963,7 @@ async function startServer() {
     'passwordResetTokenHash', 'passwordResetLinkToken', 'passwordResetExpires', 'passwordResetEmail',
     'failedLoginAttempts', 'lockoutUntil',
   ];
-  const VALID_STUDENT_STATUSES: StudentStatus[] = ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'];
+  const VALID_STUDENT_STATUSES: StudentStatus[] = ['ACTIVE', 'ADMITTED', 'INACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'];
   const VALID_GENDERS = ['MALE', 'FEMALE', 'OTHER'];
 
   function stripStudentSecrets<T extends Record<string, any>>(record: T): T {
@@ -9413,6 +9455,17 @@ async function startServer() {
       const known = (schoolSettings.academicSessions || []).map((x: any) => x?.name).filter(Boolean);
       const asked = String(studentData.academicSession || '').trim();
       studentData.academicSession = asked && known.some((k: string) => sameSession(k, asked)) ? known.find((k: string) => sameSession(k, asked)) : current;
+      // Advance admission: a session after the current one. The student is saved as ADMITTED (not in
+      // today's rosters, attendance or monthly bills) and becomes ACTIVE when that session is activated.
+      // Classes and fees start on the session's start date.
+      if (isUpcomingSessionServer(studentData.academicSession)) {
+        const start = sessionStartDateServer(studentData.academicSession);
+        studentData.status = 'ADMITTED';
+        if (!studentData.enrollmentDate || String(studentData.enrollmentDate) < start) studentData.enrollmentDate = start;
+        if (!studentData.feeStartDate || String(studentData.feeStartDate) < start) studentData.feeStartDate = studentData.enrollmentDate;
+      } else if (String(studentData.status || '').toUpperCase() === 'ADMITTED') {
+        studentData.status = 'ACTIVE';
+      }
     }
 
     // The create endpoint never updates an existing record (use PUT /api/students/:id for edits).
@@ -9748,7 +9801,8 @@ async function startServer() {
     }
 
     // The enrollment month's fee is collected on admission day (e.g. enrolled 01-11-2026 -> November bill now).
-    try {
+    // Advance admissions get it when their session is activated.
+    if (newStudent.status !== 'ADMITTED') try {
       const enrollmentMonthLedger = createEnrollmentMonthInvoiceServer(newStudent);
       if (enrollmentMonthLedger) {
         feeLedgers.unshift(enrollmentMonthLedger);
@@ -23342,6 +23396,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (pickupTime !== undefined && String(pickupTime).trim()) stop.pickupTime = String(pickupTime).trim();
     if (dropTime !== undefined && String(dropTime).trim()) stop.dropTime = String(dropTime).trim();
 
+    // Fare before this change: students paying it follow the new fare; a custom (concession) fare stays.
+    const oldStopFare = Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0) || 0;
     if (monthlyFare !== undefined || fare !== undefined || fee !== undefined) {
       const effectiveFare = Number(monthlyFare ?? fare ?? fee) || 0;
       stop.monthlyFare = effectiveFare;
@@ -23370,10 +23426,14 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       // Students on this stop only: by stop id, or by name for older records that have no stop id.
       if (s.transportRouteId === route.id && (s.transportStopId === stopId || (!s.transportStopId && oldStopName && s.transportStopName === oldStopName))) {
         s.transportStopName = stop.stopName;
-        s.transportMonthlyFee = stop.monthlyFare;
-        if (s.feeProfile?.feeHeads) {
-          const tfHead = s.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
-          if (tfHead) tfHead.amount = stop.monthlyFare;
+        const cur = s.transportMonthlyFee;
+        const onStandardFare = cur === undefined || cur === null || (cur as any) === '' || Number(cur) === oldStopFare;
+        if (onStandardFare) {
+          s.transportMonthlyFee = stop.monthlyFare;
+          if (s.feeProfile?.feeHeads) {
+            const tfHead = s.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+            if (tfHead) tfHead.amount = stop.monthlyFare;
+          }
         }
         studentsUpdated = true;
       }
