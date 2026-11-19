@@ -867,3 +867,9 @@
 - `PublicHeroCarousel`: each slide shows for 3 seconds (was 6.5 s), then the next photo fades in (0.9 s fade), looping.
 - It no longer stops while the mouse is over the hero (on a desktop the pointer usually rests there, so it looked stuck) or after a click on a dot/button. It pauses only while a keyboard user is on its buttons.
 - **Verified (browser, mouse over the hero):** slide 1 → 2 → 3 → 4 changes at 3-second intervals.
+
+## Phase 66 — Login: "Database unavailable. Authentication service is temporarily offline"
+- **Cause in the code:** at server start Mongoose got only 3 s to reach Atlas. On a slow start the attempt failed, the storage layer marked MongoDB as failed *permanently*, and every later reconnect was skipped — so login (which needs the database) answered "temporarily offline" until the server was restarted, even after Atlas was reachable again.
+- **Fix:** 10 s to connect; a failed attempt is no longer permanent (only a wrong user/password is); a background loop retries both database connections every 20 s while they are down; `isReady()` is true whenever Mongoose is connected. Login, when the database is down, first tries to reconnect (up to ~12 s) and only then refuses, with a clearer message ("The school server cannot reach its database right now. Please try again in a minute.", `code: DB_UNAVAILABLE`) and the reason in the server log.
+- **`GET /api/health`** now shows `database: { configured, connected, mongoose, native, error }` (password removed from the error) so the cause can be seen from a browser.
+- **Verified:** server started with an unreachable MongoDB → health shows `ECONNREFUSED`, the server keeps retrying, login answers the new message in ~10 s, no password in logs.

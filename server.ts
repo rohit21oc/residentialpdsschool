@@ -2146,8 +2146,17 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (req: Request, res: Response) => {
+    const mongoStatus = mongoService.getStatus();
     res.json({
       status: 'UP',
+      // Login needs both connections. `error` has the password removed.
+      database: {
+        configured: !!process.env.MONGODB_URI,
+        connected: mongoService.isConnected() && mongoose.connection.readyState === 1,
+        mongoose: ['disconnected', 'connected', 'connecting', 'disconnecting'][mongoose.connection.readyState] || String(mongoose.connection.readyState),
+        native: mongoService.isConnected() ? 'connected' : 'disconnected',
+        error: mongoService.isConnected() && mongoose.connection.readyState === 1 ? null : persistentStorage.lastDbError || String(mongoStatus.error || '').replace(/mongodb(\+srv)?:\/\/[^@\s]*@/gi, 'mongodb$1://***@') || null,
+      },
       application: 'Single School Management System (SMS)',
       school: schoolSettings.schoolName,
       code: schoolSettings.schoolCode,
@@ -2531,11 +2540,18 @@ async function startServer() {
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
   app.post('/api/auth/login', loginThrottleGuard, async (req: Request, res: Response) => {
     try {
-      // Fail securely if database is unavailable
-      if (!mongoService.isConnected() || (mongoose.connection && mongoose.connection.readyState !== 1)) {
+      // Database down? Try to reconnect now (up to ~12 s) before giving up, instead of failing at once.
+      const dbUp = () => mongoService.isConnected() && mongoose.connection.readyState === 1;
+      if (!dbUp()) {
+        await Promise.race([persistentStorage.ensureConnected(true).catch(() => {}), new Promise((r) => setTimeout(r, 12000))]);
+      }
+      // Fail securely if database is still unavailable
+      if (!dbUp()) {
+        console.warn('[Auth] Login refused: database not reachable.', persistentStorage.lastDbError || mongoService.getStatus().error || '');
         return res.status(503).json({
           success: false,
-          error: 'Database unavailable. Authentication service is temporarily offline.',
+          error: 'The school server cannot reach its database right now. Please try again in a minute.',
+          code: 'DB_UNAVAILABLE',
         });
       }
 
