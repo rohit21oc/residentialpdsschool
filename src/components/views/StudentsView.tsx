@@ -300,17 +300,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [activeCertMenuId, setActiveCertMenuId] = useState<string | null>(null);
 
   // Available academic sessions / admission years from data
-  const availableYears = useMemo(() => {
-    const years = new Set<string>();
-    years.add(settings.currentAcademicSession || '2026-2027');
-    teacherScopedStudents.forEach((s) => {
-      if (s.academicSession) years.add(s.academicSession);
-      if (s.admissionDate) {
-        const year = s.admissionDate.substring(0, 4);
-        years.add(`${year}-${Number(year) + 1}`);
-      }
+  // Session filter options = the academic sessions set up in School Settings (newest first), not years
+  // guessed from admission dates or whatever text a record holds. Sessions found on students but not set
+  // up are listed after them so those students can still be found.
+  const sessionKey = (name?: string | null) => {
+    const m = String(name ?? '').match(/(\d{4})/);
+    return m ? m[1] : String(name ?? '').trim().toLowerCase();
+  };
+  const sessionOptions = useMemo(() => {
+    const setUp = api
+      .getAcademicSessions()
+      .map((x) => ({ name: x.name, startDate: x.startDate, endDate: x.endDate, current: x.status === 'ACTIVE' }))
+      // Newest first by the session's own year (start dates can be entered wrongly).
+      .sort((a, b) => sessionKey(b.name).localeCompare(sessionKey(a.name), 'en', { numeric: true }));
+    const known = new Set(setUp.map((x) => sessionKey(x.name)));
+    const extra = new Map<string, string>();
+    teacherScopedStudents.forEach((st) => {
+      const k = sessionKey(st.academicSession);
+      if (st.academicSession && !known.has(k) && !extra.has(k)) extra.set(k, st.academicSession);
     });
-    return Array.from(years).sort().reverse();
+    return { setUp, extra: Array.from(extra.values()).sort().reverse() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherScopedStudents, settings.currentAcademicSession]);
 
   // Statistics calculation for the dashboard metrics
@@ -370,8 +380,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       const matchesStatus = selectedStatus === 'ALL' || s.status === selectedStatus;
       const matchesYear =
         selectedYear === 'ALL' ||
-        s.academicSession === selectedYear ||
-        (s.admissionDate && s.admissionDate.startsWith(selectedYear.split('-')[0]));
+        // Enrolled in that session ("2026-27" = "2026-2027"); a record without a session counts by its
+        // admission date falling inside the session's dates.
+        (s.academicSession
+          ? sessionKey(s.academicSession) === sessionKey(selectedYear)
+          : (() => {
+              const ses = sessionOptions.setUp.find((x) => sessionKey(x.name) === sessionKey(selectedYear));
+              const d = String(s.admissionDate || '').slice(0, 10);
+              return !!ses?.startDate && !!ses?.endDate && d >= ses.startDate && d <= ses.endDate;
+            })());
 
       let matchesSubject = true;
       if (selectedSubject !== 'ALL') {
@@ -392,7 +409,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear && matchesSubject;
     });
-  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments]);
+  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments, sessionOptions]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -1081,14 +1098,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <select
               value={selectedYear}
               onChange={(e) => setSelectedYear(e.target.value)}
+              aria-label="Academic session"
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
             >
-              <option value="ALL">All Admission Years</option>
-              {availableYears.map((yr) => (
-                <option key={yr} value={yr}>
-                  Session {yr}
+              <option value="ALL">All sessions</option>
+              {sessionOptions.setUp.map((ses) => (
+                <option key={ses.name} value={ses.name}>
+                  Session {ses.name}
+                  {ses.current ? ' (current)' : ''}
                 </option>
               ))}
+              {sessionOptions.extra.length > 0 && (
+                <optgroup label="Not set up in School Settings">
+                  {sessionOptions.extra.map((name) => (
+                    <option key={name} value={name}>
+                      Session {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
         </div>
