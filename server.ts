@@ -165,6 +165,7 @@ import {
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staffRoles.ts';
+import { sameSession, inCurrentSession } from './src/utils/academicSession.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
 
@@ -7591,13 +7592,8 @@ async function startServer() {
   // Helper function for building dynamic executive dashboard summary
   const buildExecutiveDashboardSummary = (req: Request) => {
     const currentSession = (req.query.academicSession as string) || schoolSettings.currentAcademicSession || '2026-2027';
-    const matchSession = (sess?: string): boolean => {
-      if (!sess) return true;
-      const s1 = sess.replace(/[\s-]/g, '').toLowerCase();
-      const s2 = currentSession.replace(/[\s-]/g, '').toLowerCase();
-      if (s1 === s2) return true;
-      return s1.slice(0, 4) === s2.slice(0, 4);
-    };
+    // Same rule as the Students module (src/utils/academicSession.ts).
+    const matchSession = (sess?: string): boolean => !sess || sameSession(sess, currentSession);
 
     // Current Date & Day — school timezone (Asia/Kolkata), not the server's UTC date.
     const requestedDate = req.query.date ? String(req.query.date).trim() : '';
@@ -7609,9 +7605,7 @@ async function startServer() {
     const todayDay = dayNames[dateObj.getUTCDay()];
 
     // 1. ACTIVE STUDENTS (Enrolled & Active in Session)
-    const activeStudents = students.filter(
-      (s) => s.status === 'ACTIVE' && (!s.academicSession || matchSession(s.academicSession))
-    );
+    const activeStudents = students.filter((s) => s.status === 'ACTIVE' && inCurrentSession(s, currentSession));
     const activeStudentIdSet = new Set(activeStudents.map((s) => s.id));
 
     // 2. ACTIVE CLASSES ONLY — decided by each class's status in the database (no class names hardcoded).
@@ -9411,6 +9405,16 @@ async function startServer() {
     const currentClass = validation.cls!;
     studentData.section = validation.section;
 
+    // Academic session: the current one unless the form chose another session the school has set up
+    // (advance admission). An unknown session, sent by a browser holding an old copy of the settings,
+    // is replaced by the current session (such students were missing from the Dashboard count).
+    {
+      const current = schoolSettings.currentAcademicSession || '2026-2027';
+      const known = (schoolSettings.academicSessions || []).map((x: any) => x?.name).filter(Boolean);
+      const asked = String(studentData.academicSession || '').trim();
+      studentData.academicSession = asked && known.some((k: string) => sameSession(k, asked)) ? known.find((k: string) => sameSession(k, asked)) : current;
+    }
+
     // The create endpoint never updates an existing record (use PUT /api/students/:id for edits).
     if (studentData.id && students.some((s) => s.id === studentData.id)) {
       return res.status(409).json({ success: false, error: 'This student record already exists. Refresh the page to see it.', code: 'STUDENT_EXISTS' });
@@ -9951,6 +9955,43 @@ async function startServer() {
   });
 
   // Update student endpoint (supports both PUT and PATCH)
+  /**
+   * Moves students saved under another academic session to the current session (only their session
+   * field and fee profile session; classes, bills and marks are not changed). Used by Students →
+   * "students saved in another session", so the Students module and the Dashboard count them alike.
+   */
+  app.post('/api/students/move-to-current-session', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN']), async (req: Request, res: Response) => {
+    const ids: string[] = Array.isArray(req.body?.studentIds) ? req.body.studentIds.map(String).slice(0, 5000) : [];
+    if (!ids.length) return res.status(400).json({ success: false, error: 'Choose at least one student.' });
+    const current = schoolSettings.currentAcademicSession || '2026-2027';
+    const actor = (req as any).currentUser as User | undefined;
+    const moved: { id: string; name: string; from: string }[] = [];
+    for (const id of ids) {
+      const st = students.find((x) => x.id === id);
+      if (!st || !st.academicSession || sameSession(st.academicSession, current)) continue;
+      const from = st.academicSession;
+      st.academicSession = current;
+      if (st.feeProfile && typeof st.feeProfile === 'object') (st.feeProfile as any).academicSession = current;
+      (st as any).updatedAt = new Date().toISOString();
+      moved.push({ id: st.id, name: st.name, from });
+      await persistentStorage.saveStudent(st);
+      if (mongoService.isConnected()) await mongoService.updateStudent(st.id, st).catch(() => null);
+    }
+    if (moved.length) {
+      persistentStorage.saveStudentsToDisk(students);
+      logAudit(
+        actor?.name || 'Administrator',
+        (actor?.role as UserRole) || 'SCHOOL_ADMIN',
+        'STUDENT_SESSION_CORRECTED',
+        'Student',
+        moved.map((m) => m.id).join(',').slice(0, 500),
+        `Moved ${moved.length} student(s) to session ${current}: ` + moved.slice(0, 20).map((m) => `${m.name} (${m.from})`).join(', ')
+      );
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', { sessionCorrected: moved.length }, { description: `Moved ${moved.length} student(s) to session ${current}` });
+    }
+    res.json({ success: true, moved: moved.length, session: current, students: moved });
+  });
+
   const handleStudentUpdate = async (req: Request, res: Response) => {
     const { id } = req.params;
 
