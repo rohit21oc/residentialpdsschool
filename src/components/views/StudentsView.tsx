@@ -49,6 +49,7 @@ import { navigate } from '../../services/routerService';
 import { ParentStudentsView } from '../parent/ParentStudentsView';
 import { PromoteClassModal } from '../modals/PromoteClassModal';
 import { classSectionOptions } from '../../utils/classSections';
+import { countStudents } from '../../utils/academicSession';
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -111,6 +112,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [selectedSection, setSelectedSection] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedYear, setSelectedYear] = useState('ALL');
+  // "Show them" on the other-session notice: list only active students saved in another session.
+  const [sessionIssueOnly, setSessionIssueOnly] = useState(false);
+  const [movingSession, setMovingSession] = useState(false);
 
   // Load the list from the server when the page opens (for every role). Until it arrives the table
   // shows a loading state, not "no students found".
@@ -315,14 +319,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Statistics calculation for the dashboard metrics
   const stats = useMemo(() => {
-    const total = teacherScopedStudents.length;
-    const active = teacherScopedStudents.filter((s) => s.status === 'ACTIVE').length;
-    const inactive = teacherScopedStudents.filter(
-      (s) => s.status === 'INACTIVE' || s.status === 'SUSPENDED' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED'
-    ).length;
-    const newlyAdmitted = teacherScopedStudents.filter(
-      (s) => s.academicSession === settings.currentAcademicSession || (s.admissionDate && s.admissionDate.startsWith('2026'))
-    ).length;
+    // Same rule as the Dashboard: students of the current academic session. ACTIVE students saved
+    // under another session are listed separately (before, they were counted here but not on the
+    // Dashboard, so the two pages showed different numbers).
+    const currentSession = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
+    const counts = countStudents(teacherScopedStudents, currentSession, api.getActiveAcademicSession()?.startDate);
+    const { total, active, inactive, newlyAdmitted } = counts;
 
     // Class-wise count
     const classCountMap: Record<string, number> = {};
@@ -344,6 +346,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       newlyAdmitted,
       classCountMap,
       sectionCountMap,
+      currentSession,
+      otherSession: counts.otherSession,
+      otherSessionIds: counts.otherSessionIds,
     };
   }, [teacherScopedStudents, availableClasses, settings.currentAcademicSession]);
 
@@ -390,9 +395,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         }
       }
 
-      return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear && matchesSubject;
+      const matchesSessionIssue = !sessionIssueOnly || stats.otherSessionIds.includes(s.id);
+      return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear && matchesSubject && matchesSessionIssue;
     });
-  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments]);
+  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments, sessionIssueOnly, stats]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -401,6 +407,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setSelectedSubject('ALL');
     setSelectedStatus('ALL');
     setSelectedYear('ALL');
+    setSessionIssueOnly(false);
   };
 
   const handleToggleSelectAll = () => {
@@ -826,7 +833,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   {isTeacher ? 'My Students' : 'Student Management'}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                  {filteredStudents.length} {isTeacher ? 'Assigned' : 'Total Enrolled'}
+                  {isTeacher ? `${filteredStudents.length} Assigned` : `${stats.total} enrolled in ${stats.currentSession}`}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
@@ -934,7 +941,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </span>
             <span className="text-2xl font-bold text-slate-900 mt-0.5 block">{stats.total}</span>
             <span className="text-[10px] text-slate-500">
-              Across {availableClasses.length} {isTeacher ? 'Assigned Classes' : 'Academic Classes'}
+              Session {stats.currentSession} · {availableClasses.length} {isTeacher ? 'assigned classes' : 'classes'}
             </span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center">
@@ -948,7 +955,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Active Students</span>
             <span className="text-2xl font-bold text-emerald-800 mt-0.5 block">{stats.active}</span>
             <span className="text-[10px] text-emerald-600">
-              {stats.total > 0 ? Math.round((stats.active / stats.total) * 100) : 0}% active attendance rate
+              {stats.total > 0 ? Math.round((stats.active / stats.total) * 100) : 0}% of this session's students
             </span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
@@ -973,7 +980,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           <div>
             <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Newly Admitted</span>
             <span className="text-2xl font-bold text-indigo-900 mt-0.5 block">{stats.newlyAdmitted}</span>
-            <span className="text-[10px] text-indigo-600">Session {settings.currentAcademicSession}</span>
+            <span className="text-[10px] text-indigo-600">Admitted in session {stats.currentSession}</span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center">
             <Sparkles className="w-5 h-5" />
@@ -981,12 +988,62 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         </div>
       </div>
 
+      {/* Active students saved under another academic session: not in the counts above or on the Dashboard */}
+      {stats.otherSessionIds.length > 0 && !isTeacher && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+          <div className="flex-1 text-sm text-amber-950">
+            <b>{stats.otherSessionIds.length} active student{stats.otherSessionIds.length === 1 ? ' is' : 's are'} saved in another session</b> (
+            {stats.otherSession.map((o) => `${o.session}: ${o.count}`).join(', ')}), so {stats.otherSessionIds.length === 1 ? 'it is' : 'they are'} not counted
+            in session {stats.currentSession} here or on the Dashboard.
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStatus('ACTIVE');
+                setSessionIssueOnly(true);
+              }}
+              className="ml-1 font-semibold underline"
+            >
+              Show {stats.otherSessionIds.length === 1 ? 'it' : 'them'}
+            </button>
+          </div>
+          {['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(userRole) && (
+            <button
+              type="button"
+              disabled={movingSession}
+              onClick={async () => {
+                if (!window.confirm(`Move ${stats.otherSessionIds.length} student(s) to session ${stats.currentSession}? Only their session is changed; class, fees and marks stay as they are.`)) return;
+                setMovingSession(true);
+                const r = await api.moveStudentsToCurrentSession(stats.otherSessionIds);
+                setMovingSession(false);
+                setSessionIssueOnly(false);
+                setToastMessage({ type: r.success ? 'success' : 'error', text: r.success ? `${r.moved} student(s) moved to session ${r.session}.` : r.error || 'Could not move the students.' });
+                setTimeout(() => setToastMessage(null), 5000);
+                setStudents(api.getStudents());
+              }}
+              className="shrink-0 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-60"
+            >
+              {movingSession ? 'Moving…' : `Move to ${stats.currentSession}`}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-slate-600" />
             <span className="text-xs font-bold text-slate-800">Search & Multi-Criteria Filters</span>
+            {sessionIssueOnly && (
+              <button
+                type="button"
+                onClick={() => setSessionIssueOnly(false)}
+                className="ml-1 inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-semibold px-2 py-0.5 hover:bg-amber-200"
+              >
+                Only students saved in another session <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
           {isFiltered && (
             <button

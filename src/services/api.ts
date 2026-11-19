@@ -5009,6 +5009,23 @@ class SchoolApiService {
    * to the new times of its period. Throws the server's message when it refuses, instead of keeping an
    * unsaved copy in this browser as before.
    */
+  /** Moves students saved under another academic session to the current one (server checks the role). */
+  async moveStudentsToCurrentSession(studentIds: string[]): Promise<{ success: boolean; moved?: number; session?: string; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/students/move-to-current-session'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ studentIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.success === false) return { success: false, error: data?.error || 'Could not move the students.' };
+      await this.syncStudents().catch(() => null);
+      return { success: true, moved: Number(data.moved) || 0, session: data.session };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Network error.' };
+    }
+  }
+
   async updateTimetableConfigAsync(updates: {
     workingDays?: string[];
     periods?: TimetablePeriodConfig[];
