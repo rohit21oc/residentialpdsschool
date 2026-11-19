@@ -5,7 +5,7 @@ import { FeePayment, SchoolSettings, Student, FeeLedgerEntry } from '../../types
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
 import { numberToIndianWords } from '../../utils/numberToWords';
-import { exportReceiptToPdf, formatPaymentMethod, getLogoBase64Async } from '../../utils/receiptPdfExporter';
+import { exportReceiptToPdf, formatPaymentMethod, getLogoBase64Async, dueBillOf } from '../../utils/receiptPdfExporter';
 import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 // Re-export numberToIndianWords for backwards compatibility across other modals
@@ -37,6 +37,8 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
   logoBase64,
 }) => {
   const isSchoolCopy = copyType === 'SCHOOL COPY';
+  // Unpaid / overdue bill shown in this same layout (see ledgerToDueBill): amount = still due.
+  const due = dueBillOf(payment);
   const paidAmount = Number(payment.amount) || 0;
   // Only what was added or taken off at this payment. A late fee the bill already carries is one of its heads
   // below, so falling back to ledger.fine here printed it twice.
@@ -63,7 +65,7 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
       : [
           ...rawBreakdownItems.slice(0, 4),
           {
-            head: `Other Sundry Fees (${rawBreakdownItems.length - 4} Heads)`,
+            head: (payment as any).dueBillCount ? `Other pending bills (${rawBreakdownItems.length - 4})` : `Other Sundry Fees (${rawBreakdownItems.length - 4} Heads)`,
             amount: rawBreakdownItems
               .slice(4)
               .reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
@@ -190,18 +192,18 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 gap-1.5 sm:gap-2 p-2 sm:p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[9.5px] sm:text-[9px] print:text-[9px] mb-1.5">
           {/* Row 1 */}
           <div>
-            <span className="text-slate-500 block text-[8px] leading-tight">Receipt No.</span>
+            <span className="text-slate-500 block text-[8px] leading-tight">{due.isDue ? 'Bill / Invoice No.' : 'Receipt No.'}</span>
             <strong className="text-blue-950 font-mono font-bold text-[9.5px] break-all block">
-              {payment.receiptNumber || 'REC-N/A'}
+              {due.isDue ? invoiceNumStr : payment.receiptNumber || 'REC-N/A'}
             </strong>
-            {invoiceNumStr && invoiceNumStr !== 'INV-AUTO' && (
+            {!due.isDue && invoiceNumStr && invoiceNumStr !== 'INV-AUTO' && (
               <span className="text-slate-600 font-mono text-[8px] break-all block leading-tight mt-0.5">Invoice {invoiceNumStr}</span>
             )}
           </div>
           <div>
-            <span className="text-slate-500 block text-[8px] leading-tight">Date of Deposit</span>
+            <span className="text-slate-500 block text-[8px] leading-tight">{due.isDue ? 'Due Date' : 'Date of Deposit'}</span>
             <strong className="text-slate-900 font-semibold truncate block">
-              {payment.paymentDate || 'N/A'}
+              {due.isDue ? due.dueDate || '—' : payment.paymentDate || 'N/A'}
             </strong>
           </div>
           <div>
@@ -227,8 +229,8 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           {/* Row 2 */}
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Payment Mode</span>
-            <strong className="text-emerald-800 font-bold block truncate">
-              {paymentModeStr}
+            <strong className={`font-bold block truncate ${due.isDue ? 'text-red-700' : 'text-emerald-800'}`}>
+              {due.isDue ? 'Not paid yet' : paymentModeStr}
             </strong>
           </div>
           <div>
@@ -237,7 +239,7 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
               className="text-slate-900 font-mono font-bold truncate block text-[9px] sm:text-[9.5px] print:text-[8.5px]"
               title={transactionRefStr}
             >
-              {transactionRefStr}
+              {due.isDue ? '—' : transactionRefStr}
             </strong>
           </div>
           <div>
@@ -254,8 +256,8 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           </div>
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Payment Status</span>
-            <strong className={`font-bold block truncate ${balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-              {balanceDue > 0 ? 'PART PAID' : 'PAID / CLEARED'}
+            <strong className={`font-bold block truncate ${due.isDue ? 'text-red-700' : balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+              {due.isDue ? due.status : balanceDue > 0 ? 'PART PAID' : 'PAID / CLEARED'}
             </strong>
           </div>
         </div>
@@ -281,7 +283,7 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
                     {item.head}
                   </td>
                   <td className="p-1 border-r border-slate-300 text-center text-slate-600 text-[8.5px] truncate max-w-[80px] sm:max-w-[100px]">
-                    {periodLabel}
+                    {(item as any).period || periodLabel}
                   </td>
                   <td className="p-1 text-right font-semibold text-slate-900 font-mono text-[9px] sm:text-[9.5px]">
                     ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
@@ -315,8 +317,18 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
                 </tr>
               )}
 
+              {due.isDue && due.alreadyPaid > 0 && (
+                <tr className="border-b border-slate-200 text-emerald-800">
+                  <td className="p-1 border-r border-slate-300 text-center text-[8.5px]">-</td>
+                  <td colSpan={2} className="p-1 border-r border-slate-300 font-medium">
+                    Less: already paid
+                  </td>
+                  <td className="p-1 text-right font-bold font-mono">-₹{due.alreadyPaid.toLocaleString('en-IN')}</td>
+                </tr>
+              )}
+
               {/* Bill total, when this payment covers only part of the heads above */}
-              {Math.abs(itemsTotal - discountAmount + fineAmount - paidAmount) > 0.5 && (
+              {!due.isDue && Math.abs(itemsTotal - discountAmount + fineAmount - paidAmount) > 0.5 && (
                 <tr className="border-b border-slate-200">
                   <td colSpan={3} className="p-1 border-r border-slate-300 text-right text-[9px] text-slate-600">
                     Bill total:
@@ -330,9 +342,9 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
               {/* Total Row */}
               <tr className="bg-slate-100 font-bold border-t border-slate-400">
                 <td colSpan={3} className="p-1 border-r border-slate-300 text-right text-[9.5px]">
-                  Total Amount Deposited:
+                  {due.isDue ? 'Amount Due (to be paid):' : 'Total Amount Deposited:'}
                 </td>
-                <td className="p-1 text-right text-[10.5px] font-black text-emerald-800 font-mono">
+                <td className={`p-1 text-right text-[10.5px] font-black font-mono ${due.isDue ? 'text-red-700' : 'text-emerald-800'}`}>
                   ₹{paidAmount.toLocaleString('en-IN')}
                 </td>
               </tr>
@@ -367,10 +379,12 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
       <div className="flex items-end justify-between pt-1 border-t border-slate-300 text-[8px] text-slate-500 mt-auto">
         <div>
           <p className="italic leading-tight">
-            * Computer generated receipt. Retain this receipt for income tax deduction & school records.
+            {due.isDue
+              ? '* Fee demand slip (unpaid). This is not a payment receipt. Please pay by the due date.'
+              : '* Computer generated receipt. Retain this receipt for income tax deduction & school records.'}
           </p>
           <p className="text-[7.5px] text-slate-400 mt-0.5">
-            Collected by: {payment.collectedBy || 'Accounts Office'} • System Verified
+            {due.isDue ? `Issued by: Accounts Office • ${new Date().toISOString().slice(0, 10)}` : `Collected by: ${payment.collectedBy || 'Accounts Office'} • System Verified`}
           </p>
         </div>
 
@@ -433,12 +447,15 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
       }
 
       // 2. Fetch live ledger from server by receiptNumber or studentId
-      api.fetchFeeLedgers({
+      // A combined unpaid bill (several invoices) has no single ledger.
+      if (!((payment as any).isDueBill && !(payment as any).ledgerId)) api.fetchFeeLedgers({
         receiptNumber: payment.receiptNumber,
         studentId: payment.studentId,
       }).then((ledgers) => {
-        const match =
-          (ledgers || []).find(
+        const dueLedgerId = (payment as any).isDueBill ? (payment as any).ledgerId : '';
+        const match = dueLedgerId
+          ? (ledgers || []).find((l) => l.id === dueLedgerId)
+          : (ledgers || []).find(
             (l) =>
               (payment.receiptNumber &&
                 (l.receiptNumber === payment.receiptNumber || (l as any).invoiceNumber === payment.receiptNumber)) ||
@@ -488,8 +505,10 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
 
   // Resolve associated ledger
   const allLedgers = api.getFeeLedgersSync();
-  const resolvedLedger =
-    fetchedLedger ||
+  const combinedDueBill = !!(effectivePayment as any).isDueBill && !(effectivePayment as any).ledgerId;
+  const resolvedLedger = combinedDueBill
+    ? null
+    : fetchedLedger ||
     allLedgers.find(
       (l) =>
         (effectivePayment.ledgerId && (l.id === effectivePayment.ledgerId || (l as any)._id === effectivePayment.ledgerId)) ||
@@ -545,7 +564,9 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                   <h3 className="text-xs sm:text-sm font-bold font-mono tracking-tight text-white truncate">
-                    Fee Receipt #{effectivePayment.receiptNumber}
+                    {(effectivePayment as any).isDueBill
+                      ? `Unpaid Fee Bill #${(effectivePayment as any).invoiceNumber || ''}`
+                      : `Fee Receipt #${effectivePayment.receiptNumber}`}
                   </h3>
                   <span className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] bg-emerald-500/20 text-emerald-300 font-semibold whitespace-nowrap">
                     2-Copy A4 Slip
@@ -595,8 +616,8 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
                 title="Print 1-page A4 document (School & Student Copy)"
               >
                 <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden md:inline">Print A4 Receipt (2 Copies)</span>
-                <span className="md:hidden">Print Receipt</span>
+                <span className="hidden md:inline">{(effectivePayment as any).isDueBill ? 'Print A4 Bill (2 Copies)' : 'Print A4 Receipt (2 Copies)'}</span>
+                <span className="md:hidden">{(effectivePayment as any).isDueBill ? 'Print Bill' : 'Print Receipt'}</span>
               </button>
 
               {/* Close Button on Tablet & PC */}

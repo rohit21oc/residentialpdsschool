@@ -15,6 +15,90 @@ export interface ReceiptPdfParams {
 }
 
 /**
+ * Unpaid / overdue bill printed in the receipt's own layout (a fee demand slip). Built from a ledger
+ * entry: `amount` is what is still due, `isDueBill` switches the labels (Bill No., Due Date,
+ * Amount Due, UNPAID / OVERDUE).
+ */
+export function ledgerToDueBill(ledger: FeeLedgerEntry, student?: Student | null): FeePayment {
+  const total = Number(ledger.total ?? ledger.totalAmount ?? ledger.amount ?? 0) || 0;
+  const paid = Number(ledger.paidAmount || 0) || 0;
+  const due = Math.max(0, Number(ledger.pendingAmount ?? total - paid) || 0);
+  const overdue = !!ledger.dueDate && String(ledger.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+  return {
+    id: `due-${ledger.id}`,
+    receiptNumber: '',
+    studentId: ledger.studentId,
+    studentName: (ledger as any).studentName || student?.name || '',
+    admissionNumber: (ledger as any).admissionNumber || student?.admissionNumber || '',
+    className: (ledger as any).className || student?.className || '',
+    section: (ledger as any).section || student?.section || '',
+    amount: due,
+    feeType: (ledger as any).feeType || ledger.monthYear || 'Fee',
+    paymentDate: '',
+    paymentMethod: '' as any,
+    academicSession: (ledger as any).academicSession,
+    ledgerId: ledger.id,
+    invoiceNumber: ledger.invoiceNumber,
+    balanceDue: due,
+    breakdown: (ledger as any).breakdown,
+    isDueBill: true,
+    dueStatus: paid > 0 ? 'PART PAID · DUE' : overdue ? 'OVERDUE' : 'UNPAID',
+    dueDate: ledger.dueDate,
+    alreadyPaid: paid,
+  } as any;
+}
+
+/**
+ * One unpaid bill for all of a student's pending bills (Fees → Dues): one line per bill with what is
+ * still due on it, same receipt layout.
+ */
+export function studentDueBill(ledgers: FeeLedgerEntry[], student: Student): FeePayment | null {
+  const today = new Date().toISOString().slice(0, 10);
+  const open = ledgers
+    .filter((l) => l.studentId === student.id && l.status !== 'WAIVED')
+    .map((l) => {
+      const total = Number(l.total ?? l.totalAmount ?? l.amount ?? 0) || 0;
+      return { l, due: Math.max(0, Number(l.pendingAmount ?? total - (Number(l.paidAmount) || 0)) || 0) };
+    })
+    .filter((x) => x.due > 0)
+    .sort((a, b) => String(a.l.dueDate || '').localeCompare(String(b.l.dueDate || '')));
+  if (!open.length) return null;
+  if (open.length === 1) return ledgerToDueBill(open[0].l, student);
+  const due = open.reduce((s, x) => s + x.due, 0);
+  const overdue = open.some((x) => x.l.dueDate && String(x.l.dueDate).slice(0, 10) < today);
+  const first = open[0].l;
+  const months = open.map((x) => x.l.monthYear || (x.l as any).feeMonth).filter(Boolean);
+  return {
+    id: `due-${student.id}`,
+    receiptNumber: '',
+    studentId: student.id,
+    studentName: student.name,
+    admissionNumber: student.admissionNumber,
+    className: student.className || '',
+    section: student.section || '',
+    amount: due,
+    feeType: 'Pending fees',
+    feeMonth: months.length ? `${months[0]} – ${months[months.length - 1]}` : 'Pending bills',
+    paymentDate: '',
+    paymentMethod: '' as any,
+    invoiceNumber: `${open.length} pending bills`,
+    balanceDue: due,
+    // One line per bill: its invoice number, its month, what is still due on it.
+    breakdown: open.map((x) => ({ head: `Invoice ${x.l.invoiceNumber || '—'}`, period: x.l.monthYear || (x.l as any).feeMonth || '', amount: x.due })),
+    dueBillCount: open.length,
+    isDueBill: true,
+    dueStatus: overdue ? 'OVERDUE' : 'UNPAID',
+    dueDate: first.dueDate,
+    alreadyPaid: 0,
+  } as any;
+}
+
+/** Due-bill details of a payment object (see ledgerToDueBill). */
+export function dueBillOf(payment: any): { isDue: boolean; status: string; dueDate: string; alreadyPaid: number } {
+  return { isDue: !!payment?.isDueBill, status: String(payment?.dueStatus || 'UNPAID'), dueDate: String(payment?.dueDate || '').slice(0, 10), alreadyPaid: Number(payment?.alreadyPaid || 0) || 0 };
+}
+
+/**
  * Formats raw payment methods (e.g. CASH, ONLINE, UPI, BANK_TRANSFER) into user-friendly names.
  */
 export function formatPaymentMethod(method?: string, mode?: string): string {
@@ -51,6 +135,23 @@ export function formatPaymentMethod(method?: string, mode?: string): string {
 /**
  * Helper to dynamically load school logo as Base64 Data URL in both browser and Node environments.
  */
+const logoCache = new Map<string, string>();
+
+/** Image blob → PNG data URL no larger than `max` px on its longer side (browser only). */
+async function shrinkImage(blob: Blob, max: number): Promise<string | null> {
+  if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') return null;
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bmp.width * scale));
+  canvas.height = Math.max(1, Math.round(bmp.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close?.();
+  return canvas.toDataURL('image/png');
+}
+
 export async function getLogoBase64Async(settings?: SchoolSettings): Promise<string | null> {
   const logoCandidate = settings?.schoolLogo || (settings as any)?.logoFileKey;
   if (typeof logoCandidate === 'string' && logoCandidate.startsWith('data:image/')) {
@@ -85,9 +186,18 @@ export async function getLogoBase64Async(settings?: SchoolSettings): Promise<str
     const logoUrl =
       getSchoolLogoSrc(logoCandidate) ||
       '/api/files/content?key=school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png';
+    const cached = logoCache.get(logoUrl);
+    if (cached) return cached;
     const res = await fetch(getApiUrl(logoUrl));
     if (res.ok) {
       const blob = await res.blob();
+      // The logo prints about 12 mm wide: a 360 px copy is sharp. The original (~800 KB) made each
+      // receipt PDF ~1.8 MB and slow to build.
+      const small = await shrinkImage(blob, 360).catch(() => null);
+      if (small) {
+        logoCache.set(logoUrl, small);
+        return small;
+      }
       return new Promise<string | null>((resolve) => {
         const reader = new FileReader();
         reader.onloadend = () => resolve(reader.result as string);
@@ -125,6 +235,7 @@ function drawReceiptSlip(
 ) {
   const { payment, student, ledger, settings } = params;
   const isSchoolCopy = copyTitle === 'SCHOOL COPY';
+  const due = dueBillOf(payment);
   const paidAmount = Number(payment.amount) || 0;
   const discountAmount = Number(payment.discount || 0); // only what changed at this payment; the bill's own late fee is one of its heads
   const fineAmount = Number(payment.fine || 0);
@@ -148,7 +259,7 @@ function drawReceiptSlip(
       : [
           ...rawBreakdownItems.slice(0, 4),
           {
-            head: `Other Sundry Fees (${rawBreakdownItems.length - 4} Heads)`,
+            head: (payment as any).dueBillCount ? `Other pending bills (${rawBreakdownItems.length - 4})` : `Other Sundry Fees (${rawBreakdownItems.length - 4} Heads)`,
             amount: rawBreakdownItems
               .slice(4)
               .reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
@@ -325,13 +436,13 @@ function drawReceiptSlip(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(5.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Receipt No.', col1X, r1LabelY);
+  doc.text(due.isDue ? 'Bill / Invoice No.' : 'Receipt No.', col1X, r1LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(String(payment.receiptNumber || 'REC-N/A'), col1X, r1ValueY);
+  doc.text(String(due.isDue ? invoiceNumStr : payment.receiptNumber || 'REC-N/A'), col1X, r1ValueY);
   // The invoice number is printed in full on its own line, shrinking a little if it is long.
-  const invoiceLine = invoiceNumStr && invoiceNumStr !== 'INV-AUTO' ? `Invoice ${invoiceNumStr}` : '';
+  const invoiceLine = !due.isDue && invoiceNumStr && invoiceNumStr !== 'INV-AUTO' ? `Invoice ${invoiceNumStr}` : '';
   if (invoiceLine) {
     const roomMm = col2X - col1X - 2;
     let invSize = 6;
@@ -349,11 +460,11 @@ function drawReceiptSlip(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
-  doc.text('Date of Deposit', col2X, r1LabelY);
+  doc.text(due.isDue ? 'Due Date' : 'Date of Deposit', col2X, r1LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(payment.paymentDate || 'N/A', col2X, r1ValueY);
+  doc.text(due.isDue ? due.dueDate || '—' : payment.paymentDate || 'N/A', col2X, r1ValueY);
 
   // Col 3: Admission Number
   doc.setFont('helvetica', 'normal');
@@ -399,7 +510,8 @@ function drawReceiptSlip(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(22, 101, 52); // emerald-800
-  doc.text(paymentMode, col1X, r2ValueY);
+  if (due.isDue) doc.setTextColor(185, 28, 28);
+  doc.text(due.isDue ? 'Not paid yet' : paymentMode, col1X, r2ValueY);
 
   // Col 2: Transaction Reference / No.
   doc.setFont('helvetica', 'normal');
@@ -408,7 +520,7 @@ function drawReceiptSlip(
   doc.text('Transaction Ref / No.', col2X, r2LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  fitText(doc, transactionRef, col2X, r2ValueY, col3X - col2X - 2, 7.0);
+  fitText(doc, due.isDue ? '—' : transactionRef, col2X, r2ValueY, col3X - col2X - 2, 7.0);
 
   // Col 3: Period / Fee Month
   doc.setFont('helvetica', 'normal');
@@ -437,9 +549,10 @@ function drawReceiptSlip(
   doc.text('Payment Status', col5X, r2LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  if (balanceDue > 0) doc.setTextColor(180, 83, 9); // amber-700
+  if (due.isDue) doc.setTextColor(185, 28, 28); // red-700
+  else if (balanceDue > 0) doc.setTextColor(180, 83, 9); // amber-700
   else doc.setTextColor(22, 101, 52); // emerald-800
-  doc.text(balanceDue > 0 ? 'PART PAID' : 'PAID / CLEARED', col5X, r2ValueY);
+  doc.text(due.isDue ? due.status : balanceDue > 0 ? 'PART PAID' : 'PAID / CLEARED', col5X, r2ValueY);
 
   // 7. Fee Particulars Table using autoTable
   const tableStartY = metaY + metaHeight + 2;
@@ -449,7 +562,7 @@ function drawReceiptSlip(
     tableBody.push([
       String(idx + 1),
       item.head,
-      periodLabel,
+      item.period || periodLabel,
       `Rs. ${(Number(item.amount) || 0).toLocaleString('en-IN')}`,
     ]);
   });
@@ -472,16 +585,20 @@ function drawReceiptSlip(
     ]);
   }
 
+  if (due.isDue && due.alreadyPaid > 0) {
+    tableBody.push(['-', 'Less: already paid', periodLabel, `-Rs. ${due.alreadyPaid.toLocaleString('en-IN')}`]);
+  }
+
   // Summary row
   tableBody.push([
     {
-      content: 'Total Amount Deposited:',
+      content: due.isDue ? 'Amount Due (to be paid):' : 'Total Amount Deposited:',
       colSpan: 3,
       styles: { halign: 'right', fontStyle: 'bold', textColor: [15, 23, 42] },
     },
     {
       content: `Rs. ${paidAmount.toLocaleString('en-IN')}`,
-      styles: { halign: 'right', fontStyle: 'bold', textColor: [22, 101, 52], fontSize: 8 },
+      styles: { halign: 'right', fontStyle: 'bold', textColor: due.isDue ? [185, 28, 28] : [22, 101, 52], fontSize: 8 },
     },
   ]);
 
@@ -568,11 +685,15 @@ function drawReceiptSlip(
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(5.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('* Computer generated receipt. Retain this receipt for income tax deduction & school records.', leftX + 3, signY + 4);
+  doc.text(
+    due.isDue ? '* Fee demand slip (unpaid). This is not a payment receipt. Please pay by the due date.' : '* Computer generated receipt. Retain this receipt for income tax deduction & school records.',
+    leftX + 3,
+    signY + 4
+  );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(5.8);
   doc.setTextColor(148, 163, 184);
-  doc.text(`Collected by: ${payment.collectedBy || 'Accounts Office'}   •   System Verified`, leftX + 3, signY + 8);
+  doc.text(due.isDue ? `Issued by: Accounts Office   •   ${new Date().toISOString().slice(0, 10)}` : `Collected by: ${payment.collectedBy || 'Accounts Office'}   •   System Verified`, leftX + 3, signY + 8);
 
   // Right Signatures
   const sig1X = rightX - 65;
@@ -682,8 +803,13 @@ export async function exportReceiptToPdf(params: ReceiptPdfParams): Promise<bool
     const doc = generateReceiptPdfDoc({ ...params, logoBase64 });
 
     // Download File
-    const receiptNum = payment.receiptNumber ? payment.receiptNumber.replace(/[^a-zA-Z0-9_-]/g, '_') : 'Receipt';
-    const fileName = `FeeReceipt-${receiptNum}.pdf`;
+    const isDue = !!(payment as any).isDueBill;
+    const ref = isDue
+      ? (payment as any).dueBillCount
+        ? String(payment.admissionNumber || payment.studentName || 'Student')
+        : String((payment as any).invoiceNumber || 'Bill')
+      : payment.receiptNumber || 'Receipt';
+    const fileName = `${isDue ? 'FeeBill-Unpaid' : 'FeeReceipt'}-${ref.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
     doc.save(fileName);
     return true;
   } catch (err) {

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Plus, Printer, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Plus, Printer, RefreshCw, Search, X } from 'lucide-react';
+import { ledgerToDueBill } from '../../utils/receiptPdfExporter';
+import { Pager, loadPageSize, savePageSize } from '../common/Pager';
 import { AcademicClass, FeeLedgerEntry, FeePayment } from '../../types';
 import { api } from '../../services/api';
 import { StatusPill } from '../modals/CollectPaymentModal';
@@ -113,6 +115,16 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
       .sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || '')) || String(a.studentName).localeCompare(String(b.studentName)));
   }, [ledgers, status, classFilter, monthFilter, term]);
 
+  // One page of invoices at a time (there can be thousands; drawing them all froze the page).
+  const [pageSize, setPageSize] = useState(() => loadPageSize('invoices_page_size'));
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [status, classFilter, monthFilter, term]);
+  const pageRows = useMemo(() => {
+    const pc = Math.max(1, Math.ceil(rows.length / pageSize));
+    const p = Math.min(page, pc);
+    return rows.slice((p - 1) * pageSize, p * pageSize);
+  }, [rows, page, pageSize]);
+
   const billed = rows.reduce((s, l) => s + Number(l.total ?? l.totalAmount ?? l.amount ?? 0), 0);
   const received = rows.reduce((s, l) => s + (Number(l.paidAmount) || 0), 0);
   const pending = rows.reduce((s, l) => s + ledgerDue(l), 0);
@@ -219,7 +231,7 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map((l) => {
+                {pageRows.map((l) => {
                   const due = ledgerDue(l);
                   const st = ledgerStatus(l);
                   const heads = (l.breakdown || []).filter((b) => Number(b.amount) > 0);
@@ -273,6 +285,18 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
                               Collect
                             </button>
                           )}
+                          {due > 0 && (
+                            <button
+                              id={`btn-due-bill-${l.id}`}
+                              type="button"
+                              onClick={() => onOpenReceipt(ledgerToDueBill(l, api.getStudents().find((x) => x.id === l.studentId)))}
+                              aria-label={`Unpaid bill ${l.invoiceNumber || ''}: download or print`}
+                              title="Unpaid bill: download / print (same format as the receipt)"
+                              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-red-300 text-red-700 hover:bg-red-50"
+                            >
+                              <FileText className="w-4 h-4" aria-hidden />
+                            </button>
+                          )}
                           {Number(l.paidAmount) > 0 && (
                             <button
                               id={`btn-print-ledger-${l.id}`}
@@ -293,6 +317,20 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
               </tbody>
             </table>
           </div>
+        )}
+        {rows.length > 0 && (
+          <Pager
+            total={rows.length}
+            page={page}
+            pageSize={pageSize}
+            noun="invoices"
+            onPage={setPage}
+            onPageSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+              savePageSize('invoices_page_size', n);
+            }}
+          />
         )}
       </div>
 

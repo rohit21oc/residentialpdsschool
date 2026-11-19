@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Pager, loadPageSize, savePageSize } from '../common/Pager';
 import {
   Award,
   BookOpen,
@@ -455,6 +456,15 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       return true;
     });
   }, [teacherScopedStudents, selectedClassId, selectedSection, searchTerm]);
+
+  // One page of students at a time (all ~700 rows with photos and buttons made the page very slow).
+  const [docPageSize, setDocPageSize] = useState(() => loadPageSize('documents_page_size'));
+  const [docPage, setDocPage] = useState(1);
+  useEffect(() => setDocPage(1), [selectedClassId, selectedSection, searchTerm, activeDocType]);
+  const pagedDocStudents = useMemo(() => {
+    const p = Math.min(docPage, Math.max(1, Math.ceil(filteredStudents.length / docPageSize)));
+    return filteredStudents.slice((p - 1) * docPageSize, p * docPageSize);
+  }, [filteredStudents, docPage, docPageSize]);
 
   // Filtered Staff list
   const filteredStaff = useMemo(() => {
@@ -947,7 +957,19 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredStudents.map((st) => {
+                <Pager
+                total={filteredStudents.length}
+                page={docPage}
+                pageSize={docPageSize}
+                noun="students"
+                onPage={setDocPage}
+                onPageSize={(n) => {
+                  setDocPageSize(n);
+                  setDocPage(1);
+                  savePageSize('documents_page_size', n);
+                }}
+              />
+                {pagedDocStudents.map((st) => {
                   const isSelected = selectedStudentIds.includes(st.id);
 
                   return (
@@ -1392,6 +1414,18 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
           {/* Report Cards Table */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {filteredStudents.length > 0 && <Pager
+                total={filteredStudents.length}
+                page={docPage}
+                pageSize={docPageSize}
+                noun="students"
+                onPage={setDocPage}
+                onPageSize={(n) => {
+                  setDocPageSize(n);
+                  setDocPage(1);
+                  savePageSize('documents_page_size', n);
+                }}
+              />}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -1418,7 +1452,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    filteredStudents.map((st) => {
+                    pagedDocStudents.map((st) => {
                       const stat = studentExamStats.get(st.id);
                       const hasMarks = stat?.hasMarks || false;
 
@@ -1552,6 +1586,18 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            {filteredStudents.length > 0 && <Pager
+                total={filteredStudents.length}
+                page={docPage}
+                pageSize={docPageSize}
+                noun="students"
+                onPage={setDocPage}
+                onPageSize={(n) => {
+                  setDocPageSize(n);
+                  setDocPage(1);
+                  savePageSize('documents_page_size', n);
+                }}
+              />}
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <tr>
@@ -1563,7 +1609,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredStudents.map((st) => (
+                {pagedDocStudents.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-50">
                     <td className="p-3 font-bold text-slate-900">{st.name}</td>
                     <td className="p-3 text-slate-700">{st.className}-{st.section}</td>

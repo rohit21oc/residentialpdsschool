@@ -873,3 +873,20 @@
 - **Fix:** 10 s to connect; a failed attempt is no longer permanent (only a wrong user/password is); a background loop retries both database connections every 20 s while they are down; `isReady()` is true whenever Mongoose is connected. Login, when the database is down, first tries to reconnect (up to ~12 s) and only then refuses, with a clearer message ("The school server cannot reach its database right now. Please try again in a minute.", `code: DB_UNAVAILABLE`) and the reason in the server log.
 - **`GET /api/health`** now shows `database: { configured, connected, mongoose, native, error }` (password removed from the error) so the cause can be seen from a browser.
 - **Verified:** server started with an unreachable MongoDB → health shows `ECONNREFUSED`, the server keeps retrying, login answers the new message in ~10 s, no password in logs.
+
+## Phase 67 — Faster site, pagination, closable session notice, unpaid fee bills
+- **Why the site was slow (measured with 720 students, ~5,000 bills, CPU slowed 4× like a mid-range phone):**
+  - Students page drew every student at once (×2: phone cards + table) and `api.getClasses()` returned a new array on each render, so every click recomputed all counts and filters. Old: 6.9 s to open, 3.3 s per checkbox click. New: 0.8 s to open, 0.26 s per click.
+  - Fees → Invoices drew all ~5,000 invoices; Fees → Students and Documents drew every student (10,000–28,000 page elements).
+  - The browser cache was saved with `JSON.stringify` of everything (students, 4 MB of bills, attendance, logs) on every change — 180+ places — freezing the page each time, and it overflowed the browser's storage.
+  - API lists and JS/CSS files were sent uncompressed, and the JS was re-downloaded on every visit (`max-age=0`).
+  - The school logo (~800 KB) was embedded full size in every receipt PDF (~1.8 MB each).
+- **Fixes:**
+  - Pagination (rows 20 / 40 / 50 / 100, first / prev / next / last, "Showing 1–20 of 720"; choice remembered) on Students, Fees → Students, Invoices, Payments, Dues, and the Documents student lists (`src/components/common/Pager.tsx`). Filters / search reset to page 1. Search uses `useDeferredValue` so typing stays smooth.
+  - Memoised class lists / balances; class counts in one pass.
+  - Browser cache save batched (one write ~1.5 s after the last change, and when the tab is hidden); if the browser's space is short, the large server lists (bills, attendance, logs, marks, payments) are left out of the saved copy (they are always loaded fresh).
+  - Server: gzip for API JSON (students 730 KB → 28 KB, bills 4 MB → 147 KB) and for built JS/CSS (main JS 595 KB → 137 KB), built files cached by browsers for a year (names change on every build). No new npm package (Node's zlib).
+  - Receipt PDFs use a 360 px copy of the logo: 1.8 MB → 0.25 MB.
+- **Students page notice** "N active students are saved in another session…": ✕ button closes it; it stays closed while moving between modules and comes back after a page refresh.
+- **Unpaid / overdue bills, same layout as the paid receipt** (2 copies on A4, Download PDF and Print): Fees → Invoices (red bill icon on any invoice with a due), the student's fee account (same icon per bill), and Fees → Dues ("Bill" = one slip with every pending bill of the student, one line per invoice and month). Shows Bill No., Due Date, "Not paid yet", status UNPAID / OVERDUE / PART PAID · DUE, "Less: already paid", **Amount Due**, and "Fee demand slip (unpaid). This is not a payment receipt." File: `FeeBill-Unpaid-<invoice or admission no>.pdf`. Paid receipts unchanged.
+- **Verified:** all 22 modules + Fees tabs opened in the browser with no errors; pagination on desktop and 390 px (no horizontal scroll); notice closes / returns on refresh; unpaid bill PDFs (single and combined) rendered and checked; paid receipt PDF unchanged.

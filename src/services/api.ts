@@ -1405,9 +1405,43 @@ class SchoolApiService {
     };
   }
 
+  /**
+   * Saves the cache to the browser. This used to run JSON.stringify on the whole cache (students, fee
+   * ledgers, attendance, logs: several MB) synchronously on every change — 180+ call sites — which froze
+   * the page for a moment each time and made every module feel slow. Now changes are batched: one save
+   * shortly after the last change (and right away when the tab is hidden or closed).
+   */
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private persistHooked = false;
   private persist() {
+    if (typeof window === 'undefined') return;
+    if (!this.persistHooked) {
+      this.persistHooked = true;
+      const flush = () => this.flushPersist();
+      window.addEventListener('pagehide', flush);
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+    }
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => this.flushPersist(), 1500);
+  }
+
+  /** Large lists that are always loaded fresh from the server; left out when the browser's space is short. */
+  private static readonly HEAVY_CACHE_KEYS = ['auditLogs', 'attendance', 'staffAttendance', 'feeLedgers', 'marks', 'feePayments'];
+  private flushPersist() {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     try {
       localStorage.setItem('pds_school_erp', JSON.stringify(this.cache));
+      return;
+    } catch {
+      /* over the browser's storage limit: save without the large server lists */
+    }
+    try {
+      const slim: any = { ...this.cache };
+      for (const k of SchoolApiService.HEAVY_CACHE_KEYS) if (Array.isArray(slim[k])) slim[k] = [];
+      localStorage.setItem('pds_school_erp', JSON.stringify(slim));
     } catch (e) {
       console.warn('Storage quota exceeded, state kept in memory', e);
     }
