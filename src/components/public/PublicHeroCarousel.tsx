@@ -18,7 +18,8 @@ interface PublicHeroCarouselProps {
   onExploreFacilities: () => void;
 }
 
-const SLIDE_MS = 6500;
+/** Each photo stays 3 seconds, then the next one fades in. */
+const SLIDE_MS = 3000;
 
 const getSlideImageUrl = (slide: PublicHeroSlide): string => {
   const s: any = slide;
@@ -96,9 +97,8 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
     <section
       className="lp-hero relative overflow-hidden text-white"
       aria-label="Welcome"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
+      // Keeps sliding while the mouse is over it; pauses only while a keyboard user is on its buttons.
+      onFocus={(e) => setPaused((e.target as HTMLElement).matches?.(':focus-visible') ?? false)}
       onBlur={() => setPaused(false)}
       onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
