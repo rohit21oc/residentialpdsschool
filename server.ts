@@ -7847,12 +7847,13 @@ async function startServer() {
       })
       .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
 
-    // 10. HOSTEL METRICS
+    // 10. HOSTEL METRICS (beds and student records are put in step first, as on the Hostel page)
+    reconcileHostelBeds();
     let totalBeds = 0;
     let occupiedBeds = 0;
     hostelRooms.forEach((r) => {
-      totalBeds += Number(r.capacityBeds || r.capacity || 0);
-      occupiedBeds += (r.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+      totalBeds += roomBedCount(r);
+      occupiedBeds += roomOccupiedCount(r);
     });
 
     // 11. TRANSPORT METRICS
@@ -7904,8 +7905,9 @@ async function startServer() {
         total: students.length,
         active: activeStudents.length,
         inactive: students.filter((s) => s.status !== 'ACTIVE').length,
-        hostel: activeStudents.filter((s: any) => s.hostelRequired && s.hostelStatus !== 'VACATED').length,
-        dayScholars: activeStudents.filter((s: any) => !(s.hostelRequired && s.hostelStatus !== 'VACATED')).length,
+        // Hostellers = students holding a bed (same rule as the Hostel section).
+        hostel: countHostellers(activeStudents),
+        dayScholars: activeStudents.length - countHostellers(activeStudents),
         // Class -> section counts of ACTIVE students (matches classDistribution).
         classSections: activeClasses.map((c) => {
           const inClass = activeStudents.filter((s) => s.classId === c.id || s.className === c.name);
@@ -8080,7 +8082,10 @@ async function startServer() {
       const totalGirls = filteredStudents.filter((s) => s.gender === 'FEMALE').length;
       const totalOtherGender = filteredStudents.filter((s) => s.gender !== 'MALE' && s.gender !== 'FEMALE').length;
 
-      const totalHostelStudents = filteredStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
+      reconcileHostelBeds();
+      const hostelIds = bedHolderIds();
+      const isHosteller = (s: Student) => hostelIds.has(String(s.id));
+      const totalHostelStudents = filteredStudents.filter(isHosteller).length;
       const totalDayScholars = totalActiveStudents - totalHostelStudents;
 
       // New admission = admission date inside the reporting period (students without a date are not counted as new).
@@ -8114,7 +8119,7 @@ async function startServer() {
 
           const b = classSecStudents.filter((s) => s.gender === 'MALE').length;
           const g = classSecStudents.filter((s) => s.gender === 'FEMALE').length;
-          const h = classSecStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
+          const h = classSecStudents.filter(isHosteller).length;
           const d = classSecStudents.length - h;
           const nw = classSecStudents.filter(isNewAdmission).length;
           const w = classSecWithdrawn.length;
@@ -21772,6 +21777,95 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     room.occupiedBeds = roomOccupiedCount(room);
     if (room.status === 'FULL') room.status = 'AVAILABLE';
   };
+  // ---- One rule for "hostellers" (Hostel section, Dashboard, mobile, reports) ----
+  // A hosteller is a student holding a bed. The bed list is the source of truth; the student's own
+  // hostel fields are kept in step with it by reconcileHostelBeds().
+  const LEFT_SCHOOL_STATUSES = ['WITHDRAWN', 'TRANSFERRED', 'INACTIVE'];
+  /** Ids of students holding a bed in any room. */
+  function bedHolderIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const room of hostelRooms) for (const bed of room.beds || []) if (bed.allocatedStudentId) ids.add(String(bed.allocatedStudentId));
+    return ids;
+  }
+  /** Hostellers among `list` (e.g. the Dashboard's active students): students holding a bed. */
+  function countHostellers(list: Array<{ id: string }>): number {
+    const ids = bedHolderIds();
+    return list.filter((s) => ids.has(String(s.id))).length;
+  }
+  /**
+   * Puts beds and student records back in step (they drift when a student is edited, withdrawn or
+   * moved without going through the Hostel section):
+   * - a hostel student whose recorded room/bed is free gets that bed back;
+   * - a bed held by a student who left school, was vacated, or no longer exists is freed;
+   * - a student holding two beds keeps the one on their record.
+   * Students marked for hostel without any bed are returned so the office can allocate one.
+   */
+  function reconcileHostelBeds(): { relinked: number; freed: number; withoutBed: Student[] } {
+    let relinked = 0;
+    let freed = 0;
+    const byId = new Map(students.map((st) => [String(st.id), st] as const));
+    // 1. Beds held by students who are gone / left / vacated; duplicate beds.
+    const seen = new Map<string, { room: any; bed: any }>();
+    for (const room of hostelRooms) {
+      for (const bed of room.beds || []) {
+        const sid = bed.allocatedStudentId ? String(bed.allocatedStudentId) : '';
+        if (!sid) continue;
+        const st = byId.get(sid);
+        if (!st || LEFT_SCHOOL_STATUSES.includes(String(st.status || '').toUpperCase()) || st.hostelStatus === 'VACATED') {
+          clearBed(room, bed);
+          freed++;
+          continue;
+        }
+        const prev = seen.get(sid);
+        if (prev) {
+          // Keep the bed that matches the student's record.
+          const keepThis = room.id === st.hostelRoomId && String(bed.bedNumber) === String(st.hostelBedNumber);
+          const drop = keepThis ? prev : { room, bed };
+          clearBed(drop.room, drop.bed);
+          freed++;
+          if (keepThis) seen.set(sid, { room, bed });
+          continue;
+        }
+        seen.set(sid, { room, bed });
+        // The bed says hostel: keep the student's record in step.
+        if (!st.hostelRequired || st.hostelRoomId !== room.id || String(st.hostelBedNumber || '') !== String(bed.bedNumber)) {
+          st.hostelRequired = true;
+          st.hostelRoomId = room.id;
+          st.hostelBedNumber = bed.bedNumber;
+          st.hostelId = st.hostelId || room.hostelId;
+          if (!st.hostelStatus) st.hostelStatus = 'ACTIVE';
+          relinked++;
+        }
+      }
+    }
+    // 2. Hostel students without a bed: give back the bed on their record when it is free.
+    const withoutBed: Student[] = [];
+    for (const st of students) {
+      if (!st.hostelRequired || st.hostelStatus === 'VACATED' || LEFT_SCHOOL_STATUSES.includes(String(st.status || '').toUpperCase())) continue;
+      if (seen.has(String(st.id))) continue;
+      const room = st.hostelRoomId ? hostelRooms.find((r) => r.id === st.hostelRoomId) : undefined;
+      const bed = room?.beds?.find((b) => String(b.bedNumber) === String(st.hostelBedNumber));
+      if (room && bed && !bed.allocatedStudentId && bed.status !== 'MAINTENANCE' && bed.status !== 'INACTIVE') {
+        bed.allocatedStudentId = st.id;
+        bed.allocatedStudentName = st.name;
+        bed.allocatedAdmissionNo = st.admissionNumber;
+        bed.allocationDate = bed.allocationDate || st.hostelAllocationDate || st.admissionDate || todayIstServer();
+        bed.status = 'OCCUPIED';
+        room.occupiedBeds = roomOccupiedCount(room);
+        seen.set(String(st.id), { room, bed });
+        relinked++;
+      } else {
+        withoutBed.push(st);
+      }
+    }
+    if (relinked || freed) {
+      persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+      persistentStorage.saveStudentsToDisk(students);
+      console.log(`[Hostel] Beds reconciled: ${relinked} re-linked, ${freed} freed.`);
+    }
+    return { relinked, freed, withoutBed };
+  }
+
   const HOSTEL_EDIT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL'];
   const hostelGenderMismatch = (hostel: any, student: any): string | null => {
     const g = String(student?.gender || '').toUpperCase();
@@ -21865,6 +21959,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
 
   // 1. Get Hostels, Rooms, Allocations, and live statistics
   app.get('/api/hostels', (req: Request, res: Response) => {
+    const { withoutBed } = reconcileHostelBeds();
     // Keep each room's stored counters equal to its beds before they are shown.
     for (const r of hostelRooms) {
       const beds = roomBedCount(r);
@@ -21883,6 +21978,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       rooms: hostelRooms,
       allocations: hostelAllocations,
       stats,
+      // Marked as hostel students but holding no bed (their recorded bed is taken or gone).
+      studentsWithoutBed: withoutBed.map((st) => ({ id: st.id, name: st.name, admissionNumber: st.admissionNumber, className: st.className, section: st.section, gender: st.gender, hostelId: st.hostelId, status: st.status })),
     });
   });
 
