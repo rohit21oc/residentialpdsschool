@@ -1009,6 +1009,12 @@ class SchoolApiService {
     return this.cache.studyMaterials;
   }
 
+  /** Students marked for hostel who hold no bed (from the last /api/hostels load). */
+  private hostelStudentsWithoutBed: Array<{ id: string; name: string; admissionNumber?: string; className?: string; section?: string; gender?: string; hostelId?: string; status?: string }> = [];
+  getHostelStudentsWithoutBed() {
+    return this.hostelStudentsWithoutBed;
+  }
+
   public async syncHostel(): Promise<void> {
     try {
       const res = await fetch(getApiUrl('/api/hostels'), {
@@ -1019,6 +1025,7 @@ class SchoolApiService {
         if (Array.isArray(data.hostels)) this.cache.hostels = data.hostels;
         if (Array.isArray(data.rooms)) this.cache.hostelRooms = data.rooms;
         if (Array.isArray(data.allocations)) this.cache.hostelAllocations = data.allocations;
+        this.hostelStudentsWithoutBed = Array.isArray(data.studentsWithoutBed) ? data.studentsWithoutBed : [];
         this.persist();
       }
     } catch (err) {

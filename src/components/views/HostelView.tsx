@@ -32,6 +32,7 @@ export const HostelView: React.FC = () => {
   const [rooms, setRooms] = useState<HostelRoom[]>(() => api.getHostelRooms());
   const [allocations, setAllocations] = useState<HostelAllocation[]>(() => api.getHostelAllocations());
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
+  const [studentsWithoutBed, setStudentsWithoutBed] = useState(() => api.getHostelStudentsWithoutBed());
   const [loading, setLoading] = useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
   const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
@@ -126,6 +127,9 @@ export const HostelView: React.FC = () => {
       setHostels(api.getHostels());
       setRooms(api.getHostelRooms());
       setAllocations(api.getHostelAllocations());
+      setStudentsWithoutBed(api.getHostelStudentsWithoutBed());
+      // Bed and student records may have been put back in step: reload students too.
+      await api.syncStudents?.().catch(() => {});
       setStudents(api.getStudents());
     } catch {
       // Ignore network sync error and rely on cache
@@ -482,6 +486,8 @@ export const HostelView: React.FC = () => {
     });
   };
 
+  // Students holding a bed right now (the beds are the source of truth, not the student's record).
+  const bedHolders = new Set(allBeds.map((b) => b.allocatedStudentId).filter(Boolean) as string[]);
   // Students who can be given a bed in the selected hostel: active, and matching its type.
   const allocatableStudents = students
     .filter((s) => s.status === 'ACTIVE')
@@ -491,12 +497,12 @@ export const HostelView: React.FC = () => {
       if (activeHostel?.type === 'GIRLS') return g !== 'MALE';
       return true;
     })
-    .sort((a, b) => Number(Boolean(a.hostelRoomId)) - Number(Boolean(b.hostelRoomId)) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(bedHolders.has(a.id)) - Number(bedHolders.has(b.id)) || a.name.localeCompare(b.name));
 
   // Open Bed Allocation Modal for a specific room & bed
-  const handleOpenAllocateModal = (room?: HostelRoom, bed?: HostelBed) => {
-    const withoutBed = allocatableStudents.filter((s) => !s.hostelRoomId || s.hostelStatus !== 'ACTIVE');
-    setAllocateStudentId(withoutBed[0]?.id || allocatableStudents[0]?.id || '');
+  const handleOpenAllocateModal = (room?: HostelRoom, bed?: HostelBed, studentId?: string) => {
+    const withoutBed = allocatableStudents.filter((s) => !bedHolders.has(s.id));
+    setAllocateStudentId(studentId || withoutBed[0]?.id || allocatableStudents[0]?.id || '');
 
     if (room && bed) {
       setAllocateRoomId(room.id);
@@ -689,6 +695,39 @@ export const HostelView: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {studentsWithoutBed.length > 0 && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900 space-y-2" role="status">
+          <p className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              {studentsWithoutBed.length} student{studentsWithoutBed.length === 1 ? ' is' : 's are'} marked as hostel but {studentsWithoutBed.length === 1 ? 'has' : 'have'} no bed, so {studentsWithoutBed.length === 1 ? 'is' : 'are'} not counted as hostellers. Allocate a bed, or set them as day scholars in Edit Student.
+            </span>
+          </p>
+          <ul className="flex flex-wrap gap-2 pl-6">
+            {studentsWithoutBed.map((st) => (
+              <li key={st.id} className="inline-flex items-center gap-2 bg-white border border-amber-200 rounded-lg px-2 py-1">
+                <span className="font-medium">{st.name}</span>
+                <span className="text-xs text-slate-500">
+                  {st.admissionNumber || ''} · {st.className || ''}
+                  {st.section ? `-${st.section}` : ''}
+                </span>
+                {canManage && (
+                  <button type="button" onClick={() => {
+                      // Open on the student's hostel when it is known.
+                      if (st.hostelId && hostels.some((h) => h.id === st.hostelId) && st.hostelId !== selectedHostelId) {
+                        setSelectedHostelId(st.hostelId);
+                        setTimeout(() => handleOpenAllocateModal(undefined, undefined, st.id), 0);
+                      } else handleOpenAllocateModal(undefined, undefined, st.id);
+                    }} className="text-xs font-semibold text-blue-700 hover:underline">
+                    Allocate bed
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {hostels.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-2">
@@ -1324,7 +1363,7 @@ export const HostelView: React.FC = () => {
                   {allocatableStudents.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} · {[s.className, s.section].filter(Boolean).join(' ')} · {s.admissionNumber}
-                      {s.hostelRoomId && s.hostelStatus === 'ACTIVE' ? ' (has a bed, will be moved)' : ''}
+                      {bedHolders.has(s.id) ? ' (has a bed, will be moved)' : ''}
                     </option>
                   ))}
                 </select>
