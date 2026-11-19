@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { isUpcomingSession } from '../../../utils/academicSession';
 import {
   CreditCard,
   Bus,
@@ -508,7 +509,9 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
   const enrollmentForBilling = formData.feeStartDate || formData.enrollmentDate || formData.admissionDate || '';
   const enrollmentMonthLabel = getEnrollmentMonthLabel(enrollmentForBilling) || 'Enrollment month';
   const nextBillDate = getNextMonthlyBillDate(enrollmentForBilling);
-  const payableAtAdmission = totals.totalOneTimeFee + totals.monthlyPayableAmount;
+  // Advance admission (next session): only the one-time charges now; the first month is billed when the session starts.
+  const advanceAdmission = isUpcomingSession(effectiveSession, api.getActiveAcademicSession()?.name || api.getSettings().currentAcademicSession || '2026-2027');
+  const payableAtAdmission = totals.totalOneTimeFee + (advanceAdmission ? 0 : totals.monthlyPayableAmount);
 
   // Synchronize compiled fee profile with parent formData
   useEffect(() => {
@@ -597,8 +600,16 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              {enrollmentMonthLabel} fee is paid at admission. The next monthly bill is added on{' '}
-              <strong className="text-slate-800">{nextBillDate || 'the 1st of next month'}</strong>, then on the 1st of every month (due by the 10th).
+              {advanceAdmission ? (
+                <>
+                  Advance admission for {effectiveSession}: only the one-time charges are billed now. The {enrollmentMonthLabel} fee is billed when {effectiveSession} is activated, then on the 1st of every month.
+                </>
+              ) : (
+                <>
+                  {enrollmentMonthLabel} fee is paid at admission. The next monthly bill is added on{' '}
+                  <strong className="text-slate-800">{nextBillDate || 'the 1st of next month'}</strong>, then on the 1st of every month (due by the 10th).
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -614,7 +625,9 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
             ₹{payableAtAdmission.toLocaleString('en-IN')}
           </div>
           <span className="text-[10px] text-blue-600 font-medium">
-            One-time ₹{totals.totalOneTimeFee.toLocaleString('en-IN')} + {enrollmentMonthLabel} ₹{totals.monthlyPayableAmount.toLocaleString('en-IN')}
+            {advanceAdmission
+              ? 'One-time charges only'
+              : `One-time ₹${totals.totalOneTimeFee.toLocaleString('en-IN')} + ${enrollmentMonthLabel} ₹${totals.monthlyPayableAmount.toLocaleString('en-IN')}`}
           </span>
         </div>
 

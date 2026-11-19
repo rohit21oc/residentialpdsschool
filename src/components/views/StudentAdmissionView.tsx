@@ -49,6 +49,7 @@ import { FeeStructureStep } from '../modals/admission/FeeStructureStep';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { classSectionOptions, sectionForClass } from '../../utils/classSections';
 import { useFreshClasses } from '../../hooks/useFreshClasses';
+import { admissionSessionOptions } from '../../utils/academicSession';
 
 export interface StudentAdmissionViewProps {
   settings?: SchoolSettings;
@@ -1803,13 +1804,42 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Academic Session</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={formData.academicSession}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-600 font-semibold cursor-not-allowed"
-                    />
+                    <label htmlFor="adm-session" className="block text-xs font-bold text-slate-700 mb-1.5">Academic Session *</label>
+                    {(() => {
+                      const current = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
+                      const opts = admissionSessionOptions(api.getAcademicSessions(), current);
+                      const chosen = opts.find((o) => o.name === formData.academicSession);
+                      return (
+                        <>
+                          <select
+                            id="adm-session"
+                            value={formData.academicSession}
+                            onChange={(e) => {
+                              const next = opts.find((o) => o.name === e.target.value);
+                              if (!next) return;
+                              const today = new Date().toISOString().substring(0, 10);
+                              // Next session: classes and fees start on its first day.
+                              const start = next.upcoming ? next.startDate : today;
+                              setFormData({ ...formData, academicSession: next.name, enrollmentDate: start, feeStartDate: start });
+                            }}
+                            className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm bg-white font-bold text-slate-900 focus:ring-2 focus:ring-blue-600"
+                          >
+                            {opts.map((o) => (
+                              <option key={o.name} value={o.name}>
+                                {o.name} {o.upcoming ? '(next session · advance admission)' : '(current)'}
+                              </option>
+                            ))}
+                          </select>
+                          {chosen?.upcoming ? (
+                            <p className="text-[11px] text-sky-700 mt-1">
+                              Advance admission: saved as ADMITTED. Not in attendance or monthly fees until {chosen.name} is activated (from {chosen.startDate}). Admission charges are billed now.
+                            </p>
+                          ) : (
+                            opts.length === 1 && <p className="text-[11px] text-slate-500 mt-1">To admit for next year, add the next session in School Settings → Academic Sessions.</p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div>

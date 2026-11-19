@@ -544,6 +544,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     switch (status) {
       case 'ACTIVE':
         return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+      case 'ADMITTED':
+        return 'bg-sky-50 text-sky-800 border-sky-200';
       case 'INACTIVE':
         return 'bg-slate-100 text-slate-700 border-slate-300';
       case 'SUSPENDED':
@@ -1143,6 +1145,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             >
               <option value="ALL">All Statuses</option>
               <option value="ACTIVE">ACTIVE</option>
+              <option value="ADMITTED">ADMITTED (next session)</option>
               <option value="INACTIVE">INACTIVE</option>
               <option value="SUSPENDED">SUSPENDED</option>
               <option value="TRANSFERRED">TRANSFERRED (TC)</option>
@@ -1389,7 +1392,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             )}`}
                             title="Click to toggle status"
                           >
-                            <span>{s.status}</span>
+                            <span title={s.status === 'ADMITTED' ? `Admitted for ${s.academicSession}. Becomes ACTIVE when that session is activated.` : undefined}>{s.status === 'ADMITTED' ? `ADMITTED · ${s.academicSession}` : s.status}</span>
                             <ChevronDown className="w-3 h-3 opacity-60" />
                           </button>
 
