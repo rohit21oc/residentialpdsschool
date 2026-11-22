@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import zlib from 'zlib';
 import express, { Request, Response, NextFunction } from 'express';
+import compression from 'compression';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
@@ -2103,6 +2104,19 @@ async function startServer() {
 
     next();
   });
+
+  // PERF: gzip JSON/text responses. The app syncs ~26 endpoints (students, attendance, fees, marks...) at login;
+  // uncompressed that is many MB per login. Server-Sent Events must stay unbuffered, so they are skipped.
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.path === '/api/realtime/events') return false;
+        if (String(req.headers.accept || '').includes('text/event-stream')) return false;
+        return compression.filter(req, res);
+      },
+    })
+  );
 
   // Raw body parser for direct file upload (when streaming through server gateway or simulation)
   app.use('/api/mock-r2-storage/upload', express.raw({ type: '*/*', limit: '50mb' }));
@@ -9183,20 +9197,39 @@ async function startServer() {
     });
   });
 
-  // Students CRUD with pagination
-  app.get('/api/students', requireAuth, async (req: Request, res: Response) => {
-    const { user, session } = getAuthContext(req);
-    const { classId, section, subjectId, search, status, academicSession, page = '1', limit = '50' } = req.query;
-
-    // MongoDB is single source of truth
-    if (mongoService.isConnected()) {
+  // PERF: the in-memory student list used to be re-read from MongoDB (whole collection, every field) on EVERY
+  // request. With 800+ students that made each list/search/page call slow. Re-read at most every few seconds
+  // and share one in-flight read between concurrent requests. Local writes already update memory + MongoDB,
+  // so reads inside the window are still correct.
+  let studentsRefreshedAt = 0;
+  let studentsRefreshInFlight: Promise<void> | null = null;
+  async function refreshStudentsFromMongo(maxAgeMs = 15000): Promise<void> {
+    if (!mongoService.isConnected()) return;
+    if (Date.now() - studentsRefreshedAt < maxAgeMs) return;
+    if (studentsRefreshInFlight) return studentsRefreshInFlight;
+    studentsRefreshInFlight = (async () => {
       try {
         const dbStudents = await mongoService.getStudents();
         if (Array.isArray(dbStudents) && dbStudents.length > 0) {
           students = dbStudents;
         }
-      } catch (e) {}
-    }
+        studentsRefreshedAt = Date.now();
+      } catch (e) {
+        /* keep serving the in-memory copy */
+      } finally {
+        studentsRefreshInFlight = null;
+      }
+    })();
+    return studentsRefreshInFlight;
+  }
+
+  // Students CRUD with pagination
+  app.get('/api/students', requireAuth, async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const { classId, section, subjectId, search, status, academicSession, page = '1', limit = '50' } = req.query;
+
+    // MongoDB is single source of truth (re-read throttled, see refreshStudentsFromMongo)
+    await refreshStudentsFromMongo();
 
     let result = [...students];
 
@@ -14428,6 +14461,9 @@ async function startServer() {
   });
 
   // Attendance (Student & Staff)
+  // When each distinct attendance query was last loaded from MongoDB (see GET /api/attendance).
+  const ATTENDANCE_DB_REFRESH_MS = 15000;
+  const attendanceQueryLoadedAt = new Map<string, number>();
   app.get('/api/attendance', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, date, studentId } = req.query;
@@ -14451,22 +14487,33 @@ async function startServer() {
         if (date) query.date = date;
         if (studentId) query.studentId = studentId;
 
-        const dbRecords = await AttendanceModel.find(query).lean();
-        if (Array.isArray(dbRecords)) {
-          const cleaned = dbRecords.map((d: any) => {
-            const { _id, __v, ...rest } = d;
-            return rest as AttendanceRecord;
-          });
-          for (const rec of cleaned) {
-            const idx = attendance.findIndex(
-              (a) => a.id === rec.id || (a.studentId === rec.studentId && a.date === rec.date)
-            );
-            if (idx >= 0) {
-              attendance[idx] = rec;
-            } else {
-              attendance.push(rec);
+        // PERF: an unfiltered call (the app's login sync) used to read EVERY attendance record and then run
+        // attendance.findIndex() for each one (O(N^2): ~80k records = billions of comparisons, blocking the whole
+        // server). Merge with Map lookups (O(N)) and skip the MongoDB re-read if this same query was just loaded.
+        const queryKey = [classId, section, date, studentId].map((v) => String(v ?? '')).join('|');
+        const lastLoadedAt = attendanceQueryLoadedAt.get(queryKey) || 0;
+        if (Date.now() - lastLoadedAt >= ATTENDANCE_DB_REFRESH_MS) {
+          const dbRecords = await AttendanceModel.find(query).select('-_id -__v').lean();
+          if (Array.isArray(dbRecords)) {
+            const byId = new Map<string, number>();
+            const byStudentDate = new Map<string, number>();
+            attendance.forEach((a, i) => {
+              byId.set(a.id, i);
+              byStudentDate.set(`${a.studentId}|${a.date}`, i);
+            });
+            for (const rec of dbRecords as unknown as AttendanceRecord[]) {
+              const idx = byId.has(rec.id) ? byId.get(rec.id)! : byStudentDate.get(`${rec.studentId}|${rec.date}`) ?? -1;
+              if (idx >= 0) {
+                attendance[idx] = rec;
+              } else {
+                attendance.push(rec);
+                byId.set(rec.id, attendance.length - 1);
+                byStudentDate.set(`${rec.studentId}|${rec.date}`, attendance.length - 1);
+              }
             }
           }
+          if (attendanceQueryLoadedAt.size > 500) attendanceQueryLoadedAt.clear();
+          attendanceQueryLoadedAt.set(queryKey, Date.now());
         }
       } catch (err: any) {
         console.warn('[Attendance] Notice querying attendance from MongoDB:', err?.message);
@@ -16651,7 +16698,7 @@ async function startServer() {
 
   app.get('/api/fees/student/:studentId', requireAuth, (req: Request, res: Response) => {
     try {
-      runAutomatedMonthlyFeeGeneration();
+      runFeeGenerationThrottled();
     } catch (err) {
       console.error('[FeesStudent] Engine error:', err);
     }
@@ -17956,6 +18003,23 @@ async function startServer() {
     }
   }, 60 * 60 * 1000);
 
+  // PERF: GET fee endpoints used to run the full fee engine (every active student x every month x every ledger,
+  // plus a full ledger audit) on EVERY request, although it already runs at startup and every hour, and again
+  // right after any student/admission change. For read requests it is enough to run it at most once a minute.
+  let feeGenerationLastRunAt = 0;
+  let feeAuditLastRunAt = 0;
+  const FEE_ENGINE_READ_THROTTLE_MS = 60 * 1000;
+  function runFeeGenerationThrottled(): void {
+    if (Date.now() - feeGenerationLastRunAt < FEE_ENGINE_READ_THROTTLE_MS) return;
+    feeGenerationLastRunAt = Date.now();
+    runAutomatedMonthlyFeeGeneration();
+  }
+  function auditFeeLedgersThrottled(): void {
+    if (Date.now() - feeAuditLastRunAt < FEE_ENGINE_READ_THROTTLE_MS) return;
+    feeAuditLastRunAt = Date.now();
+    auditAndReconcileFeeLedgers();
+  }
+
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
   // Fee records of other people are visible only to roles with fee access (students and parents are
   // limited to their own / linked children by the checks inside each route).
@@ -17968,9 +18032,10 @@ async function startServer() {
 
   app.get('/api/fee-ledgers', requireAuth, (req: Request, res: Response) => {
     // Run automated monthly fee & late fee generation engine and audit first to guarantee up-to-date ledgers
+    // (throttled: at most once a minute for read requests, see runFeeGenerationThrottled)
     try {
-      runAutomatedMonthlyFeeGeneration();
-      auditAndReconcileFeeLedgers();
+      runFeeGenerationThrottled();
+      auditFeeLedgersThrottled();
     } catch (err) {
       console.error('[FeeLedger] Engine error:', err);
     }
@@ -18058,7 +18123,7 @@ async function startServer() {
 
   app.get('/api/fee-ledgers/student/:studentId', requireAuth, (req: Request, res: Response) => {
     try {
-      runAutomatedMonthlyFeeGeneration();
+      runFeeGenerationThrottled();
     } catch (err) {
       console.error('[FeeLedgerStudent] Engine error:', err);
     }
@@ -20571,12 +20636,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
           try { exams = await persistentStorage.loadExams(); } catch (_) {}
         }
       }
-      try {
-        const dbStudents = await mongoService.getStudents();
-        if (Array.isArray(dbStudents) && dbStudents.length > 0) {
-          students = dbStudents;
-        }
-      } catch (e) {}
+      await refreshStudentsFromMongo();
       try {
         const dbClasses = await mongoService.getClasses();
         if (Array.isArray(dbClasses) && dbClasses.length > 0) {
