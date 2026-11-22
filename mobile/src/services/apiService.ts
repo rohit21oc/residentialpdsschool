@@ -171,9 +171,10 @@ class ApiService {
         });
 
         clearTimeout(coldStartTimer);
-      clearTimeout(timeoutId);
       this.notifyColdStart(false);
 
+      // The timeout stays active until the whole body is read: a server that sends headers and then
+      // stalls must fail (and retry) instead of leaving the page on its loading spinner forever.
       const contentType = response.headers.get('content-type') || '';
       let data: any = null;
       if (contentType.includes('application/json')) {
@@ -182,6 +183,7 @@ class ApiService {
         const text = await response.text();
         data = { message: text };
       }
+      clearTimeout(timeoutId);
 
       // Handle 401 Unauthorized (session expired)
       if (response.status === 401) {
@@ -228,7 +230,8 @@ class ApiService {
 
       if (retries > 0) {
         console.warn(`[ApiService] Request to ${endpoint} failed, retrying... (${retries} attempts left)`);
-        return this.request<T>(endpoint, method, body, {
+        // await: the in-flight entry of this request must stay until the retry has finished.
+        return await this.request<T>(endpoint, method, body, {
           ...options,
           retries: retries - 1,
           timeoutMs: timeoutMs + 10000,
