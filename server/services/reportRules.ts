@@ -61,6 +61,28 @@ export function ledgerFigures(l: any): { billed: number; paid: number; pending: 
   return { billed, paid, pending, excess };
 }
 
+/**
+ * Single rule for "outstanding fees", used by the Dashboard card and the Reports fee section so both show the same number:
+ *  - only bills of ACTIVE students (studentIds),
+ *  - only bills of the requested session (undated bills count),
+ *  - waived / cancelled / void bills never count (see ledgerFigures).
+ */
+export function outstandingFees(
+  ledgers: any[],
+  studentIds: Set<string>,
+  inSession: (session?: string) => boolean,
+): { totalPending: number; studentsWithDues: number; perStudent: Map<string, number> } {
+  const perStudent = new Map<string, number>();
+  for (const l of ledgers) {
+    if (!studentIds.has(l?.studentId) || !inSession(l?.academicSession)) continue;
+    const pending = ledgerFigures(l).pending;
+    if (pending > 0) perStudent.set(l.studentId, (perStudent.get(l.studentId) || 0) + pending);
+  }
+  let totalPending = 0;
+  perStudent.forEach((v) => { totalPending += v; });
+  return { totalPending, studentsWithDues: perStudent.size, perStudent };
+}
+
 export const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 
 /** Attendance % of one student; null when nothing was marked (never shown as 100%). */

@@ -28,6 +28,19 @@ const over = R.ledgerFigures({ totalAmount: 850, paidAmount: 900, pendingAmount:
 check('Paid over bill shows as excess', over.excess === 50 && over.billed + over.excess === over.paid + over.pending);
 check('Normal bill has no excess', f.excess === 0);
 
+// Dashboard "Outstanding Fees" and Reports fee section share this one rule.
+const sess = (x?: string) => !x || R.sameSession(x, '2026-2027');
+const led = [
+  { studentId: 'a', academicSession: '2026-2027', totalAmount: 1000, paidAmount: 400, pendingAmount: 600 },
+  { studentId: 'a', academicSession: '2026-27', totalAmount: 500, paidAmount: 0, pendingAmount: 500 },
+  { studentId: 'b', status: 'WAIVED', academicSession: '2026-2027', totalAmount: 900, pendingAmount: 900 },
+  { studentId: 'c', academicSession: '2025-2026', totalAmount: 700, pendingAmount: 700 },
+  { studentId: 'x', academicSession: '2026-2027', totalAmount: 800, pendingAmount: 800 },
+];
+const o = R.outstandingFees(led, new Set(['a', 'b', 'c']), sess);
+check('Outstanding: counts current-session bills of active students only', o.totalPending === 1100 && o.studentsWithDues === 1, `total=${o.totalPending}`);
+check('Outstanding: waived, old-session and inactive-student bills ignored', !o.perStudent.has('b') && !o.perStudent.has('c') && !o.perStudent.has('x'));
+
 check('No attendance marked → null, not 100%', R.attendancePct(0, 0) === null && R.attendanceBand(null) === 'No records');
 check('Attendance bands', R.attendanceBand(80) === 'Good' && R.attendanceBand(70) === 'Warning' && R.attendanceBand(55) === 'Critical' && R.attendanceBand(40) === 'Severe');
 check('Age uses the real date (birthday not yet reached)', R.ageOn('2016-12-27', '2026-10-22') === 9 && R.ageOn('2016-01-02', '2026-10-22') === 10);

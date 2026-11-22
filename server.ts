@@ -7811,21 +7811,12 @@ async function startServer() {
       .filter((p) => paymentDay(p).startsWith(thisMonthPrefix) && paymentDay(p) <= todayDate)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-    // Outstanding fees strictly for ACTIVE students in current session
-    const activeLedgers = feeLedgers.filter((l) => activeStudentIdSet.has(l.studentId));
-    let totalPendingAmount = 0;
-    let studentsWithDuesCount = 0;
-    for (const st of activeStudents) {
-      const stLedgers = activeLedgers.filter((l) => l.studentId === st.id);
-      const stPending = stLedgers.reduce(
-        (sum, l) => sum + (Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) || 0),
-        0
-      );
-      if (stPending > 0) {
-        totalPendingAmount += stPending;
-        studentsWithDuesCount++;
-      }
-    }
+    // Outstanding fees strictly for ACTIVE students in current session.
+    // Same rule as the Reports fee section (reportRules.outstandingFees): current-session bills only,
+    // waived / cancelled bills excluded, so the Dashboard and Reports always show the same figure.
+    const outstanding = reportRules.outstandingFees(feeLedgers, activeStudentIdSet, matchSession);
+    const totalPendingAmount = Math.round(outstanding.totalPending);
+    const studentsWithDuesCount = outstanding.studentsWithDues;
 
     // Unique recent transactions deduplicated by receipt number
     const seenReceipts = new Set<string>();
@@ -8261,7 +8252,9 @@ async function startServer() {
       // 5. FEES AUDIT & COLLECTION
       // Bills of the session (and class/section). Billed / paid / pending come from the bills themselves,
       // so billed = collected + outstanding always holds. Receipts are listed for the reporting period.
-      const relevantLedgers = feeLedgers.filter((l) => sameSessionOrUndated(l.academicSession) && inClass(l) && inSection(l));
+      // Only ACTIVE students' bills (same scope as the Dashboard's Outstanding Fees card and the dues list below).
+      const activeReportStudentIds = new Set(filteredStudents.map((s) => s.id));
+      const relevantLedgers = feeLedgers.filter((l) => activeReportStudentIds.has(l.studentId) && sameSessionOrUndated(l.academicSession) && inClass(l) && inSection(l));
       const relevantPayments = feePayments.filter((p) => sameSessionOrUndated(p.academicSession) && reportRules.inPeriod(p.paymentDate, period) && inClass(p) && inSection(p));
       const ledgerTotals = relevantLedgers.reduce((acc, l) => {
         const f = reportRules.ledgerFigures(l);
