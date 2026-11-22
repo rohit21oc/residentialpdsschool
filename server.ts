@@ -13958,14 +13958,17 @@ async function startServer() {
   });
 
   // Teacher Dashboard Summary API (Real MongoDB-backed aggregated metrics)
-  app.get('/api/teacher/dashboard-summary', async (req: Request, res: Response) => {
-    const { user, session } = getAuthContext(req);
-    if (!session) {
-      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
-    }
-
-    // Refresh all relevant collections from MongoDB where connected
-    if (mongoService.isConnected()) {
+  // PERF: the teacher dashboard used to re-read 9 whole collections (students, attendance, marks ...) from
+  // MongoDB on EVERY call, so the mobile Home screen timed out and showed "Dashboard unavailable".
+  // Re-read at most every 15 s and share one in-flight read between concurrent requests (same idea as
+  // refreshStudentsFromMongo). Local writes already update memory + MongoDB, so reads in the window stay correct.
+  let teacherDashDataRefreshedAt = 0;
+  let teacherDashDataInFlight: Promise<void> | null = null;
+  async function refreshTeacherDashboardData(maxAgeMs = 15000): Promise<void> {
+    if (!mongoService.isConnected()) return;
+    if (Date.now() - teacherDashDataRefreshedAt < maxAgeMs) return;
+    if (teacherDashDataInFlight) return teacherDashDataInFlight;
+    teacherDashDataInFlight = (async () => {
       try {
         const [
           dbStaff,
@@ -13997,10 +14000,23 @@ async function startServer() {
         if (Array.isArray(dbTimetable) && dbTimetable.length > 0) timetable = dbTimetable;
         if (Array.isArray(dbAttendance) && dbAttendance.length > 0) attendance = dbAttendance;
         if (Array.isArray(dbNotices) && dbNotices.length > 0) notices = dbNotices;
+        teacherDashDataRefreshedAt = Date.now();
       } catch (e) {
         console.warn('[TeacherDashboard] MongoDB live refresh warning:', e);
+      } finally {
+        teacherDashDataInFlight = null;
       }
+    })();
+    return teacherDashDataInFlight;
+  }
+
+  app.get('/api/teacher/dashboard-summary', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
     }
+
+    await refreshTeacherDashboardData();
 
     const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
     const isAdmin = session && ADMIN_ROLES.includes(session.role);
