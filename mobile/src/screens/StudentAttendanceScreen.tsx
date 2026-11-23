@@ -127,8 +127,10 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     setSavedLoadFailed(false);
 
     try {
-      // Fetch students in this class/section
-      const studentsRes = await apiService.getStudents(100);
+      // Fetch students in this class/section.
+      // Ask the server for THIS class only: getStudents(100) returned just the first 100 students of the whole
+      // school, so with 800+ students many classes showed an empty or partial roster.
+      const studentsRes = await apiService.getAllStudents({ classId: selectedClassId });
       let enrolled: Student[] = [];
 
       if (studentsRes.ok && studentsRes.data) {

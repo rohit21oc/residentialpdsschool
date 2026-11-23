@@ -9216,6 +9216,35 @@ async function startServer() {
     return studentsRefreshInFlight;
   }
 
+  // PERF: generic version of the above for the other in-memory collections (staff, classes, timetable, marks...).
+  // Re-reads a collection from MongoDB at most once per `maxAgeMs` and shares one in-flight read between callers.
+  const collectionRefreshedAt = new Map<string, number>();
+  const collectionRefreshInFlight = new Map<string, Promise<void>>();
+  async function refreshCollectionFromMongo(
+    key: string,
+    load: () => Promise<any[] | null>,
+    apply: (rows: any[]) => void,
+    maxAgeMs = 30000
+  ): Promise<void> {
+    if (!mongoService.isConnected()) return;
+    if (Date.now() - (collectionRefreshedAt.get(key) || 0) < maxAgeMs) return;
+    const running = collectionRefreshInFlight.get(key);
+    if (running) return running;
+    const task = (async () => {
+      try {
+        const rows = await load();
+        if (Array.isArray(rows) && rows.length > 0) apply(rows);
+        collectionRefreshedAt.set(key, Date.now());
+      } catch (e) {
+        /* keep serving the in-memory copy */
+      } finally {
+        collectionRefreshInFlight.delete(key);
+      }
+    })();
+    collectionRefreshInFlight.set(key, task);
+    return task;
+  }
+
   // Students CRUD with pagination
   app.get('/api/students', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -13964,39 +13993,24 @@ async function startServer() {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
     }
 
-    // Refresh all relevant collections from MongoDB where connected
+    // Refresh the collections this screen needs from MongoDB where connected.
+    // PERF: this used to read 9 WHOLE collections (every attendance record ever, all marks, all students) on every
+    // dashboard open and every pull-to-refresh of every teacher. Now each collection is re-read at most every 30s
+    // (shared between all teachers), and attendance loads only TODAY's records, which is all the dashboard shows.
     if (mongoService.isConnected()) {
       try {
-        const [
-          dbStaff,
-          dbClasses,
-          dbSubjects,
-          dbStudents,
-          dbExams,
-          dbMarks,
-          dbTimetable,
-          dbAttendance,
-          dbNotices,
-        ] = await Promise.all([
-          mongoService.getStaff().catch(() => []),
-          mongoService.getClasses().catch(() => []),
-          mongoService.getSubjects().catch(() => []),
-          mongoService.getStudents().catch(() => []),
-          mongoService.getExams().catch(() => []),
-          mongoService.getExamMarks().catch(() => []),
-          mongoService.getTimetable().catch(() => []),
-          mongoService.getAttendance().catch(() => []),
-          mongoService.getNotices().catch(() => []),
+        const dashboardToday = new Date().toISOString().substring(0, 10);
+        await Promise.all([
+          refreshCollectionFromMongo('staff', () => mongoService.getStaff(), (r) => { staff = r; }),
+          refreshCollectionFromMongo('classes', () => mongoService.getClasses(), (r) => { classes = r; }),
+          refreshCollectionFromMongo('subjects', () => mongoService.getSubjects(), (r) => { subjects = r; }),
+          refreshStudentsFromMongo(),
+          refreshCollectionFromMongo('exams', () => mongoService.getExams(), (r) => { exams = r; }),
+          refreshCollectionFromMongo('examMarks', () => mongoService.getExamMarks(), (r) => { examMarks = r; }, 60000),
+          refreshCollectionFromMongo('timetable', () => mongoService.getTimetable(), (r) => { timetable = r; }),
+          refreshCollectionFromMongo('notices', () => mongoService.getNotices(), (r) => { notices = r; }),
+          syncAttendanceFromMongo({ date: dashboardToday }, `||${dashboardToday}|`).catch(() => undefined),
         ]);
-        if (Array.isArray(dbStaff) && dbStaff.length > 0) staff = dbStaff;
-        if (Array.isArray(dbClasses) && dbClasses.length > 0) classes = dbClasses;
-        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) subjects = dbSubjects;
-        if (Array.isArray(dbStudents) && dbStudents.length > 0) students = dbStudents;
-        if (Array.isArray(dbExams) && dbExams.length > 0) exams = dbExams;
-        if (Array.isArray(dbMarks) && dbMarks.length > 0) examMarks = dbMarks;
-        if (Array.isArray(dbTimetable) && dbTimetable.length > 0) timetable = dbTimetable;
-        if (Array.isArray(dbAttendance) && dbAttendance.length > 0) attendance = dbAttendance;
-        if (Array.isArray(dbNotices) && dbNotices.length > 0) notices = dbNotices;
       } catch (e) {
         console.warn('[TeacherDashboard] MongoDB live refresh warning:', e);
       }
@@ -14330,15 +14344,8 @@ async function startServer() {
       return res.status(404).json({ error: 'Teacher record not found.' });
     }
 
-    // Refresh timetable from MongoDB if connected
-    if (mongoService.isConnected()) {
-      try {
-        const dbTimetable = await mongoService.getTimetable();
-        if (Array.isArray(dbTimetable) && dbTimetable.length > 0) {
-          timetable = dbTimetable;
-        }
-      } catch (e) {}
-    }
+    // Refresh timetable from MongoDB if connected (throttled, see refreshCollectionFromMongo)
+    await refreshCollectionFromMongo('timetable', () => mongoService.getTimetable(), (r) => { timetable = r; });
 
     const todayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const now = new Date();
@@ -14457,6 +14464,34 @@ async function startServer() {
   // When each distinct attendance query was last loaded from MongoDB (see GET /api/attendance).
   const ATTENDANCE_DB_REFRESH_MS = 15000;
   const attendanceQueryLoadedAt = new Map<string, number>();
+  // Loads the attendance records matching `query` from MongoDB into the in-memory array. An unfiltered call (the
+  // app's login sync) used to run attendance.findIndex() per record (O(N^2): ~80k records = ~25s of a frozen
+  // server). Merge with Map lookups (O(N)) and skip the MongoDB re-read if this same query was just loaded.
+  async function syncAttendanceFromMongo(query: Record<string, any>, queryKey: string): Promise<void> {
+    const lastLoadedAt = attendanceQueryLoadedAt.get(queryKey) || 0;
+    if (Date.now() - lastLoadedAt < ATTENDANCE_DB_REFRESH_MS) return;
+    const dbRecords = await AttendanceModel.find(query).select('-_id -__v').lean();
+    if (Array.isArray(dbRecords)) {
+      const byId = new Map<string, number>();
+      const byStudentDate = new Map<string, number>();
+      attendance.forEach((a, i) => {
+        byId.set(a.id, i);
+        byStudentDate.set(`${a.studentId}|${a.date}`, i);
+      });
+      for (const rec of dbRecords as unknown as AttendanceRecord[]) {
+        const idx = byId.has(rec.id) ? byId.get(rec.id)! : byStudentDate.get(`${rec.studentId}|${rec.date}`) ?? -1;
+        if (idx >= 0) {
+          attendance[idx] = rec;
+        } else {
+          attendance.push(rec);
+          byId.set(rec.id, attendance.length - 1);
+          byStudentDate.set(`${rec.studentId}|${rec.date}`, attendance.length - 1);
+        }
+      }
+    }
+    if (attendanceQueryLoadedAt.size > 500) attendanceQueryLoadedAt.clear();
+    attendanceQueryLoadedAt.set(queryKey, Date.now());
+  }
   app.get('/api/attendance', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, date, studentId } = req.query;
@@ -14480,34 +14515,9 @@ async function startServer() {
         if (date) query.date = date;
         if (studentId) query.studentId = studentId;
 
-        // PERF: an unfiltered call (the app's login sync) used to read EVERY attendance record and then run
-        // attendance.findIndex() for each one (O(N^2): ~80k records = billions of comparisons, blocking the whole
-        // server). Merge with Map lookups (O(N)) and skip the MongoDB re-read if this same query was just loaded.
+        // PERF: see syncAttendanceFromMongo (O(N) merge + skip the MongoDB re-read if this query was just loaded).
         const queryKey = [classId, section, date, studentId].map((v) => String(v ?? '')).join('|');
-        const lastLoadedAt = attendanceQueryLoadedAt.get(queryKey) || 0;
-        if (Date.now() - lastLoadedAt >= ATTENDANCE_DB_REFRESH_MS) {
-          const dbRecords = await AttendanceModel.find(query).select('-_id -__v').lean();
-          if (Array.isArray(dbRecords)) {
-            const byId = new Map<string, number>();
-            const byStudentDate = new Map<string, number>();
-            attendance.forEach((a, i) => {
-              byId.set(a.id, i);
-              byStudentDate.set(`${a.studentId}|${a.date}`, i);
-            });
-            for (const rec of dbRecords as unknown as AttendanceRecord[]) {
-              const idx = byId.has(rec.id) ? byId.get(rec.id)! : byStudentDate.get(`${rec.studentId}|${rec.date}`) ?? -1;
-              if (idx >= 0) {
-                attendance[idx] = rec;
-              } else {
-                attendance.push(rec);
-                byId.set(rec.id, attendance.length - 1);
-                byStudentDate.set(`${rec.studentId}|${rec.date}`, attendance.length - 1);
-              }
-            }
-          }
-          if (attendanceQueryLoadedAt.size > 500) attendanceQueryLoadedAt.clear();
-          attendanceQueryLoadedAt.set(queryKey, Date.now());
-        }
+        await syncAttendanceFromMongo(query, queryKey);
       } catch (err: any) {
         console.warn('[Attendance] Notice querying attendance from MongoDB:', err?.message);
       }

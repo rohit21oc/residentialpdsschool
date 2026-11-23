@@ -148,7 +148,8 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
     let isMounted = true;
     const loadClassRoster = async () => {
       try {
-        const res = await apiService.getStudents(100);
+        // Class-wise from the server: getStudents(100) only returned the first 100 students of the whole school.
+        const res = await apiService.getAllStudents({ classId: selectedClassId });
         if (isMounted && res.ok && Array.isArray(res.data)) {
           const matched = res.data.filter((s) => {
             const classMatch = s.classId === selectedClassId;

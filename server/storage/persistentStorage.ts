@@ -985,8 +985,9 @@ class PersistentStorageManager {
     return this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
   }
 
-  public async saveAttendance(records: AttendanceRecord[]): Promise<void> {
-    if (!Array.isArray(records) || records.length === 0) return;
+  // Merges records into data/attendance.json (local fallback copy). This re-reads, re-parses and re-writes the WHOLE
+  // file synchronously, which gets slower with every school day (80k+ records per year).
+  private mergeAttendanceIntoJson(records: AttendanceRecord[]): void {
     try {
       const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
       const map = new Map<string, AttendanceRecord>();
@@ -994,8 +995,18 @@ class PersistentStorageManager {
       records.forEach((r) => map.set(`${r.studentId}-${r.date}`, r));
       this.saveJsonData('attendance.json', Array.from(map.values()));
     } catch {}
+  }
 
-    if (mongoose.connection.readyState === 1) {
+  public async saveAttendance(records: AttendanceRecord[]): Promise<void> {
+    if (!Array.isArray(records) || records.length === 0) return;
+
+    // PERF: MongoDB is the source of truth. Mirroring every save into the JSON file froze the whole server for
+    // seconds per save once thousands of records existed (and an ID-card scan saves one record at a time). The file
+    // is now only written when MongoDB is unavailable, or as a backup if the MongoDB write itself fails.
+    const mongoUp = mongoose.connection.readyState === 1;
+    if (!mongoUp) this.mergeAttendanceIntoJson(records);
+
+    if (mongoUp) {
       try {
         const seenStuDate = new Set<string>();
         const seenIds = new Set<string>();
@@ -1053,11 +1064,14 @@ class PersistentStorageManager {
         }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving attendance to MongoDB:', err?.message);
+        this.mergeAttendanceIntoJson(records);
       }
     }
   }
 
   public saveAttendanceToDisk(records: AttendanceRecord[]): void {
+    // PERF: with MongoDB connected the records were already saved there; skip the full-file rewrite.
+    if (mongoose.connection.readyState === 1) return;
     try {
       const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
       const map = new Map<string, AttendanceRecord>();
