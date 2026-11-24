@@ -432,30 +432,49 @@ class PersistentStorageManager {
     return this.loadJsonData<Student[]>('students.json', []);
   }
 
+  // PERF: the whole in-memory students / fee-ledger array used to be re-sent to MongoDB as one upsert per record on
+  // every single save (a fee payment = ~8,000 upserts for 800 students x 10 months), although one record changed.
+  // Remember the last version of each record that MongoDB accepted and only send the records that differ.
+  // The snapshot is dropped whenever MongoDB is not connected, so the next save after a reconnect re-syncs everything.
+  private persistedRecordSnapshots = new Map<string, Map<string, string>>();
+
+  private async upsertChangedRecords(collectionKey: string, model: any, rows: any[]): Promise<number> {
+    let snapshot = this.persistedRecordSnapshots.get(collectionKey);
+    if (!snapshot) {
+      snapshot = new Map<string, string>();
+      this.persistedRecordSnapshots.set(collectionKey, snapshot);
+    }
+    const ops: any[] = [];
+    const sent: Array<[string, string]> = [];
+    for (const row of rows) {
+      const { _id, ...clean } = row as any;
+      const json = JSON.stringify(clean);
+      if (snapshot.get(clean.id) === json) continue;
+      ops.push({ updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } });
+      sent.push([clean.id, json]);
+    }
+    if (ops.length === 0) return 0;
+    await model.bulkWrite(ops, { ordered: false }); // throws on failure: snapshot stays old, so it is retried next save
+    for (const [id, json] of sent) snapshot.set(id, json);
+    return ops.length;
+  }
+
   public async saveStudents(students: Student[]): Promise<void> {
     if (!Array.isArray(students) || students.length === 0) return;
     this.saveJsonData('students.json', students);
     if (mongoose.connection.readyState === 1) {
       try {
-        const ops = students.map((s) => {
-          const { _id, ...clean } = s as any;
-          return {
-            updateOne: {
-              filter: { id: clean.id },
-              update: { $set: clean },
-              upsert: true,
-            },
-          };
-        });
-        await StudentModel.bulkWrite(ops, { ordered: false });
+        await this.upsertChangedRecords('students', StudentModel, students);
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving students to MongoDB:', err?.message);
       }
+    } else {
+      this.persistedRecordSnapshots.delete('students');
     }
   }
 
   public saveStudentsToDisk(students: Student[], _syncToMongo = true): void {
-    this.saveJsonData('students.json', students);
+    // saveStudents() already writes data/students.json (synchronously, before its first await), so no second write here.
     this.saveStudents(students).catch((err) => {
       console.error('[PersistentStorage] Error saving students to MongoDB:', err);
     });
@@ -1496,25 +1515,17 @@ class PersistentStorageManager {
     if (writeLocalCopy) this.saveJsonData('feeLedgers.json', ledgers);
     if (mongoose.connection.readyState === 1) {
       try {
-        const ops = ledgers.map((l) => {
-          const { _id, ...clean } = l as any;
-          return {
-            updateOne: {
-              filter: { id: clean.id },
-              update: { $set: clean },
-              upsert: true,
-            },
-          };
-        });
-        await FeeLedgerModel.bulkWrite(ops, { ordered: false });
+        await this.upsertChangedRecords('feeLedgers', FeeLedgerModel, ledgers);
       } catch (err: any) {
         console.error('[PersistentStorage] Fee ledger NOT saved to MongoDB:', err?.message);
       }
+    } else {
+      this.persistedRecordSnapshots.delete('feeLedgers');
     }
   }
 
   public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[]): void {
-    this.saveJsonData('feeLedgers.json', ledgers);
+    // saveFeeLedgers() already writes data/feeLedgers.json (synchronously, before its first await), so no second write here.
     this.saveFeeLedgers(ledgers).catch((err) => {
       console.error('[PersistentStorage] Error saving fee ledgers to MongoDB:', err);
     });
