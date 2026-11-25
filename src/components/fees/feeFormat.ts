@@ -1,4 +1,5 @@
 import type { FeeLedgerEntry } from '../../types';
+import { ledgerFigures } from '../../utils/feeOutstanding';
 
 /** ₹1,23,456 (Indian grouping, no decimals). */
 export function inr(value: number | string | undefined | null): string {
@@ -22,10 +23,12 @@ export function formatDate(value?: string): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-/** Amount still due on an invoice. */
+/**
+ * Amount still due on an invoice. Same rule as the Dashboard and Reports (src/utils/feeOutstanding.ts):
+ * waived / cancelled / void bills are zero.
+ */
 export function ledgerDue(l: FeeLedgerEntry): number {
-  if (l.pendingAmount !== undefined && l.pendingAmount !== null) return Math.max(0, Number(l.pendingAmount) || 0);
-  return Math.max(0, Number(l.total ?? l.amount ?? 0) - Number(l.paidAmount ?? 0));
+  return ledgerFigures(l).pending;
 }
 
 /** What the bill is for: "October 2026", "Admission charges", or the fee type. */
@@ -39,6 +42,8 @@ export type StatusTone = 'danger' | 'warning' | 'neutral' | 'success';
 /** Status shown to people: Paid / Part paid / Overdue / Due / Waived. */
 export function ledgerStatus(l: FeeLedgerEntry): { label: string; tone: StatusTone } {
   if (l.status === 'WAIVED') return { label: 'Waived', tone: 'neutral' };
+  const rawStatus = String(l.status || '').toUpperCase();
+  if (rawStatus === 'CANCELLED' || rawStatus === 'VOID') return { label: 'Cancelled', tone: 'neutral' };
   const due = ledgerDue(l);
   if (due <= 0) return { label: 'Paid', tone: 'success' };
   const today = new Date().toISOString().substring(0, 10);

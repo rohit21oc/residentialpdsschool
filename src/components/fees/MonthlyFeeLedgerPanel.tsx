@@ -6,6 +6,7 @@ import { AcademicClass, FeeLedgerEntry, FeePayment } from '../../types';
 import { api } from '../../services/api';
 import { StatusPill } from '../modals/CollectPaymentModal';
 import { classLabel, formatDate, inr, ledgerDue, ledgerPeriod, ledgerStatus } from './feeFormat';
+import { buildFeeScope, ledgerFigures, ledgerInScope } from '../../utils/feeOutstanding';
 
 interface MonthlyFeeLedgerPanelProps {
   onOpenReceipt: (payment: FeePayment) => void;
@@ -36,9 +37,13 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
   const [status, setStatus] = useState<'ALL' | 'UNPAID' | 'OVERDUE' | 'PARTIAL' | 'PAID'>('ALL');
   const [classFilter, setClassFilter] = useState('ALL');
   const [monthFilter, setMonthFilter] = useState('ALL');
+  // Invoices of inactive students and of other sessions are left out by default, like the Dashboard and Reports.
+  const [includeOthers, setIncludeOthers] = useState(false);
 
   const session = api.getActiveAcademicSession()?.name || '2026-2027';
   const months = sessionMonths(session);
+  const scope = useMemo(() => buildFeeScope(api.getStudents(), session), [ledgers, session]);
+  const hiddenCount = useMemo(() => ledgers.filter((l) => !ledgerInScope(l, scope)).length, [ledgers, scope]);
   const currentMonth = `${MONTHS[new Date().getMonth()]} ${new Date().getFullYear()}`;
   const [genOpen, setGenOpen] = useState(false);
   const [genMonth, setGenMonth] = useState(months.includes(currentMonth) ? currentMonth : months[0]);
@@ -102,6 +107,7 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
       .filter((l) => {
         if (!l?.id || seen.has(l.id)) return false;
         seen.add(l.id);
+        if (!includeOthers && !ledgerInScope(l, scope)) return false;
         const st = ledgerStatus(l).label;
         if (status === 'UNPAID' && ledgerDue(l) <= 0) return false;
         if (status === 'OVERDUE' && st !== 'Overdue') return false;
@@ -113,20 +119,21 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
         return true;
       })
       .sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || '')) || String(a.studentName).localeCompare(String(b.studentName)));
-  }, [ledgers, status, classFilter, monthFilter, term]);
+  }, [ledgers, status, classFilter, monthFilter, term, includeOthers, scope]);
 
   // One page of invoices at a time (there can be thousands; drawing them all froze the page).
   const [pageSize, setPageSize] = useState(() => loadPageSize('invoices_page_size'));
   const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [status, classFilter, monthFilter, term]);
+  useEffect(() => setPage(1), [status, classFilter, monthFilter, term, includeOthers]);
   const pageRows = useMemo(() => {
     const pc = Math.max(1, Math.ceil(rows.length / pageSize));
     const p = Math.min(page, pc);
     return rows.slice((p - 1) * pageSize, p * pageSize);
   }, [rows, page, pageSize]);
 
-  const billed = rows.reduce((s, l) => s + Number(l.total ?? l.totalAmount ?? l.amount ?? 0), 0);
-  const received = rows.reduce((s, l) => s + (Number(l.paidAmount) || 0), 0);
+  // One rule per bill (src/utils/feeOutstanding.ts), the same as the Dashboard and Reports.
+  const billed = rows.reduce((s, l) => s + ledgerFigures(l).billed, 0);
+  const received = rows.reduce((s, l) => s + ledgerFigures(l).paid, 0);
   const pending = rows.reduce((s, l) => s + ledgerDue(l), 0);
   const selectCls = 'h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/30';
 
@@ -186,6 +193,12 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({ on
             <option value="PARTIAL">Part paid</option>
             <option value="PAID">Paid</option>
           </select>
+          {hiddenCount > 0 && (
+            <label className="inline-flex items-center gap-2 text-sm text-slate-700 h-10 px-1 cursor-pointer">
+              <input type="checkbox" checked={includeOthers} onChange={(e) => setIncludeOthers(e.target.checked)} className="rounded border-slate-300" />
+              Include inactive students &amp; other sessions ({hiddenCount})
+            </label>
+          )}
           <button
             type="button"
             onClick={load}
