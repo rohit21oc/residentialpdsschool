@@ -48,40 +48,8 @@ export function activeSectionsOf(c: any): string[] {
   return list.length ? list : ['A'];
 }
 
-/** Ledger money: billed (after discount), paid, pending and excess. Waived / cancelled bills count as zero. */
-export function ledgerFigures(l: any): { billed: number; paid: number; pending: number; excess: number } {
-  const st = String(l?.status || '').toUpperCase();
-  if (st === 'WAIVED' || st === 'CANCELLED' || st === 'VOID') return { billed: 0, paid: 0, pending: 0, excess: 0 };
-  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  const billed = n(l?.totalAmount ?? l?.total ?? l?.amount);
-  const paid = Math.max(0, n(l?.paidAmount));
-  const pending = l?.pendingAmount !== undefined && l?.pendingAmount !== null ? Math.max(0, n(l.pendingAmount)) : Math.max(0, billed - paid);
-  // Anything received or still due beyond the bill amount, so billed + excess = paid + pending.
-  const excess = Math.max(0, paid + pending - billed);
-  return { billed, paid, pending, excess };
-}
-
-/**
- * Single rule for "outstanding fees", used by the Dashboard card and the Reports fee section so both show the same number:
- *  - only bills of ACTIVE students (studentIds),
- *  - only bills of the requested session (undated bills count),
- *  - waived / cancelled / void bills never count (see ledgerFigures).
- */
-export function outstandingFees(
-  ledgers: any[],
-  studentIds: Set<string>,
-  inSession: (session?: string) => boolean,
-): { totalPending: number; studentsWithDues: number; perStudent: Map<string, number> } {
-  const perStudent = new Map<string, number>();
-  for (const l of ledgers) {
-    if (!studentIds.has(l?.studentId) || !inSession(l?.academicSession)) continue;
-    const pending = ledgerFigures(l).pending;
-    if (pending > 0) perStudent.set(l.studentId, (perStudent.get(l.studentId) || 0) + pending);
-  }
-  let totalPending = 0;
-  perStudent.forEach((v) => { totalPending += v; });
-  return { totalPending, studentsWithDues: perStudent.size, perStudent };
-}
+// "Outstanding fees" has ONE rule, shared with the website (Fees & Accounts) so every screen shows the same figure.
+export { ledgerFigures, outstandingFees } from '../../src/utils/feeOutstanding.ts';
 
 export const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 

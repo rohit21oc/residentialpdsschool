@@ -39,6 +39,7 @@ import { AddBillModal } from '../modals/AddBillModal';
 import { CollectPaymentModal } from '../modals/CollectPaymentModal';
 import { GenerateInvoiceModal } from '../modals/GenerateInvoiceModal';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
+import { ledgerFigures } from '../../utils/feeOutstanding';
 
 interface StudentFeeProfileProps {
   studentId: string;
@@ -253,11 +254,11 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
     });
 
     allLedgers.forEach((l) => {
-      const billTotal = Number(l.total ?? l.amount ?? 0);
-      const billPaid = Number(l.paidAmount ?? 0);
-      const billPending = Number(
-        l.pendingAmount ?? Math.max(0, billTotal - billPaid)
-      );
+      // One rule per bill (src/utils/feeOutstanding.ts): waived / cancelled bills are zero.
+      const fig = ledgerFigures(l);
+      const billTotal = fig.billed;
+      const billPaid = fig.paid;
+      const billPending = fig.pending;
 
       totalFee += billTotal;
       totalPaid += billPaid;

@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { AcademicClass, Student, AttachedDocument, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
+import { dobPassword } from '../../utils/dobPassword';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -181,7 +182,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   const [enableStudentPortal, setEnableStudentPortal] = useState(true);
   const [studentInitialPassword, setStudentInitialPassword] = useState('2012-05-15');
   const [enableParentPortal, setEnableParentPortal] = useState(true);
-  const [parentInitialPassword, setParentInitialPassword] = useState('PDS123');
+  // The parent's password is the student's date of birth (DD-MM-YYYY). It is derived here and never typed, so no
+  // other password is saved for a new parent account (the server applies the same rule).
+  const parentInitialPassword = dobPassword(formData.dob) || '';
 
   // Automatically keep student initial password in sync with student DOB
   useEffect(() => {
@@ -234,7 +237,6 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         enableStudentPortal,
         studentInitialPassword,
         enableParentPortal,
-        parentInitialPassword,
         savedAt: new Date().toISOString(),
       };
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
@@ -277,7 +279,6 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     setEnableStudentPortal(true);
     setStudentInitialPassword('2012-05-15');
     setEnableParentPortal(true);
-    setParentInitialPassword('PDS123');
     setSaveStatus(null);
     // Refresh preview identifiers
     const numbers = api.getNextStudentNumbers(initialFormData.classId, initialFormData.section);
@@ -320,7 +321,6 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
           if (draft.enableStudentPortal !== undefined) setEnableStudentPortal(draft.enableStudentPortal);
           if (draft.studentInitialPassword) setStudentInitialPassword(draft.studentInitialPassword);
           if (draft.enableParentPortal !== undefined) setEnableParentPortal(draft.enableParentPortal);
-          if (draft.parentInitialPassword) setParentInitialPassword(draft.parentInitialPassword);
           setSaveStatus('Draft Restored');
           setTimeout(() => setSaveStatus(null), 3000);
         }
@@ -345,7 +345,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     const timer = window.setTimeout(() => saveDraftToStorage(formData, currentStep, true), 700);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, currentStep, viewMode, isSubmitting, enableStudentPortal, studentInitialPassword, enableParentPortal, parentInitialPassword]);
+  }, [formData, currentStep, viewMode, isSubmitting, enableStudentPortal, studentInitialPassword, enableParentPortal]);
 
   // Save immediately when the page is hidden or closed (no waiting for the 0.7 s timer)
   useEffect(() => {
@@ -822,11 +822,11 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         await api.updateStudentPortalStatus(student.id, { loginEnabled: false, accountStatus: 'INACTIVE' });
       }
 
-      const effectiveParentPassword = parentInitialPassword || 'PDS123';
+      // The password is NOT set from here: the server gives a new parent account the student's date of birth as its
+      // password, and an existing parent account (another child) keeps the password it already has.
       if (enableParentPortal && effectivePhone) {
         const p1: any = await api.updateParentPortalStatus(effectivePhone, { loginEnabled: true, accountStatus: 'ACTIVE' });
-        const p2: any = await api.resetParentPassword(effectivePhone, effectiveParentPassword);
-        if (p1?.success === false || !p2?.success) portalWarnings.push(`Parent portal login was not fully set up: ${(p2 && !p2.success && (p2.error || p2.message)) || p1?.error || 'please set it from the student profile.'}`);
+        if (p1?.success === false) portalWarnings.push(`Parent portal login was not fully set up: ${p1?.error || p1?.message || 'please check it from the student profile.'}`);
       } else if (enableParentPortal && !effectivePhone) {
         portalWarnings.push('Parent portal was not set up because no parent mobile number was entered.');
       } else if (!enableParentPortal && effectivePhone) {
@@ -836,7 +836,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         studentEnabled: enableStudentPortal,
         parentEnabled: enableParentPortal && !!effectivePhone,
         studentPassword: enableStudentPortal ? effectiveStudentPassword : undefined,
-        parentPassword: enableParentPortal && effectivePhone ? effectiveParentPassword : undefined,
+        parentPassword: enableParentPortal && effectivePhone ? parentInitialPassword : undefined,
         warnings: portalWarnings,
       });
 
@@ -2140,15 +2140,15 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                           </span>
                         </div>
                         <div>
-                          <label className="block text-slate-500 mb-1">Default Initial Password</label>
+                          <label className="block text-slate-500 mb-1">Initial Password (student&apos;s date of birth)</label>
                           <input
                             type="text"
-                            value={parentInitialPassword}
-                            onChange={(e) => setParentInitialPassword(e.target.value)}
-                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-800"
+                            readOnly
+                            value={parentInitialPassword || 'Enter the date of birth first'}
+                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-800 cursor-not-allowed"
                           />
                           <span className="text-[10px] text-slate-400 mt-1 block">
-                            Initial standard password. Parents can reset via SMS or WhatsApp OTP.
+                            The password is the student&apos;s date of birth (DD-MM-YYYY). A parent who already has an account (another child) keeps the current password. Parents can reset via SMS or WhatsApp OTP.
                           </span>
                         </div>
                       </div>

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AcademicClass, Student, AttachedDocument } from '../../types';
 import { api } from '../../services/api';
+import { dobPassword } from '../../utils/dobPassword';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import {
@@ -166,7 +167,9 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
   const [enableStudentPortal, setEnableStudentPortal] = useState(true);
   const [studentInitialPassword, setStudentInitialPassword] = useState('2012-05-15');
   const [enableParentPortal, setEnableParentPortal] = useState(true);
-  const [parentInitialPassword, setParentInitialPassword] = useState('PDS123');
+  // The parent's password is the student's date of birth (DD-MM-YYYY). It is derived here and never typed, so no
+  // other password is saved for a new parent account (the server applies the same rule).
+  const parentInitialPassword = dobPassword(formData.dob) || '';
 
   // Automatically keep student initial password in sync with student DOB
   useEffect(() => {
@@ -208,7 +211,6 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
         enableStudentPortal,
         studentInitialPassword,
         enableParentPortal,
-        parentInitialPassword,
         savedAt: new Date().toISOString(),
       };
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
@@ -247,7 +249,6 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     setEnableStudentPortal(true);
     setStudentInitialPassword('2012-05-15');
     setEnableParentPortal(true);
-    setParentInitialPassword('PDS123');
     setSaveStatus(null);
     // Refresh preview identifiers
     const numbers = api.getNextStudentNumbers(initialFormData.classId, initialFormData.section);
@@ -288,7 +289,6 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
             if (draft.enableStudentPortal !== undefined) setEnableStudentPortal(draft.enableStudentPortal);
             if (draft.studentInitialPassword) setStudentInitialPassword(draft.studentInitialPassword);
             if (draft.enableParentPortal !== undefined) setEnableParentPortal(draft.enableParentPortal);
-            if (draft.parentInitialPassword) setParentInitialPassword(draft.parentInitialPassword);
             setSaveStatus('Draft Restored');
             setTimeout(() => setSaveStatus(null), 3000);
             return;
@@ -770,10 +770,10 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       }
 
       // Automatically create and activate Parent Portal account if enabled
-      const effectiveParentPassword = parentInitialPassword || 'PDS123';
+      // The password is NOT set from here: the server gives a new parent account the student's date of birth as its
+      // password, and an existing parent account (another child) keeps the password it already has.
       if (enableParentPortal && effectivePhone) {
         await api.updateParentPortalStatus(effectivePhone, { loginEnabled: true, accountStatus: 'ACTIVE' });
-        await api.resetParentPassword(effectivePhone, effectiveParentPassword);
       } else if (!enableParentPortal && effectivePhone) {
         await api.updateParentPortalStatus(effectivePhone, { loginEnabled: false, accountStatus: 'INACTIVE' });
       }
@@ -2114,11 +2114,11 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                                 Initial Parent Password
                               </label>
                               <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                                Institutional Default
+                                Date of Birth
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 font-medium">
-                              Initial Parent Password: <strong>PDS123</strong>.
+                              Initial Parent Password: <strong>{parentInitialPassword || "the student's date of birth"}</strong>.
                             </p>
                             <div className="relative mt-1">
                               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -2127,13 +2127,13 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                               <input
                                 type="text"
                                 value={parentInitialPassword}
-                                onChange={(e) => setParentInitialPassword(e.target.value)}
-                                placeholder="PDS123"
+                                readOnly
+                                placeholder="Enter the date of birth first"
                                 className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-purple-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                               />
                             </div>
                             <span className="text-[10px] text-slate-400 block">
-                              Standard initial master password is PDS123. Parents can also sign in with their child&apos;s DOB.
+                              The password is the student&apos;s date of birth (DD-MM-YYYY). A parent who already has an account (another child) keeps the current password.
                             </span>
                           </div>
                         </div>

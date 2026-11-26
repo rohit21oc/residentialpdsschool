@@ -13,6 +13,7 @@ import { StudentFeeProfile } from '../fees/StudentFeeProfile';
 import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
 import { ParentFeesView } from '../parent/ParentFeesView';
 import { classLabel, formatDate, inr, ledgerDue, methodLabel } from '../fees/feeFormat';
+import { buildDues, buildFeeScope } from '../../utils/feeOutstanding';
 
 type FeesTab = 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS';
 
@@ -96,6 +97,8 @@ const StaffFeesView: React.FC<FeesViewProps> = ({ settings, initialTab, onTabCha
     setCollectFor({ student: overview?.student || student, ledgers: list });
   };
 
+  // Same session the Dashboard and Reports use for the Outstanding figure.
+  const currentSession = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
   const monthKey = new Date().toISOString().substring(0, 7);
   const collectedThisMonth = payments
     .filter((p) => String(p.paymentDate || '').substring(0, 7) === monthKey)
@@ -182,7 +185,7 @@ const StaffFeesView: React.FC<FeesViewProps> = ({ settings, initialTab, onTabCha
       )}
 
       {activeTab === 'DEFAULTERS' && (
-        <DuesList ledgers={ledgers} students={students} loaded={ledgersLoaded} onOpenStudent={openStudent} onCollect={startCollect} onPrintBill={setReceipt} />
+        <DuesList ledgers={ledgers} students={students} currentSession={currentSession} loaded={ledgersLoaded} onOpenStudent={openStudent} onCollect={startCollect} onPrintBill={setReceipt} />
       )}
 
       {launcherOpen && (
@@ -458,37 +461,37 @@ const PaymentsTable: React.FC<{
 const DuesList: React.FC<{
   ledgers: FeeLedgerEntry[];
   students: Student[];
+  currentSession: string;
   loaded: boolean;
   onOpenStudent: (id: string) => void;
   onCollect: (s: Student) => void;
   onPrintBill: (bill: FeePayment) => void;
-}> = ({ ledgers, students, loaded, onOpenStudent, onCollect, onPrintBill }) => {
+}> = ({ ledgers, students, currentSession, loaded, onOpenStudent, onCollect, onPrintBill }) => {
   const [q, setQ] = useState('');
+  const [includeOthers, setIncludeOthers] = useState(false);
   const today = new Date().toISOString().substring(0, 10);
-  const rows = useMemo(() => {
-    const map = new Map<string, { student: Student; due: number; overdue: number; bills: number }>();
-    ledgers.forEach((l) => {
-      const due = ledgerDue(l);
-      if (due <= 0 || l.status === 'WAIVED') return;
+  // Same rule as the Dashboard and Reports (src/utils/feeOutstanding.ts): bills of ACTIVE students of the current
+  // session, waived / cancelled bills left out. Bills outside that rule are not hidden: see `outside` below.
+  const { rows, total, outside } = useMemo(() => {
+    const scope = buildFeeScope(students, currentSession);
+    const dues = buildDues(ledgers, scope, today, includeOthers);
+    const ledgerOf = new Map<string, FeeLedgerEntry>();
+    ledgers.forEach((l) => { if (!ledgerOf.has(l.studentId)) ledgerOf.set(l.studentId, l); });
+    const list = dues.rows.map((r) => {
       // Fall back to the names stored on the bill, so a due never disappears because the student list is still loading.
+      const l = ledgerOf.get(r.studentId);
       const st =
-        students.find((s) => s.id === l.studentId) ||
-        ({ id: l.studentId, name: l.studentName, admissionNumber: l.admissionNumber, className: l.className, section: l.section } as Student);
-      if (!st.id) return;
-      const row = map.get(st.id) || { student: st, due: 0, overdue: 0, bills: 0 };
-      row.due += due;
-      row.bills += 1;
-      if (l.dueDate && String(l.dueDate).substring(0, 10) < today) row.overdue += due;
-      map.set(st.id, row);
+        students.find((s) => s.id === r.studentId) ||
+        ({ id: r.studentId, name: l?.studentName, admissionNumber: l?.admissionNumber, className: l?.className, section: l?.section } as Student);
+      return { student: st, due: r.due, overdue: r.overdue, bills: r.bills };
     });
-    return Array.from(map.values()).sort((a, b) => b.due - a.due);
-  }, [ledgers, students, today]);
+    return { rows: list, total: dues.total, outside: dues.outside };
+  }, [ledgers, students, currentSession, includeOthers, today]);
 
   const term = q.trim().toLowerCase();
   const shown = rows.filter(
     (r) => !term || [r.student.name, r.student.admissionNumber, r.student.fatherName, r.student.className].some((v) => String(v || '').toLowerCase().includes(term))
   );
-  const total = rows.reduce((s, r) => s + r.due, 0);
   const [pageSize, setPageSize] = useState(() => loadPageSize('dues_page_size'));
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [term]);
@@ -499,6 +502,14 @@ const DuesList: React.FC<{
       <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
           {rows.length} student{rows.length === 1 ? '' : 's'} with dues · <span className="font-semibold text-rose-700 tabular-nums">{inr(total)}</span> outstanding
+          {outside.bills > 0 && (
+            <span className="block text-xs text-slate-500 mt-0.5">
+              {includeOthers ? 'Includes' : 'Not counted:'} {inr(outside.due)} from {outside.students} inactive student{outside.students === 1 ? '' : 's'} or other-session bill{outside.bills === 1 ? '' : 's'} (the Dashboard and Reports leave these out).{' '}
+              <button type="button" onClick={() => setIncludeOthers((v) => !v)} className="text-emerald-800 underline underline-offset-2 hover:text-emerald-900">
+                {includeOthers ? 'Hide them' : 'Show them'}
+              </button>
+            </span>
+          )}
         </p>
         <div className="relative sm:w-72">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />

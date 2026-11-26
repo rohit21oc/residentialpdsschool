@@ -5,6 +5,7 @@ import { Student, FeeLedgerEntry, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { classLabel, inr } from './feeFormat';
+import { buildFeeScope, ledgerFigures, ledgerInCurrentSession, scopedOutstanding } from '../../utils/feeOutstanding';
 
 interface StudentFeeSearchPanelProps {
   onSelectStudent: (studentId: string) => void;
@@ -31,47 +32,38 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
   const [selectedClassId, setSelectedClassId] = useState<string>('ALL');
   const [duesFilter, setDuesFilter] = useState<'ALL' | 'PENDING' | 'PAID'>('ALL');
 
-  // Compute pending balance per student from real MongoDB ledger data
-  const studentBalances = useMemo(() => {
-    const balances: Record<string, { totalBilled: number; totalPaid: number; pending: number }> =
-      {};
+  // Same session the Dashboard and Reports use for the Outstanding figure.
+  const currentSession = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
 
+  // Pending balance per student: current-session bills, one rule per bill (src/utils/feeOutstanding.ts):
+  // waived / cancelled bills are zero, so the rows add up to the Outstanding card.
+  const studentBalances = useMemo(() => {
+    const balances: Record<string, { totalBilled: number; totalPaid: number; pending: number }> = {};
     allLedgers.forEach((l) => {
+      if (!l.studentId || !ledgerInCurrentSession(l.academicSession, currentSession)) return;
       if (!balances[l.studentId]) {
         balances[l.studentId] = { totalBilled: 0, totalPaid: 0, pending: 0 };
       }
-      const billed = Number(l.total ?? l.amount ?? 0);
-      const paid = Number(l.paidAmount ?? 0);
-      const pend = Number(l.pendingAmount ?? Math.max(0, billed - paid));
-
-      balances[l.studentId].totalBilled += billed;
-      balances[l.studentId].totalPaid += paid;
-      balances[l.studentId].pending += pend;
+      const f = ledgerFigures(l);
+      balances[l.studentId].totalBilled += f.billed;
+      balances[l.studentId].totalPaid += f.paid;
+      balances[l.studentId].pending += f.pending;
     });
-
     return balances;
-  }, [allLedgers]);
+  }, [allLedgers, currentSession]);
 
-  // Overall statistics
+  // Overall statistics: ACTIVE students of the current session, exactly like the Dashboard card and Reports.
   const stats = useMemo(() => {
-    let totalPending = 0;
-    let studentsWithDues = 0;
-
-    students.forEach((s) => {
-      const bal = studentBalances[s.id]?.pending || 0;
-      if (bal > 0) {
-        totalPending += bal;
-        studentsWithDues++;
-      }
-    });
-
+    const scope = buildFeeScope(students, currentSession);
+    const out = scopedOutstanding(allLedgers, scope);
+    const totalStudents = scope.ready ? scope.activeStudentIds.size : students.length;
     return {
-      totalStudents: students.length,
-      studentsWithDues,
-      fullyPaidStudents: students.length - studentsWithDues,
-      totalPendingAmount: totalPending,
+      totalStudents,
+      studentsWithDues: out.studentsWithDues,
+      fullyPaidStudents: Math.max(0, totalStudents - out.studentsWithDues),
+      totalPendingAmount: out.total,
     };
-  }, [students, studentBalances]);
+  }, [students, allLedgers, currentSession]);
 
   // Filtered Students
   const deferredQuery = useDeferredValue(searchQuery);

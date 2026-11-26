@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { AttachedDocument, Student, StudentStatus, CertificateType, Holiday, Exam, ExamMark } from '../../types';
 import { api } from '../../services/api';
+import { dobPassword } from '../../utils/dobPassword';
 import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -1662,10 +1663,10 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                     />
                     <button
                       type="button"
-                      onClick={() => setParentNewPassword('PDS123')}
+                      onClick={() => setParentNewPassword(dobPassword(student.dob) || '')}
                       className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs"
                     >
-                      Use "PDS123"
+                      Use child&apos;s date of birth
                     </button>
                     <button
                       type="submit"
