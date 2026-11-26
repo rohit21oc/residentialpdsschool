@@ -2465,10 +2465,18 @@ class PersistentStorageManager {
       try {
         const ops = parents.map((p) => {
           const { _id, ...clean } = p as any;
+          // The parent's login ID is the mobile number. The users collection has a UNIQUE index on username, so a
+          // parent saved without one took the single "no username" slot and every other parent failed with E11000
+          // (only a console notice), leaving those parents out of MongoDB. Saving the phone as username also heals
+          // documents that were created without one.
+          const phone = String(clean.phone ?? '').trim();
           return {
             updateOne: {
               filter: { id: clean.id },
-              update: { $set: { ...clean, userType: 'PARENT' } },
+              update: {
+                $set: { ...clean, userType: 'PARENT', ...(phone ? { username: phone } : {}) },
+                $setOnInsert: { role: 'PARENT', name: clean.parentName || 'Parent / Guardian' },
+              },
               upsert: true,
             },
           };

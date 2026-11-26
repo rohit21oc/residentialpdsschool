@@ -95,6 +95,7 @@ import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
 import * as filePolicy from './server/services/filePolicy';
 import { isSafePublicUrl, IMAGE_TYPES } from './server/services/urlSafety';
 import * as reportRules from './server/services/reportRules.ts';
+import { newParentPasswordHash } from './server/services/parentCredentials.ts';
 import * as phonepeService from './server/services/phonepeService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import { buildFeeReceiptPdf, feeReceiptFileName } from './server/services/feeReceiptPdf.ts';
@@ -470,7 +471,8 @@ function syncParentAccounts() {
           studentIds: [s.id],
           loginEnabled: prev?.loginEnabled ?? true,
           accountStatus: prev?.accountStatus || 'ACTIVE',
-          passwordHash: prev?.passwordHash || DEFAULT_STAFF_PASSWORD_HASH,
+          // A new parent account starts with the student's date of birth (DD-MM-YYYY) as password; never a shared default.
+          passwordHash: prev?.passwordHash || newParentPasswordHash(s.dob, unusablePasswordHash),
           failedLoginAttempts: prev?.failedLoginAttempts || 0,
           lockoutUntil: prev?.lockoutUntil,
         });
@@ -485,13 +487,14 @@ export async function handleParentPhoneMigration(
   oldPhone: string,
   newPhone: string,
   parentName?: string
-): Promise<void> {
+): Promise<boolean | void> {
   const cleanOld = normalizePhone(oldPhone);
   const cleanNew = normalizePhone(newPhone);
   if (!cleanNew || cleanNew.length < 10) return;
 
   if (!cleanOld || cleanOld === cleanNew) {
     syncParentAccounts();
+    let savedToMongo = true;
     if (mongoService.isConnected()) {
       try {
         await UserModel.findOneAndUpdate(
@@ -510,7 +513,8 @@ export async function handleParentPhoneMigration(
               status: 'ACTIVE',
               accountStatus: 'ACTIVE',
               loginEnabled: true,
-              passwordHash: DEFAULT_STAFF_PASSWORD_HASH,
+              // Starts as the student's date of birth (DD-MM-YYYY). $setOnInsert: an existing parent's password is never touched.
+              passwordHash: newParentPasswordHash(students.find((x) => x.id === studentId)?.dob, unusablePasswordHash),
               failedLoginAttempts: 0,
             },
             $addToSet: {
@@ -521,10 +525,11 @@ export async function handleParentPhoneMigration(
           { upsert: true, new: true }
         );
       } catch (err: any) {
+        savedToMongo = false;
         console.warn('[Server] Error creating parent UserModel in MongoDB:', err?.message);
       }
     }
-    return;
+    return savedToMongo;
   }
 
   // A phone number change occurred!
@@ -620,7 +625,8 @@ export async function handleParentPhoneMigration(
               status: 'ACTIVE',
               accountStatus: 'ACTIVE',
               loginEnabled: true,
-              passwordHash: DEFAULT_STAFF_PASSWORD_HASH,
+              // Starts as the student's date of birth (DD-MM-YYYY). $setOnInsert: an existing parent's password is never touched.
+              passwordHash: newParentPasswordHash(students.find((x) => x.id === studentId)?.dob, unusablePasswordHash),
               failedLoginAttempts: 0,
             },
             $addToSet: {
@@ -2918,17 +2924,12 @@ async function startServer() {
         });
       }
 
-      // Check if password matches (authoritative MongoDB hash, custom parent account hash, default PDS123, or child DOB)
+      // Check if password matches (authoritative MongoDB hash, custom parent account hash, or child DOB)
       const effectiveHash = parentUserDoc?.passwordHash || parent?.passwordHash;
       const isCustomPasswordMatch = !!(effectiveHash && (effectiveHash.startsWith('$2b$') || effectiveHash.startsWith('$2a$')) && bcrypt.compareSync(enteredCredential, effectiveHash));
-      let isInitialPdsPassword = false;
-      if (isCustomPasswordMatch) {
-        isInitialPdsPassword = true;
-      } else if (!effectiveHash || (!effectiveHash.startsWith('$2b$') && !effectiveHash.startsWith('$2a$'))) {
-        if (enteredCredential.toUpperCase() === 'PDS123') {
-          isInitialPdsPassword = true;
-        }
-      }
+      // The saved hash is the only saved password (it starts as the student's date of birth). There is no fixed
+      // fallback word; the child's date of birth is also accepted below, as before.
+      const isInitialPdsPassword = isCustomPasswordMatch;
 
       let matchingChild: any = null;
       if (isInitialPdsPassword) {
@@ -2995,7 +2996,8 @@ async function startServer() {
                 email: firstChild.parentEmail || firstChild.fatherEmail || '',
                 role: 'PARENT',
                 userType: 'PARENT',
-                passwordHash: bcrypt.hashSync('PDS123', 10),
+                // The student's date of birth (DD-MM-YYYY), like every new parent account; no fixed default word.
+                passwordHash: newParentPasswordHash(firstChild.dob, unusablePasswordHash),
                 linkedStudentIds,
                 activeStudentId,
                 address: firstChild.address || '',
@@ -3039,7 +3041,7 @@ async function startServer() {
         studentIds: linkedStudentIds,
         loginEnabled: true,
         accountStatus: 'ACTIVE',
-        passwordHash: effectiveHash || DEFAULT_STAFF_PASSWORD_HASH,
+        passwordHash: effectiveHash || newParentPasswordHash(matchingChild?.dob || linkedStudents[0]?.dob, unusablePasswordHash),
         failedLoginAttempts: 0,
       };
 
@@ -5210,16 +5212,13 @@ async function startServer() {
         } catch (e) {}
       }
 
-      const hasOwnPassword = [authoritativeHash, entity.passwordHash].some((h) => typeof h === 'string' && (h.startsWith('$2a$') || h.startsWith('$2b$')));
       currentHashForReuse = authoritativeHash || entity.passwordHash;
       if (authoritativeHash && bcrypt.compareSync(currentPassword, authoritativeHash)) {
         isCurrentValid = true;
       } else if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
-      } else if (!hasOwnPassword && String(currentPassword).toUpperCase() === 'PDS123') {
-        // The initial parent password is accepted only until the parent sets their own (same rule as login).
-        isCurrentValid = true;
       } else {
+        // The child's date of birth is the starting password, so it is accepted as the current password too (same as login).
         const dobValidation = parseAndValidateDob(currentPassword);
         if (dobValidation.valid && entity.studentIds && entity.studentIds.length > 0) {
           const linkedStudents = students.filter((s) => entity.studentIds.includes(s.id));
@@ -6347,6 +6346,7 @@ async function startServer() {
     if (targetPhone) {
       parent = parentAccounts.get(targetPhone);
     }
+    const previousPasswordHash = parent?.passwordHash;
 
     if (!parent && targetPhone) {
       parent = {
@@ -6366,6 +6366,21 @@ async function startServer() {
       parent.lockoutUntil = undefined;
     } else {
       return res.status(404).json({ success: false, error: 'Parent record or phone not found' });
+    }
+
+    // Sign-in trusts the MongoDB hash, so the new password is written there BEFORE success is reported
+    // (it used to land a moment after the reply, and a failure was only logged).
+    if (mongoService.isConnected()) {
+      try {
+        await UserModel.updateOne(
+          { $or: [{ id: parent.id }, { phone: parent.phone }, { username: parent.phone }], userType: 'PARENT' },
+          { $set: { passwordHash: parent.passwordHash, failedLoginAttempts: 0, lockoutUntil: null } }
+        );
+      } catch (err: any) {
+        if (previousPasswordHash !== undefined) parent.passwordHash = previousPasswordHash;
+        console.warn('[Server] Parent password reset could not be written to MongoDB:', err?.message);
+        return res.status(500).json({ success: false, error: 'The new password could not be saved. Please try again.' });
+      }
     }
 
     revokeUserSessions(parent.id);
@@ -6444,7 +6459,10 @@ async function startServer() {
         studentIds: [],
         loginEnabled: loginEnabled !== false,
         accountStatus: accountStatus || 'ACTIVE',
-        passwordHash: DEFAULT_STAFF_PASSWORD_HASH,
+        passwordHash: newParentPasswordHash(
+          students.find((st) => normalizePhone(st.parentPhone || st.fatherMobile || st.motherMobile || '') === cleanPhone)?.dob,
+          unusablePasswordHash
+        ),
         failedLoginAttempts: 0,
       };
       parentAccounts.set(cleanPhone, parent);
@@ -9724,12 +9742,21 @@ async function startServer() {
 
     const initialParentPhone = newStudent.fatherMobile || newStudent.parentPhone || newStudent.mobile || '';
     if (initialParentPhone) {
-      handleParentPhoneMigration(
-        newStudent.id,
-        '',
-        initialParentPhone,
-        newStudent.parentName || newStudent.fatherName
-      ).catch(() => {});
+      // Saved before the admission is reported as done, so the parent login (mobile number + the student's date of
+      // birth as password) exists in MongoDB. A failure is logged, not hidden; the admission itself stays saved.
+      try {
+        const parentSaved = await handleParentPhoneMigration(
+          newStudent.id,
+          '',
+          initialParentPhone,
+          newStudent.parentName || newStudent.fatherName
+        );
+        if (parentSaved === false) {
+          console.warn(`[Admission] Student ${newStudent.admissionNumber} saved, but the parent login for ${normalizePhone(initialParentPhone)} could not be written to MongoDB. It is re-created on the next parent sign-in or admin action.`);
+        }
+      } catch (err: any) {
+        console.warn('[Admission] Parent login could not be saved:', err?.message);
+      }
     }
 
     // Automatically update hostel room bed allocation if student is a hosteller

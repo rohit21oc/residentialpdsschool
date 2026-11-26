@@ -279,6 +279,9 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
                     ? 'Portal login not enabled'
                     : <>Password: <strong className="text-purple-800">{portalSetup?.parentPassword || 'set at admission'}</strong></>}
                 </div>
+                {!(portalSetup && !portalSetup.parentEnabled) && (
+                  <div className="text-[10px] text-slate-500 mt-0.5">Student&apos;s date of birth (DD-MM-YYYY). An existing parent account keeps its current password.</div>
+                )}
               </div>
             </div>
           </div>
