@@ -85,3 +85,19 @@ export function buildStaffSubmission<T extends { id?: string; employeeId?: strin
 
 export const countUnmarkedStaff = (staff: Array<{ id?: string; employeeId?: string }>, map: StaffAttendanceMap): number =>
   staff.filter((s) => !isStaffAttendanceStatus(map[staffKey(s)])).length;
+
+/**
+ * Students of one class + section from an already server-filtered (by class) list.
+ * Section is matched case-insensitively; a student with no section counts as "A",
+ * the same rule the server uses when saving attendance.
+ */
+export function rosterForClassSection<
+  T extends { classId?: string; className?: string; section?: string }
+>(students: T[], classKey: string, section: string): T[] {
+  const sec = String(section || '').trim().toUpperCase();
+  return (students || []).filter((s) => {
+    const inClass = s.classId === classKey || s.className === classKey;
+    if (!inClass) return false;
+    return !sec || String(s.section || 'A').trim().toUpperCase() === sec;
+  });
+}
