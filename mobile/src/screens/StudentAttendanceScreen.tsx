@@ -25,6 +25,7 @@ import {
   buildInitialAttendance,
   buildAttendanceSubmission,
   countAttendance,
+  rosterForClassSection,
 } from '../utils/attendanceRules';
 
 interface StudentAttendanceScreenProps {
@@ -127,18 +128,16 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     setSavedLoadFailed(false);
 
     try {
-      // Fetch students in this class/section
-      const studentsRes = await apiService.getStudents(100);
-      let enrolled: Student[] = [];
-
-      if (studentsRes.ok && studentsRes.data) {
-        enrolled = studentsRes.data.filter((s) => {
-          const matchClass = s.classId === selectedClassId || s.className === selectedClassId;
-          const matchSec = !selectedSection || (s.section || 'A').toUpperCase() === selectedSection.toUpperCase();
-          return matchClass && matchSec;
-        });
-
+      // Fetch EVERY student of this class (server-filtered, all pages). The old call took only the
+      // first 100 students of the whole school and filtered on the phone, which dropped the rest.
+      const studentsRes = await apiService.getAllStudents({ classId: selectedClassId });
+      if (seq !== loadSeq.current) return;
+      if (!studentsRes.ok) {
+        setStudents([]);
+        setFeedback({ type: 'error', message: studentsRes.error || 'Could not load the class roster. Pull down to retry.' });
+        return;
       }
+      const enrolled: Student[] = rosterForClassSection(studentsRes.data, selectedClassId, selectedSection);
 
       // Fetch existing attendance records
       const attRes = await apiService.getAttendance({
