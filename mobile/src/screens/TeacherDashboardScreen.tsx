@@ -11,6 +11,7 @@ import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { buildAssignmentIndex } from '../utils/teacherAssignments';
 import {
   buildPendingTasks,
+  attendanceRegisterSections,
   buildSummaryCards,
   buildTimetableView,
   firstNameOf,
@@ -151,7 +152,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
 
   const timetableView = useMemo(() => buildTimetableView(summary?.todayTimetable), [summary]);
   const pendingTasks = useMemo(
-    () => buildPendingTasks(visibleSections, summary?.pendingMarksTasks),
+    () => buildPendingTasks(attendanceRegisterSections(visibleSections), summary?.pendingMarksTasks),
     [visibleSections, summary]
   );
 
