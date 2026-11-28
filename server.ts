@@ -14075,8 +14075,14 @@ async function startServer() {
     let totalStudentsCount = 0;
     let pendingAttendanceCount = 0;
 
+    // Class Incharge sections (class + section) are the only ones this teacher may mark attendance for.
+    const inchargeKeys = new Set(
+      getTeacherInchargeAssignments(currentTeacher).map((a) => `${String(a.classId).toLowerCase()}__${String(a.section).trim().toUpperCase()}`)
+    );
+
     for (const ac of assigned) {
       for (const sec of ac.sections) {
+        const isIncharge = inchargeKeys.has(`${String(ac.classId).toLowerCase()}__${String(sec).trim().toUpperCase()}`);
         const enrolled = students.filter(
           (s) =>
             (s.classId === ac.classId || (s.className && s.className.toLowerCase() === ac.className.toLowerCase())) &&
@@ -14092,7 +14098,7 @@ async function startServer() {
             a.date === todayStr
         );
         const isMarked = dayAtt.length > 0;
-        if (!isMarked) pendingAttendanceCount++;
+        if (!isMarked && isIncharge) pendingAttendanceCount++;
 
         // Subjects taught by this teacher for this class & section
         const classTeacherSubs = timetable
@@ -14111,7 +14117,8 @@ async function startServer() {
           classId: ac.classId,
           className: ac.className,
           section: sec,
-          isClassTeacher: !!(currentTeacher.classTeacherOf && currentTeacher.classTeacherOf.includes(ac.className)),
+          // Exact class + section match (the old check matched on the class name only, so every section of the class got the badge).
+          isClassTeacher: isIncharge,
           studentCount: enrolled.length,
           subjects: resolvedClassSubjects,
           attendance: {

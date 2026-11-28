@@ -184,6 +184,12 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
     let totalStudents = 0;
     let pendingAttendance = 0;
 
+    // Class Incharge value looks like "Class 3-B" (or just "Class 3"): match class AND section.
+    const ctRaw = String(currentStaff?.classTeacherOf || '').trim();
+    const ctCut = ctRaw.lastIndexOf('-');
+    const ctClass = (ctCut > 0 ? ctRaw.slice(0, ctCut) : ctRaw).trim().toLowerCase();
+    const ctSection = ctCut > 0 ? ctRaw.slice(ctCut + 1).trim().toUpperCase() : '';
+
     // Offline fallback only (the server's summary is the real source): qualified classes count only for the
     // sections chosen for them on the staff form; other assignments name "Class-Section" explicitly.
     const qualifiedLower = qualifiedClassNames(currentStaff as any).map((c) => c.toLowerCase());
@@ -209,13 +215,17 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
 
           const todayAtt = api.getAttendance(cls.id, sec, todayStr);
           const isMarked = todayAtt.length > 0;
-          if (!isMarked) pendingAttendance++;
+          const isIncharge =
+            !!ctRaw &&
+            (ctClass === cls.name.toLowerCase() || ctClass === cls.id.toLowerCase()) &&
+            (!ctSection || ctSection === String(sec).toUpperCase());
+          if (!isMarked && isIncharge) pendingAttendance++;
 
           assignedDetails.push({
             classId: cls.id,
             className: cls.name,
             section: sec,
-            isClassTeacher: currentStaff?.classTeacherOf?.includes(cls.name),
+            isClassTeacher: isIncharge,
             studentCount: clsStudents.length,
             attendance: {
               isMarked,
@@ -287,6 +297,8 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
   };
 
   const assignedClasses = teacherSummary?.assignedClasses || [];
+  // The attendance register lists ONLY the section this teacher is class teacher of (not every section they teach).
+  const attendanceRegisterClasses = assignedClasses.filter((ac: any) => ac.isClassTeacher);
   const assignedSubjects = teacherSummary?.assignedSubjects || (teacher as any).assignedSubjects || [];
   const todayTimetable = teacherSummary?.todayTimetable || [];
   const actionableTasks = teacherSummary?.tasks || [];
@@ -731,10 +743,10 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    My Classes — Today's Attendance Register
+                    My Class — Today's Attendance Register
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    Daily student attendance status for your authorized classes
+                    Daily student attendance status for the class you are class teacher of
                   </p>
                 </div>
               </div>
@@ -748,9 +760,9 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
               </button>
             </div>
 
-            {assignedClasses.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {assignedClasses.map((ac: any, idx: number) => {
+            {attendanceRegisterClasses.length > 0 ? (
+              <div className={`grid grid-cols-1 gap-3 ${attendanceRegisterClasses.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+                {attendanceRegisterClasses.map((ac: any, idx: number) => {
                   const isMarked = ac.attendance?.isMarked;
                   const att = ac.attendance || {};
 
@@ -848,9 +860,13 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
             ) : (
               <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                 <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-xs font-semibold text-slate-600">No classes assigned yet</p>
+                <p className="text-xs font-semibold text-slate-600">
+                  {assignedClasses.length > 0 ? 'You are not a class teacher of any section' : 'No classes assigned yet'}
+                </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Contact the school administrator to configure your assigned classes & sections.
+                  {assignedClasses.length > 0
+                    ? 'Student attendance is taken by the class teacher of each section.'
+                    : 'Contact the school administrator to configure your assigned classes & sections.'}
                 </p>
               </div>
             )}

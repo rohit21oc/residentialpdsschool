@@ -175,6 +175,14 @@ export interface PendingTaskRow {
  * Pending academic work as rows: one per section whose attendance is not yet marked
  * today, plus one per pending marks-entry task. Both inputs are already server-scoped.
  */
+/**
+ * The attendance register is only for the section the teacher is class teacher of.
+ * Sections they merely teach a subject in are not part of it.
+ */
+export const attendanceRegisterSections = (
+  sections: TeacherAssignedSectionSummary[] | undefined | null
+): TeacherAssignedSectionSummary[] => (sections ?? []).filter((s) => !!s.isClassTeacher);
+
 export const buildPendingTasks = (
   sections: TeacherAssignedSectionSummary[] | undefined | null,
   marks: TeacherPendingMarksTask[] | undefined | null
