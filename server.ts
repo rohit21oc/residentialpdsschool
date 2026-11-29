@@ -2915,7 +2915,12 @@ async function startServer() {
         });
       }
 
-      const statusVal = parentUserDoc?.status || parent?.accountStatus || 'ACTIVE';
+      // Any of the stored status fields can carry a block (the admin toggle writes accountStatus; older data used status).
+      const statusVal =
+        [parentUserDoc?.status, parentUserDoc?.accountStatus, parent?.accountStatus].find((v) => v === 'INACTIVE' || v === 'SUSPENDED') ||
+        parentUserDoc?.status ||
+        parent?.accountStatus ||
+        'ACTIVE';
       if (statusVal === 'INACTIVE' || statusVal === 'SUSPENDED') {
         logAudit(parentUserDoc?.name || parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parentUserDoc?.id || parent?.id || cleanPhone, `Blocked login for ${statusVal} parent`);
         return res.status(403).json({
@@ -2986,7 +2991,7 @@ async function startServer() {
         try {
           const firstChild = matchingChild || linkedStudents[0];
           parentUserDoc = await UserModel.findOneAndUpdate(
-            { $or: [{ phone: cleanPhone }, { id: `parent-${cleanPhone}` }], userType: 'PARENT' },
+            { $or: [{ phone: cleanPhone }, { username: cleanPhone }, { id: `parent-${cleanPhone}` }], userType: 'PARENT' },
             {
               $setOnInsert: {
                 id: `parent-${cleanPhone}`,
@@ -6486,6 +6491,9 @@ async function startServer() {
         revokeUserSessions(`parent-${cleanPhone}`);
       }
     }
+
+    // The toggle used to live in memory only: a restart quietly re-enabled a disabled parent. Save it.
+    if (parent) persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
 
     logAudit(
       (req as any).currentUser?.name || 'Administrator',
