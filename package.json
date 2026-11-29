@@ -16,6 +16,7 @@
     "mobile:test": "tsx mobile/test/verify-mobile-auth.ts",
     "mobile:lint": "tsc --project mobile/tsconfig.json --noEmit",
     "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
+    "verify:parent-accounts": "tsx scripts/verify-parent-accounts.ts",
     "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
     "verify:payroll-calc": "tsx scripts/verify-payroll-calculations.ts",
     "verify:engagement": "tsx scripts/verify-engagement-rules.ts",

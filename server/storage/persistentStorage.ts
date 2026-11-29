@@ -40,6 +40,7 @@ import {
   Holiday,
 } from '../../src/types/index.ts';
 import { sanitizeMongoUri, mongoService } from '../db/mongo.ts';
+import { planParentUpserts, describeBulkErrors, ParentSaveResult } from './parentAccountSync.ts';
 import { OFFICIAL_GRADING_SYSTEM } from '../../src/utils/grading.ts';
 import { r2StorageService } from './R2StorageService.ts';
 import {
@@ -2445,51 +2446,77 @@ class PersistentStorageManager {
   }
 
   public async loadParentAccounts(): Promise<ParentAccount[]> {
+    const fromJson = this.loadJsonData<ParentAccount[]>('parentAccounts.json', []);
     if (mongoose.connection.readyState === 1) {
       try {
         const docs = await UserModel.find({ userType: 'PARENT' }).lean();
         if (docs && docs.length > 0) {
-          return docs.map((d) => this.cleanDoc<ParentAccount>(d));
+          const fromDb = docs.map((d: any) => {
+            const parent = this.cleanDoc<ParentAccount>(d) as any;
+            // Older documents were saved with the mobile number as username only; the login ID is that number.
+            if (!parent.phone && /^\d{10,}$/.test(String(d.username || ''))) parent.phone = String(d.username);
+            return parent as ParentAccount;
+          });
+          // A parent that never reached MongoDB (a failed earlier save) must not vanish just because other
+          // parents did. Add the ones MongoDB lacks; MongoDB stays authoritative for the ones it has.
+          // (JSON is empty in production, where the database is the only source.)
+          const knownIds = new Set(fromDb.map((p) => p.id));
+          const knownPhones = new Set(fromDb.map((p) => String((p as any).phone || '')).filter(Boolean));
+          const missing = (fromJson || []).filter(
+            (p: any) => p && !knownIds.has(p.id) && !(p.phone && knownPhones.has(String(p.phone)))
+          );
+          return [...fromDb, ...missing];
         }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice querying parent accounts from MongoDB:', err?.message);
       }
     }
-    return this.loadJsonData<ParentAccount[]>('parentAccounts.json', []);
+    return fromJson;
   }
 
-  public async saveParentAccounts(parents: ParentAccount[]): Promise<void> {
-    if (!Array.isArray(parents) || parents.length === 0) return;
+  public async saveParentAccounts(parents: ParentAccount[]): Promise<ParentSaveResult> {
+    const result: ParentSaveResult = { attempted: 0, inserted: 0, updated: 0, skipped: 0, failed: [] };
+    if (!Array.isArray(parents) || parents.length === 0) return result;
     this.saveJsonData('parentAccounts.json', parents);
-    if (mongoose.connection.readyState === 1) {
-      try {
-        const ops = parents.map((p) => {
-          const { _id, ...clean } = p as any;
-          // The parent's login ID is the mobile number. The users collection has a UNIQUE index on username, so a
-          // parent saved without one took the single "no username" slot and every other parent failed with E11000
-          // (only a console notice), leaving those parents out of MongoDB. Saving the phone as username also heals
-          // documents that were created without one.
-          const phone = String(clean.phone ?? '').trim();
-          return {
-            updateOne: {
-              filter: { id: clean.id },
-              update: {
-                $set: { ...clean, userType: 'PARENT', ...(phone ? { username: phone } : {}) },
-                $setOnInsert: { role: 'PARENT', name: clean.parentName || 'Parent / Guardian' },
-              },
-              upsert: true,
-            },
-          };
-        });
-        await UserModel.bulkWrite(ops, { ordered: false });
-      } catch (err: any) {
-        console.warn('[PersistentStorage] Notice saving parent accounts to MongoDB:', err?.message);
-      }
+    if (mongoose.connection.readyState !== 1) return result;
+
+    let ops: ReturnType<typeof planParentUpserts>['ops'] = [];
+    try {
+      // Look up what already exists first (by id, phone or username) so an existing account is updated in place
+      // and never duplicated: a second document for the same login ID is exactly what raised E11000.
+      const ids = parents.map((p: any) => p?.id).filter(Boolean);
+      const phones = parents.map((p: any) => String(p?.phone ?? '').trim()).filter(Boolean);
+      const existing = (await UserModel.find({
+        userType: 'PARENT',
+        $or: [{ id: { $in: ids } }, { phone: { $in: phones } }, { username: { $in: phones } }],
+      })
+        .select('_id id phone username')
+        .lean()) as any[];
+
+      const plan = planParentUpserts(parents as any, existing);
+      ops = plan.ops;
+      result.skipped = plan.skipped.length;
+      result.attempted = ops.length;
+      if (ops.length === 0) return result;
+
+      const res: any = await UserModel.bulkWrite(ops.map((o) => o.op) as any, { ordered: false });
+      result.inserted = res?.upsertedCount ?? 0;
+      result.updated = res?.modifiedCount ?? 0;
+    } catch (err: any) {
+      // ordered:false means the other accounts were still written; report exactly which ones failed and why.
+      result.failed = describeBulkErrors(err, ops);
+      const wrote = err?.result?.upsertedCount ?? err?.upsertedCount ?? 0;
+      result.inserted = wrote;
+      console.warn(
+        `[PersistentStorage] ${result.failed.length} parent account(s) were not saved to MongoDB:`,
+        JSON.stringify(result.failed.slice(0, 10))
+      );
     }
+    return result;
   }
 
   public saveParentAccountsToDisk(parents: ParentAccount[]): void {
-    this.saveJsonData('parentAccounts.json', parents);
+    // saveParentAccounts writes the JSON copy itself.
     this.saveParentAccounts(parents).catch((err) => {
       console.error('[PersistentStorage] Error saving parent accounts to MongoDB:', err);
     });

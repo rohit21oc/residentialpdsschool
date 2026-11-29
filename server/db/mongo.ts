@@ -1,4 +1,5 @@
 import { MongoClient, Db, Collection, Binary, ObjectId } from 'mongodb';
+import { ensureUserUsernameIndex } from './userIndexes.ts';
 import type { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
 
 export interface MongoConnectionStatus {
@@ -170,7 +171,14 @@ class MongoService {
         this.db.collection('students').createIndex({ id: 1 }, { unique: true, sparse: true }),
         this.db.collection('students').createIndex({ admissionNumber: 1 }, { unique: true, sparse: true }),
         this.db.collection('students').createIndex({ classId: 1, section: 1, rollNumber: 1 }),
-        this.db.collection('users').createIndex({ username: 1 }, { unique: true }),
+        // Partial unique index: users without a username no longer collide as `username: null` (E11000).
+        ensureUserUsernameIndex(this.db).then((r) => {
+          if (r.action === 'duplicates-found') {
+            console.warn('[MongoDB] users.username is not unique yet: duplicate usernames exist and need review:', JSON.stringify(r.duplicates));
+          } else if (r.action !== 'already-ok') {
+            console.log(`[MongoDB] users.username index ${r.action} (unique for set usernames, ignores users without one)`);
+          }
+        }),
         this.db.collection('users').createIndex({ email: 1 }),
         this.db.collection('users').createIndex({ role: 1 }),
         this.db.collection('file_metadata').createIndex({ fileKey: 1 }, { unique: true }),
