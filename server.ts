@@ -19762,6 +19762,7 @@ async function startServer() {
     const next = { ...moved, ...patch, updatedAt: new Date().toISOString() };
     await storeOrder(next);
     if (moved !== cur) {
+      console.log(`[PhonePe] order ${orderId}: ${cur.status} → ${to} (${reason})`);
       logAudit('PhonePe', 'SYSTEM', `PHONEPE_ORDER_${to}`, 'PaymentOrder', orderId, `Order ${orderId} (${next.studentName || next.studentId}) ${cur.status} → ${to}: ${reason}`);
     }
     return next;
@@ -20000,6 +20001,7 @@ async function startServer() {
         receiptNumber,
         `Online payment ₹${toRupees(appliedPaise)} verified with PhonePe (${source}, ${mode}) and booked to ${touched.length} bill(s) — ${first.studentName} (${receiptNumber}, ${orderId}, txn ${transactionId})`
       );
+      console.log(`[PhonePe] order ${orderId} PAID ₹${toRupees(appliedPaise)} → ${receiptNumber} (${source}, txn ${transactionId})`);
       if (unallocatedPaise > 0) {
         logAudit(actor, role, 'PHONEPE_PAYMENT_EXTRA', 'FeePayment', orderId, `₹${toRupees(unallocatedPaise)} of order ${orderId} could not be applied (dues changed while paying). Manual reconciliation required.`);
       }
@@ -20267,6 +20269,7 @@ async function startServer() {
         return res.status(502).json({ success: false, error: 'Could not start the payment with PhonePe. Please try again.' });
       }
       await setOrderStatus(merchantOrderId, 'INITIATED', 'payment page created', { gatewayOrderId: created.orderId });
+      console.log(`[PhonePe] order ${merchantOrderId} created: ₹${toRupees(amountPaise)} for ${studentName} (${channel})`);
       logAudit(
         user.name || user.username || 'Online',
         session.role || 'PARENT',
@@ -20397,7 +20400,10 @@ async function startServer() {
     if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'Webhook body must be raw JSON.' });
     const rawBody: Buffer = req.body;
     if (!phonepeService.verifyWebhook(req.headers as any, rawBody)) {
-      logAudit('PhonePe Webhook', 'SYSTEM', 'PHONEPE_WEBHOOK_REJECTED', 'Webhook', '', 'Webhook without valid PhonePe authentication was rejected.');
+      // Which auth headers came (names only, never values), so a wrong dashboard setting is easy to spot in server.log.
+      const present = ['authorization', 'x-phonepe-checksum-signature', 'x-phonepe-checksum-key-id'].filter((h) => req.headers[h]);
+      console.warn(`[PhonePe Webhook] REJECTED: authentication did not match (headers present: ${present.join(', ') || 'none'}). Check PHONEPE_*_WEBHOOK_* in .env against the dashboard webhook.`);
+      logAudit('PhonePe Webhook', 'SYSTEM', 'PHONEPE_WEBHOOK_REJECTED', 'Webhook', '', `Webhook without valid PhonePe authentication was rejected (headers present: ${present.join(', ') || 'none'}).`);
       return res.status(401).json({ error: 'Unauthorized webhook' });
     }
     let event: any;
@@ -20443,6 +20449,7 @@ async function startServer() {
       webhookEventLog.push(entry);
       if (webhookEventLog.length > 5000) webhookEventLog = webhookEventLog.slice(-5000);
       await persistentStorage.recordWebhookEvent(entry, webhookEventLog);
+      console.log(`[PhonePe Webhook] ${eventType || 'unknown event'} ${entry.orderId || ''} → ${outcome}${receiptNumber ? ` (${receiptNumber})` : ''}`);
       return res.json({ status: 'ok', outcome, ...(receiptNumber ? { receiptNumber } : {}) });
     } catch (err: any) {
       console.error('[PhonePe Webhook] processing error (PhonePe will retry):', err?.message);
