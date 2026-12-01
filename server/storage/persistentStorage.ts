@@ -1513,6 +1513,9 @@ class PersistentStorageManager {
 
   public async saveFeeLedgers(ledgers: FeeLedgerEntry[], writeLocalCopy = true): Promise<void> {
     if (!Array.isArray(ledgers) || ledgers.length === 0) return;
+    for (const listener of this.feeLedgersWrittenListeners) {
+      try { listener(); } catch { /* a listener must never break a save */ }
+    }
     if (writeLocalCopy) this.saveJsonData('feeLedgers.json', ledgers);
     if (mongoose.connection.readyState === 1) {
       try {
@@ -1523,6 +1526,13 @@ class PersistentStorageManager {
     } else {
       this.persistedRecordSnapshots.delete('feeLedgers');
     }
+  }
+
+  // Called on every ledger save (saveFeeLedgers / saveFeeLedgersToDisk): lets the server re-run the fee engine / audit AFTER a ledger write
+  // (in the background) instead of inside GET requests.
+  private feeLedgersWrittenListeners: Array<() => void> = [];
+  public onFeeLedgersWritten(listener: () => void): void {
+    this.feeLedgersWrittenListeners.push(listener);
   }
 
   public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[]): void {

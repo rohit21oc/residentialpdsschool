@@ -51,7 +51,8 @@
     "verify:phonepe-api": "node scripts/verify-phonepe-payments.mjs",
     "verify:no-dev-seed": "tsx scripts/verify-no-dev-seed.ts",
     "verify:exam-push": "node scripts/verify-exam-push-api.mjs",
-    "verify:chat-extras": "node scripts/verify-chat-extras-api.mjs"
+    "verify:chat-extras": "node scripts/verify-chat-extras-api.mjs",
+    "verify:fee-engine-perf": "tsx scripts/verify-fee-engine-perf.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",
