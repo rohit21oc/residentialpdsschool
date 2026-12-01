@@ -9242,6 +9242,72 @@ async function startServer() {
     return studentsRefreshInFlight;
   }
 
+  // PERF: /api/teacher/dashboard-summary used to re-read NINE whole collections from MongoDB on every open
+  // (all students, the ENTIRE attendance history, all exam marks, ...). That grows every school day.
+  // Memory is already current for everything this server writes, so: the first read after start is awaited,
+  // later reads run at most every 20 s in the BACKGROUND and the request is answered from memory right away.
+  let dashboardRefreshedAt = 0;
+  let dashboardRefreshInFlight: Promise<void> | null = null;
+  function refreshDashboardCollectionsFromMongo(maxAgeMs = 20000): Promise<void> {
+    if (!mongoService.isConnected()) return Promise.resolve();
+    if (Date.now() - dashboardRefreshedAt < maxAgeMs) return Promise.resolve();
+    if (!dashboardRefreshInFlight) {
+      dashboardRefreshInFlight = (async () => {
+        try {
+          const [dbStaff, dbClasses, dbSubjects, dbStudents, dbExams, dbMarks, dbTimetable, dbAttendance, dbNotices] =
+            await Promise.all([
+              mongoService.getStaff().catch(() => []),
+              mongoService.getClasses().catch(() => []),
+              mongoService.getSubjects().catch(() => []),
+              mongoService.getStudents().catch(() => []),
+              mongoService.getExams().catch(() => []),
+              mongoService.getExamMarks().catch(() => []),
+              mongoService.getTimetable().catch(() => []),
+              mongoService.getAttendance().catch(() => []),
+              mongoService.getNotices().catch(() => []),
+            ]);
+          if (Array.isArray(dbStaff) && dbStaff.length > 0) staff = dbStaff;
+          if (Array.isArray(dbClasses) && dbClasses.length > 0) classes = dbClasses;
+          if (Array.isArray(dbSubjects) && dbSubjects.length > 0) subjects = dbSubjects;
+          if (Array.isArray(dbStudents) && dbStudents.length > 0) students = dbStudents;
+          if (Array.isArray(dbExams) && dbExams.length > 0) exams = dbExams;
+          if (Array.isArray(dbMarks) && dbMarks.length > 0) examMarks = dbMarks;
+          if (Array.isArray(dbTimetable) && dbTimetable.length > 0) timetable = dbTimetable;
+          if (Array.isArray(dbAttendance) && dbAttendance.length > 0) attendance = dbAttendance;
+          if (Array.isArray(dbNotices) && dbNotices.length > 0) notices = dbNotices;
+          dashboardRefreshedAt = Date.now();
+        } catch (e) {
+          console.warn('[TeacherDashboard] MongoDB live refresh warning:', e);
+        } finally {
+          dashboardRefreshInFlight = null;
+        }
+      })();
+    }
+    // Only the very first load has to wait (memory may still be empty); after that the page is not held up.
+    return dashboardRefreshedAt === 0 ? dashboardRefreshInFlight : Promise.resolve();
+  }
+
+  // PERF: the staff directory / profile lookups re-read the staff collection on every call. Share one read.
+  let staffRefreshedAt = 0;
+  let staffRefreshInFlight: Promise<void> | null = null;
+  async function refreshStaffFromMongo(maxAgeMs = 15000): Promise<void> {
+    if (!mongoService.isConnected()) return;
+    if (Date.now() - staffRefreshedAt < maxAgeMs) return;
+    if (staffRefreshInFlight) return staffRefreshInFlight;
+    staffRefreshInFlight = (async () => {
+      try {
+        const dbStaff = await mongoService.getStaff();
+        if (Array.isArray(dbStaff) && dbStaff.length > 0) staff = dbStaff;
+        staffRefreshedAt = Date.now();
+      } catch (e) {
+        console.warn('[Server] Error fetching staff from MongoDB:', e);
+      } finally {
+        staffRefreshInFlight = null;
+      }
+    })();
+    return staffRefreshInFlight;
+  }
+
   // Students CRUD with pagination
   app.get('/api/students', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -11127,16 +11193,7 @@ async function startServer() {
     if (['STUDENT', 'PARENT'].includes(String(callerSession.role).toUpperCase())) {
       return res.status(403).json({ error: 'Forbidden: Insufficient privileges to view the staff directory.' });
     }
-    if (mongoService.isConnected()) {
-      try {
-        const dbStaff = await mongoService.getStaff();
-        if (Array.isArray(dbStaff) && dbStaff.length > 0) {
-          staff = dbStaff;
-        }
-      } catch (e) {
-        console.warn('[Server] Error fetching staff from MongoDB:', e);
-      }
-    }
+    await refreshStaffFromMongo();
     const adminView = isStaffAdminTier(callerSession.role);
     res.json(
       staff.map((s) =>
@@ -11159,16 +11216,7 @@ async function startServer() {
     if (!isSelf && !isStaffAdminTier(callerSession.role)) {
       return res.status(403).json({ error: 'Forbidden: You can only view your own staff record.' });
     }
-    if (mongoService.isConnected()) {
-      try {
-        const dbStaff = await mongoService.getStaff();
-        if (Array.isArray(dbStaff) && dbStaff.length > 0) {
-          staff = dbStaff;
-        }
-      } catch (e) {
-        console.warn('[Server] Error fetching staff from MongoDB:', e);
-      }
-    }
+    await refreshStaffFromMongo();
     const found = staff.find((s) => s.id === id || s.employeeId === id);
     if (found) {
       res.json(sanitizeStaffRecord(found, { includeFinancial: isStaffPayrollTier(callerSession.role) }));
@@ -13999,43 +14047,8 @@ async function startServer() {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
     }
 
-    // Refresh all relevant collections from MongoDB where connected
-    if (mongoService.isConnected()) {
-      try {
-        const [
-          dbStaff,
-          dbClasses,
-          dbSubjects,
-          dbStudents,
-          dbExams,
-          dbMarks,
-          dbTimetable,
-          dbAttendance,
-          dbNotices,
-        ] = await Promise.all([
-          mongoService.getStaff().catch(() => []),
-          mongoService.getClasses().catch(() => []),
-          mongoService.getSubjects().catch(() => []),
-          mongoService.getStudents().catch(() => []),
-          mongoService.getExams().catch(() => []),
-          mongoService.getExamMarks().catch(() => []),
-          mongoService.getTimetable().catch(() => []),
-          mongoService.getAttendance().catch(() => []),
-          mongoService.getNotices().catch(() => []),
-        ]);
-        if (Array.isArray(dbStaff) && dbStaff.length > 0) staff = dbStaff;
-        if (Array.isArray(dbClasses) && dbClasses.length > 0) classes = dbClasses;
-        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) subjects = dbSubjects;
-        if (Array.isArray(dbStudents) && dbStudents.length > 0) students = dbStudents;
-        if (Array.isArray(dbExams) && dbExams.length > 0) exams = dbExams;
-        if (Array.isArray(dbMarks) && dbMarks.length > 0) examMarks = dbMarks;
-        if (Array.isArray(dbTimetable) && dbTimetable.length > 0) timetable = dbTimetable;
-        if (Array.isArray(dbAttendance) && dbAttendance.length > 0) attendance = dbAttendance;
-        if (Array.isArray(dbNotices) && dbNotices.length > 0) notices = dbNotices;
-      } catch (e) {
-        console.warn('[TeacherDashboard] MongoDB live refresh warning:', e);
-      }
-    }
+    // Collections are refreshed from MongoDB at most every 20 s and in the background (see refreshDashboardCollectionsFromMongo).
+    await refreshDashboardCollectionsFromMongo();
 
     const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
     const isAdmin = session && ADMIN_ROLES.includes(session.role);
@@ -14555,7 +14568,8 @@ async function startServer() {
       }
     }
 
-    let result = [...attendance];
+    // PERF: with a date given, start from that day's records instead of copying the whole history.
+    let result = typeof date === 'string' && date ? attendance.filter((a) => a.date === date) : [...attendance];
 
     // 1. Restrict student and parent queries
     if (session?.role === 'STUDENT' && session.studentId) {
