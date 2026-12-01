@@ -53,6 +53,8 @@ const QUICK_ACTIONS: { id: string; label: string; icon: QuickActionItem['icon'] 
 /** Most recent notices shown on Home; the full list lives in the communication module. */
 const HOME_NOTICE_LIMIT = 2;
 
+const lastSummaryByUser = new Map<string, TeacherDashboardSummary>();
+
 export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
   user,
   onOpenMenu,
@@ -62,10 +64,12 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
 }) => {
   const activity = useActivity();
   const sid = useSchoolIdentity();
-  const [summary, setSummary] = useState<TeacherDashboardSummary | null>(null);
+  // The last dashboard of this teacher is kept for the session, so reopening the screen shows it at once
+  // while a fresh copy loads in the background (instead of a blank loading screen every time).
+  const [summary, setSummary] = useState<TeacherDashboardSummary | null>(() => lastSummaryByUser.get(user.id) ?? null);
   const [assignments, setAssignments] = useState<TeacherAuthorizedAssignments | null>(null);
   const [assignmentError, setAssignmentError] = useState<string>('');
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(() => (lastSummaryByUser.has(user.id) ? 'ready' : 'loading'));
   const [loadError, setLoadError] = useState<string>('');
   const [refreshing, setRefreshing] = useState(false);
   const [isWaking, setIsWaking] = useState(false);
@@ -88,7 +92,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
   const loadDashboard = useCallback(
     async (isRefresh = false) => {
       const seq = ++requestSeq.current;
-      if (!isRefresh) setLoadState('loading');
+      if (!isRefresh && !summary) setLoadState('loading');
 
       const [summaryRes, assignmentsRes] = await Promise.all([
         apiService.getTeacherDashboardSummary(),
@@ -98,6 +102,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
       if (!mounted.current || seq !== requestSeq.current) return;
 
       if (summaryRes.ok && summaryRes.data) {
+        lastSummaryByUser.set(user.id, summaryRes.data);
         setSummary(summaryRes.data);
         setLoadError('');
         setLoadState('ready');

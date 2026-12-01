@@ -128,9 +128,16 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     setSavedLoadFailed(false);
 
     try {
-      // Fetch EVERY student of this class (server-filtered, all pages). The old call took only the
-      // first 100 students of the whole school and filtered on the phone, which dropped the rest.
-      const studentsRes = await apiService.getAllStudents({ classId: selectedClassId });
+      // The roster and the saved records for the date are independent, so they are requested together
+      // (they used to run one after the other). EVERY student of the class is fetched (server-filtered, all pages).
+      const [studentsRes, attRes] = await Promise.all([
+        apiService.getAllStudents({ classId: selectedClassId }),
+        apiService.getAttendance({
+          classId: selectedClassId,
+          section: selectedSection,
+          date: selectedDate,
+        }),
+      ]);
       if (seq !== loadSeq.current) return;
       if (!studentsRes.ok) {
         setStudents([]);
@@ -138,13 +145,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
         return;
       }
       const enrolled: Student[] = rosterForClassSection(studentsRes.data, selectedClassId, selectedSection);
-
-      // Fetch existing attendance records
-      const attRes = await apiService.getAttendance({
-        classId: selectedClassId,
-        section: selectedSection,
-        date: selectedDate,
-      });
       if (seq !== loadSeq.current) return;
 
       setStudents(enrolled);
