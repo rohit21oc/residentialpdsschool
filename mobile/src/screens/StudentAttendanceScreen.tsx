@@ -129,9 +129,9 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
 
     try {
       // The roster and the saved records for the date are independent, so they are requested together
-      // (they used to run one after the other). EVERY student of the class is fetched (server-filtered, all pages).
+      // (they used to run one after the other). EVERY ACTIVE student of the class is fetched (server-filtered, all pages).
       const [studentsRes, attRes] = await Promise.all([
-        apiService.getAllStudents({ classId: selectedClassId }),
+        apiService.getAllStudents({ classId: selectedClassId, status: 'ACTIVE' }),
         apiService.getAttendance({
           classId: selectedClassId,
           section: selectedSection,

@@ -36,5 +36,18 @@ check('other classes excluded', !rosterForClassSection(mixed, 'c', 'B').some((s)
 check('match by className too', rosterForClassSection([{ id: 'z', className: 'LKG', section: 'B' } as any], 'LKG', 'B').length === 1);
 check('empty/undefined input safe', rosterForClassSection(undefined as any, 'c', 'B').length === 0);
 
+// Only ACTIVE students are on the register
+const withStatus: any[] = [
+  { id: 'act', classId: 'c', section: 'A', status: 'ACTIVE' },
+  { id: 'nostatus', classId: 'c', section: 'A' },
+  { id: 'inact', classId: 'c', section: 'A', status: 'INACTIVE' },
+  { id: 'susp', classId: 'c', section: 'A', status: 'SUSPENDED' },
+  { id: 'wd', classId: 'c', section: 'A', status: 'WITHDRAWN' },
+  { id: 'tr', classId: 'c', section: 'A', status: 'TRANSFERRED' },
+  { id: 'lower', classId: 'c', section: 'A', status: 'active' },
+];
+check('inactive, suspended, withdrawn and transferred are hidden',
+  rosterForClassSection(withStatus, 'c', 'A').map((s) => s.id).join() === 'act,nostatus,lower');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

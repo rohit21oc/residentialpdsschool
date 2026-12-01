@@ -86,16 +86,23 @@ export function buildStaffSubmission<T extends { id?: string; employeeId?: strin
 export const countUnmarkedStaff = (staff: Array<{ id?: string; employeeId?: string }>, map: StaffAttendanceMap): number =>
   staff.filter((s) => !isStaffAttendanceStatus(map[staffKey(s)])).length;
 
+/** A student is on the register only while the status is ACTIVE (a record with no status counts as ACTIVE). */
+export const isActiveStudent = (s: { status?: string } | null | undefined): boolean =>
+  String(s?.status || 'ACTIVE').trim().toUpperCase() === 'ACTIVE';
+
 /**
  * Students of one class + section from an already server-filtered (by class) list.
  * Section is matched case-insensitively; a student with no section counts as "A",
  * the same rule the server uses when saving attendance.
  */
 export function rosterForClassSection<
-  T extends { classId?: string; className?: string; section?: string }
+  T extends { classId?: string; className?: string; section?: string; status?: string }
 >(students: T[], classKey: string, section: string): T[] {
   const sec = String(section || '').trim().toUpperCase();
   return (students || []).filter((s) => {
+    // Only ACTIVE students are listed: Inactive, Suspended, Withdrawn, Transferred, On leave
+    // and not-yet-admitted students never appear in the attendance register.
+    if (!isActiveStudent(s)) return false;
     const inClass = s.classId === classKey || s.className === classKey;
     if (!inClass) return false;
     return !sec || String(s.section || 'A').trim().toUpperCase() === sec;
