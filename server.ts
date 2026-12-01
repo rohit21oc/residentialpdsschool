@@ -89,6 +89,9 @@ import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
+import { groupByStudentId, addToBucket, indexById } from './server/services/ledgerIndex.ts';
+import { toMs, maxUpdatedMs, mergeAttendanceDelta } from './server/services/attendanceSync.ts';
+import { slowRequestLogger, startEventLoopLagMonitor, timed } from './server/services/perfMonitor.ts';
 import { LoginThrottle, createLoginGuard } from './server/services/loginThrottle.ts';
 import { shouldRecord, buildMetadata, redact, RecentEntry, AuditExtra } from './server/services/auditPolicy.ts';
 import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
@@ -2022,6 +2025,9 @@ async function startServer() {
 
   const app = express();
   const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  // PERF: log requests > 200 ms and event-loop stalls > 100 ms (route patterns only, no ids / query strings / bodies).
+  app.use(slowRequestLogger);
+  startEventLoopLagMonitor();
 
   // Gzip for API JSON (no extra package needed). The student / fee / attendance lists were sent
   // uncompressed (several MB per page load on a phone connection), a main reason the site felt slow.
@@ -2033,12 +2039,17 @@ async function startServer() {
         if (res.headersSent || res.getHeader('Content-Encoding')) return origJson(body);
         const raw = Buffer.from(JSON.stringify(body) ?? 'null');
         if (raw.length < 2048) return origJson(body);
-        const zipped = zlib.gzipSync(raw, { level: 5 });
+        // PERF: gzip on the libuv thread pool (zlib.gzip), not zlib.gzipSync: compressing a 5-17 MB body
+        // synchronously froze every other request for the whole duration.
         if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Content-Length', String(zipped.length));
-        res.append('Vary', 'Accept-Encoding');
-        res.end(zipped);
+        zlib.gzip(raw, { level: 5 }, (zipErr, zipped) => {
+          if (res.headersSent || res.writableEnded) return;
+          if (zipErr) { res.end(raw); return; }
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Content-Length', String(zipped.length));
+          res.append('Vary', 'Accept-Encoding');
+          res.end(zipped);
+        });
         return res;
       } catch {
         return origJson(body);
@@ -9263,7 +9274,7 @@ async function startServer() {
               mongoService.getExams().catch(() => []),
               mongoService.getExamMarks().catch(() => []),
               mongoService.getTimetable().catch(() => []),
-              mongoService.getAttendance().catch(() => []),
+              Promise.resolve([] as AttendanceRecord[]), // PERF: attendance is kept current in memory + incremental sync; never re-read it all
               mongoService.getNotices().catch(() => []),
             ]);
           if (Array.isArray(dbStaff) && dbStaff.length > 0) staff = dbStaff;
@@ -14533,64 +14544,47 @@ async function startServer() {
   });
 
   // Attendance (Student & Staff)
-  // When each distinct attendance query was last loaded from MongoDB (see GET /api/attendance).
-  const ATTENDANCE_DB_REFRESH_MS = 15000;
-  const attendanceQueryLoadedAt = new Map<string, number>();
+  // PERF: GET /api/attendance NEVER touches MongoDB. Memory is loaded at startup and updated by every write this server
+  // makes (single instance), so a read is just a filter over memory. The only MongoDB read left is this background
+  // INCREMENTAL sync (records whose updatedAt is newer than the last sync), which also picks up edits made outside
+  // this process (admin scripts, a restored backup...). It runs off the request path, so a slow MongoDB can never
+  // hold a request, and an empty delta costs one indexed query and no CPU here.
+  const ATTENDANCE_SYNC_EVERY_MS = 15000;
+  const ATTENDANCE_SYNC_PAGE = 20000;
+  let attendanceSyncCursor: Date | null = null;
+  let attendanceSyncRunning = false;
+  async function syncAttendanceIncremental(): Promise<number> {
+    if (attendanceSyncRunning || !mongoService.isConnected()) return 0;
+    attendanceSyncRunning = true;
+    let merged = 0;
+    try {
+      if (!attendanceSyncCursor) {
+        // Start from the newest record already in memory (loaded at startup); with none, from "now".
+        const max = maxUpdatedMs(attendance as any[]);
+        attendanceSyncCursor = Number.isFinite(max) ? new Date(max) : new Date();
+      }
+      const delta = (await AttendanceModel.find({ updatedAt: { $gt: attendanceSyncCursor } })
+        .sort({ updatedAt: 1 })
+        .limit(ATTENDANCE_SYNC_PAGE)
+        .select('-_id -__v')
+        .lean()) as unknown as AttendanceRecord[];
+      if (!Array.isArray(delta) || delta.length === 0) return 0;
+      merged = mergeAttendanceDelta(attendance, delta);
+      const last = toMs((delta[delta.length - 1] as any).updatedAt);
+      if (Number.isFinite(last)) attendanceSyncCursor = new Date(last);
+      if (delta.length >= ATTENDANCE_SYNC_PAGE) setImmediate(() => { syncAttendanceIncremental().catch(() => undefined); });
+    } catch (err: any) {
+      console.warn('[Attendance] Incremental sync notice:', err?.message);
+    } finally {
+      attendanceSyncRunning = false;
+    }
+    return merged;
+  }
+  setInterval(() => { syncAttendanceIncremental().catch(() => undefined); }, ATTENDANCE_SYNC_EVERY_MS).unref();
+
   app.get('/api/attendance', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, date, studentId } = req.query;
-
-    if (mongoService.isConnected()) {
-      try {
-        const query: any = {};
-        if (classId) {
-          const matchedClass = classes.find(
-            (c) => c.id === classId || c.name.toLowerCase() === (classId as string).toLowerCase()
-          );
-          if (matchedClass) {
-            query.classId = { $in: [matchedClass.id, matchedClass.name] };
-          } else {
-            query.classId = classId;
-          }
-        }
-        if (section) {
-          query.section = { $regex: new RegExp(`^${(section as string).trim()}$`, 'i') };
-        }
-        if (date) query.date = date;
-        if (studentId) query.studentId = studentId;
-
-        // PERF: an unfiltered call (the app's login sync) used to read EVERY attendance record and then run
-        // attendance.findIndex() for each one (O(N^2): ~80k records = billions of comparisons, blocking the whole
-        // server). Merge with Map lookups (O(N)) and skip the MongoDB re-read if this same query was just loaded.
-        const queryKey = [classId, section, date, studentId].map((v) => String(v ?? '')).join('|');
-        const lastLoadedAt = attendanceQueryLoadedAt.get(queryKey) || 0;
-        if (Date.now() - lastLoadedAt >= ATTENDANCE_DB_REFRESH_MS) {
-          const dbRecords = await AttendanceModel.find(query).select('-_id -__v').lean();
-          if (Array.isArray(dbRecords)) {
-            const byId = new Map<string, number>();
-            const byStudentDate = new Map<string, number>();
-            attendance.forEach((a, i) => {
-              byId.set(a.id, i);
-              byStudentDate.set(`${a.studentId}|${a.date}`, i);
-            });
-            for (const rec of dbRecords as unknown as AttendanceRecord[]) {
-              const idx = byId.has(rec.id) ? byId.get(rec.id)! : byStudentDate.get(`${rec.studentId}|${rec.date}`) ?? -1;
-              if (idx >= 0) {
-                attendance[idx] = rec;
-              } else {
-                attendance.push(rec);
-                byId.set(rec.id, attendance.length - 1);
-                byStudentDate.set(`${rec.studentId}|${rec.date}`, attendance.length - 1);
-              }
-            }
-          }
-          if (attendanceQueryLoadedAt.size > 500) attendanceQueryLoadedAt.clear();
-          attendanceQueryLoadedAt.set(queryKey, Date.now());
-        }
-      } catch (err: any) {
-        console.warn('[Attendance] Notice querying attendance from MongoDB:', err?.message);
-      }
-    }
 
     // PERF: with a date given, start from that day's records instead of copying the whole history.
     let result = typeof date === 'string' && date ? attendance.filter((a) => a.date === date) : [...attendance];
@@ -16787,12 +16781,6 @@ async function startServer() {
   });
 
   app.get('/api/fees/student/:studentId', requireAuth, (req: Request, res: Response) => {
-    try {
-      runFeeGenerationThrottled();
-    } catch (err) {
-      console.error('[FeesStudent] Engine error:', err);
-    }
-
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
     const stu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
@@ -17639,6 +17627,10 @@ async function startServer() {
     const lateFeePenalty = Number(schoolSettings?.feeSettings?.lateFeeAmount ?? 50);
 
     const eligibleStudents = students.filter((s) => s.status === 'ACTIVE');
+    // PERF: one pass to bucket ledgers per student. The "does this month already have a bill" test below used to
+    // scan ALL ledgers for every student x month (O(students x months x ledgers)); now it only looks at that
+    // student's own ledgers (same matcher, same result).
+    const ledgersByStudent = groupByStudentId(feeLedgers);
 
     for (const student of eligibleStudents) {
       // Core Rule: Monthly fee billing must start from the student's actual Enrollment Date.
@@ -17677,8 +17669,8 @@ async function startServer() {
         const targetMonthStr = `${monthName} ${y}`;
 
         // On the 1st of each month, that month's fee is added to Fee Ledger
-        const alreadyExists = feeLedgers.some((l) =>
-          l.studentId === student.id && isLedgerForMonthServer(l, y, m, targetMonthStr)
+        const alreadyExists = (ledgersByStudent.get(student.id) || []).some((l) =>
+          isLedgerForMonthServer(l, y, m, targetMonthStr)
         );
 
         if (!alreadyExists) {
@@ -17695,6 +17687,7 @@ async function startServer() {
           });
           if (newLedger) {
             feeLedgers.unshift(newLedger);
+            addToBucket(ledgersByStudent, newLedger);
             newlyGenerated.push(newLedger);
           }
         }
@@ -17715,12 +17708,13 @@ async function startServer() {
     // When payment is completed, update outstanding balance and overdue status correctly.
     // Do not charge late fees on fully paid invoices.
     let hasModifications = false;
+    const studentsById = indexById(students); // PERF: was students.find() for every ledger (O(ledgers x students))
 
     for (const ledger of feeLedgers) {
       if (!isMonthlyInvoiceServer(ledger)) continue;
 
       // Find student to check enrollment date guard
-      const student = students.find((s) => s.id === ledger.studentId);
+      const student = studentsById.get(ledger.studentId);
       if (student) {
         const studentEnrollment =
           student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
@@ -17888,9 +17882,10 @@ async function startServer() {
     // If partially or fully paid, retain it to keep payment history intact.
     const validLedgers: FeeLedgerEntry[] = [];
     const seenStudentMonth = new Set<string>();
+    const auditStudentsById = indexById(students); // PERF: was students.find() for every ledger
 
     for (const ledger of feeLedgers) {
-      const student = students.find((s) => s.id === ledger.studentId);
+      const student = auditStudentsById.get(ledger.studentId);
       const isAdmissionBill =
         ledger.feeType?.toLowerCase().includes('admission') ||
         ledger.feeMonth?.toLowerCase().includes('admission') ||
@@ -17937,13 +17932,13 @@ async function startServer() {
     }
 
     // 2. Ensure every active student with configured one-time admission dues has their official admission invoice
+    const validLedgersByStudent = groupByStudentId(validLedgers); // PERF: was validLedgers.some() per student
     for (const student of students.filter((s) => s.status === 'ACTIVE')) {
       const oneTimeTotal = Number(student.feeProfile?.totalOneTimeFee ?? 0);
       if (oneTimeTotal > 0) {
         const admissionInvoiceNumber = `INV-ADM-${student.admissionNumber}`;
-        const hasAdmissionInvoice = validLedgers.some(
+        const hasAdmissionInvoice = (validLedgersByStudent.get(student.id) || []).some(
           (l) =>
-            l.studentId === student.id &&
             (l.invoiceNumber === admissionInvoiceNumber ||
               l.feeType?.toLowerCase().includes('admission') ||
               l.feeMonth?.toLowerCase().includes('admission'))
@@ -17998,6 +17993,7 @@ async function startServer() {
             updatedAt: new Date().toISOString(),
           };
           validLedgers.unshift(admissionLedger);
+          addToBucket(validLedgersByStudent, admissionLedger);
           addedAdmissionCount++;
         }
       }
@@ -18061,7 +18057,11 @@ async function startServer() {
     }
 
     feeLedgers = validLedgers;
-    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    // PERF: this used to rewrite the WHOLE ledger list (pretty-printed JSON file + MongoDB diff) on every run, even
+    // when the audit found nothing to fix. Persist only when the audit actually changed something.
+    if (removedCount > 0 || correctedCount > 0 || addedAdmissionCount > 0) {
+      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    }
 
     return {
       removedCount,
@@ -18085,30 +18085,49 @@ async function startServer() {
   // Schedule hourly recurring execution of fee generation & late fee checks
   setInterval(() => {
     try {
-      runAutomatedMonthlyFeeGeneration();
-      auditAndReconcileFeeLedgers();
+      runFeeEngineNow();
       runAutomatedMonthlySalaryGeneration();
     } catch (e) {
       console.error('[School ERP Server] Periodic Automated Fee Engine error:', e);
     }
   }, 60 * 60 * 1000);
 
-  // PERF: GET fee endpoints used to run the full fee engine (every active student x every month x every ledger,
-  // plus a full ledger audit) on EVERY request, although it already runs at startup and every hour, and again
-  // right after any student/admission change. For read requests it is enough to run it at most once a minute.
-  let feeGenerationLastRunAt = 0;
-  let feeAuditLastRunAt = 0;
-  const FEE_ENGINE_READ_THROTTLE_MS = 60 * 1000;
-  function runFeeGenerationThrottled(): void {
-    if (Date.now() - feeGenerationLastRunAt < FEE_ENGINE_READ_THROTTLE_MS) return;
-    feeGenerationLastRunAt = Date.now();
-    runAutomatedMonthlyFeeGeneration();
+  // PERF: the fee engine + audit never run inside a GET any more. They run (a) at startup, (b) from the hourly timer
+  // above, and (c) shortly after any write that changes ledger state (scheduleFeeEngineRun, hooked to every ledger
+  // save below). Writes are debounced so a burst of payments triggers one run, and the run happens AFTER the
+  // response was sent. Reads just serve memory.
+  let feeEngineRunning = false;
+  let feeEngineTimer: NodeJS.Timeout | null = null;
+  function runFeeEngineNow(): void {
+    if (feeEngineRunning) return;
+    feeEngineRunning = true;
+    try {
+      timed('fee engine + audit', () => {
+        const gen = runAutomatedMonthlyFeeGeneration();
+        const aud = auditAndReconcileFeeLedgers();
+        if (gen.newlyGenerated.length || gen.updatedLateFees.length || aud.removedCount || aud.correctedCount || aud.addedAdmissionCount) {
+          console.log(`[Fee Engine] background run: generated ${gen.newlyGenerated.length}, late fees ${gen.updatedLateFees.length}, audit removed ${aud.removedCount} / added ${aud.addedAdmissionCount} / corrected ${aud.correctedCount}.`);
+        }
+      });
+    } catch (err) {
+      console.error('[School ERP Server] Fee engine error:', err);
+    } finally {
+      feeEngineRunning = false;
+    }
   }
-  function auditFeeLedgersThrottled(): void {
-    if (Date.now() - feeAuditLastRunAt < FEE_ENGINE_READ_THROTTLE_MS) return;
-    feeAuditLastRunAt = Date.now();
-    auditAndReconcileFeeLedgers();
+  function scheduleFeeEngineRun(delayMs = 2000): void {
+    if (feeEngineTimer) return; // one run is already queued; it will see this write too
+    feeEngineTimer = setTimeout(() => {
+      feeEngineTimer = null;
+      runFeeEngineNow();
+    }, delayMs);
+    feeEngineTimer.unref?.();
   }
+  // Every ledger write goes through persistentStorage.saveFeeLedgersToDisk: re-check after it (the engine's own
+  // saves are ignored, otherwise it would trigger itself).
+  persistentStorage.onFeeLedgersWritten(() => {
+    if (!feeEngineRunning) scheduleFeeEngineRun();
+  });
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
   // Fee records of other people are visible only to roles with fee access (students and parents are
@@ -18121,15 +18140,7 @@ async function startServer() {
   };
 
   app.get('/api/fee-ledgers', requireAuth, (req: Request, res: Response) => {
-    // Run automated monthly fee & late fee generation engine and audit first to guarantee up-to-date ledgers
-    // (throttled: at most once a minute for read requests, see runFeeGenerationThrottled)
-    try {
-      runFeeGenerationThrottled();
-      auditFeeLedgersThrottled();
-    } catch (err) {
-      console.error('[FeeLedger] Engine error:', err);
-    }
-
+    // PERF: no fee engine / audit here (see scheduleFeeEngineRun): a GET only reads memory.
     const { user, session } = getAuthContext(req);
     if (!staffMayViewFees(user, session?.role)) {
       return res.status(403).json({ success: false, error: 'Forbidden: You do not have access to fee records.' });
@@ -18212,12 +18223,6 @@ async function startServer() {
   });
 
   app.get('/api/fee-ledgers/student/:studentId', requireAuth, (req: Request, res: Response) => {
-    try {
-      runFeeGenerationThrottled();
-    } catch (err) {
-      console.error('[FeeLedgerStudent] Engine error:', err);
-    }
-
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
     if (!staffMayViewFees(user, session?.role)) {

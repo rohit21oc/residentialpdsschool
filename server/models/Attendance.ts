@@ -28,6 +28,7 @@ const AttendanceSchema = new Schema(
 
 AttendanceSchema.index({ classId: 1, section: 1, date: 1 });
 AttendanceSchema.index({ studentId: 1, date: 1 });
+AttendanceSchema.index({ updatedAt: 1 }); // incremental sync (updatedAt > last sync)
 
 const StaffAttendanceSchema = new Schema(
   {
