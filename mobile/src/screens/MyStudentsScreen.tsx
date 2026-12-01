@@ -7,6 +7,7 @@ import type { TeacherAuthorizedAssignments } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { StateView } from '../components/ui/StateView';
 import { apiService } from '../services/apiService';
+import { isActiveStudent } from '../utils/attendanceRules';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
 
 interface MyStudentsScreenProps {
@@ -79,7 +80,7 @@ export const MyStudentsScreen: React.FC<MyStudentsScreenProps> = ({
 
       const failed = results.filter((r) => !r.ok).length;
       const byId = new Map<string, Student>();
-      results.forEach((r) => r.ok && r.data.forEach((st) => byId.set(st.id, st)));
+      results.forEach((r) => r.ok && r.data.forEach((st) => { if (isActiveStudent(st)) byId.set(st.id, st); }));
 
       const list = Array.from(byId.values()).sort((a, b) => {
         const ra = Number(a.rollNumber) || Number.MAX_SAFE_INTEGER;

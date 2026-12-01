@@ -9395,6 +9395,10 @@ async function startServer() {
     }
     if (status && status !== 'ALL') {
       result = result.filter((s) => s.status === status);
+    } else if (!status && session?.role === 'TEACHER') {
+      // Teachers work with the class register only: Inactive / Suspended / Withdrawn / Transferred
+      // students must not appear in their lists (this also covers app versions that do not send a status).
+      result = result.filter((s) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
     }
     if (academicSession && academicSession !== 'ALL') {
       result = result.filter((s) => s.academicSession === academicSession);
@@ -10766,6 +10770,17 @@ async function startServer() {
       }
     }
 
+    // A student who is no longer ACTIVE (Inactive / Suspended / Withdrawn / Transferred) gives up the
+    // hostel bed and drops off the van list; no new monthly fee is generated for them.
+    if (String(students[index].status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+      try {
+        reconcileHostelBeds();
+        syncRouteStudentCounts();
+      } catch (releaseErr) {
+        console.warn('[StudentUpdate] Hostel/transport release warning:', releaseErr);
+      }
+    }
+
     try {
       runAutomatedMonthlyFeeGeneration();
     } catch (engineErr) {
@@ -10828,6 +10843,15 @@ async function startServer() {
     }
     students[index].status = status;
     persistentStorage.saveStudentsToDisk(students);
+    // A student who is not active leaves the hostel bed and the van list at once.
+    if (status !== 'ACTIVE') {
+      try {
+        reconcileHostelBeds();
+        syncRouteStudentCounts();
+      } catch (e) {
+        console.warn('[StudentStatus] Hostel/transport release warning:', e);
+      }
+    }
 
     const statusActor = (req as any).currentUser as User | undefined;
     logAudit(statusActor?.name || 'Administrator', (statusActor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', targetId, `Changed status of ${students[index].name} from ${previousStatus} to ${status}`);
@@ -14798,9 +14822,19 @@ async function startServer() {
   app.post('/api/attendance', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { date, classId, section } = req.body; // records: array of { studentId, status, remarks }
-    const records = keepMarkedAttendance(req.body?.records);
-    if (Array.isArray(req.body?.records) && req.body.records.length > 0 && records.length === 0) {
+    const markedRecords = keepMarkedAttendance(req.body?.records);
+    if (Array.isArray(req.body?.records) && req.body.records.length > 0 && markedRecords.length === 0) {
       return res.status(400).json({ success: false, error: 'Mark at least one student as Present, Absent, Leave or Late before saving.' });
+    }
+    // Only ACTIVE students can be on the attendance register. Records sent for an Inactive, Suspended,
+    // Withdrawn or Transferred student (for example by an older app version) are dropped.
+    const isInactiveStudentId = (sid: any): boolean => {
+      const st = students.find((x) => x.id === sid);
+      return !!st && String(st.status || 'ACTIVE').toUpperCase() !== 'ACTIVE';
+    };
+    const records = markedRecords.filter((r: any) => !isInactiveStudentId(r?.studentId));
+    if (markedRecords.length > 0 && records.length === 0) {
+      return res.status(400).json({ success: false, error: 'Attendance can be recorded only for active students. None of the selected students is active.' });
     }
 
     if (!session) {
@@ -14918,12 +14952,18 @@ async function startServer() {
 
     // Strict duplicate prevention: remove existing records for these students on this date from memory and MongoDB
     const submittedStudentIds = (records || []).map((r: any) => r.studentId).filter(Boolean);
+    // Records already saved for students who are not active any more are history: they are left untouched.
+    const notActiveIds = students
+      .filter((s) => String(s.status || 'ACTIVE').toUpperCase() !== 'ACTIVE')
+      .map((s) => s.id);
+    const notActiveIdSet = new Set<string>(notActiveIds);
     attendance = attendance.filter(
       (a) =>
         !(
           a.date === date &&
           ((a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
-            (a.section || 'A').toUpperCase() === canonicalSection ||
+            (a.section || 'A').toUpperCase() === canonicalSection &&
+            !notActiveIdSet.has(a.studentId) ||
             submittedStudentIds.includes(a.studentId))
         )
     );
@@ -14938,6 +14978,7 @@ async function startServer() {
               ...(matchedCls ? [{ classId: matchedCls.name }] : []),
             ],
             section: { $regex: new RegExp(`^${canonicalSection}$`, 'i') },
+            ...(notActiveIds.length > 0 ? { studentId: { $nin: notActiveIds } } : {}),
           },
           ...(submittedStudentIds.length > 0 ? [{ studentId: { $in: submittedStudentIds } }] : []),
         ],
@@ -19264,6 +19305,11 @@ async function startServer() {
     if (!student) {
       return res.status(404).json({ error: 'Student not found' });
     }
+    if (String(student.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+      return res.status(400).json({
+        error: `${student.name} is ${String(student.status).replace(/_/g, ' ').toLowerCase()}. Monthly fees are generated only for active students.`,
+      });
+    }
 
     const targetSession = academicSession || schoolSettings.currentAcademicSession;
     const targetMonth = monthYear || bodyTargetMonth || feeMonth || 'October 2026';
@@ -21930,7 +21976,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // ---- One rule for "hostellers" (Hostel section, Dashboard, mobile, reports) ----
   // A hosteller is a student holding a bed. The bed list is the source of truth; the student's own
   // hostel fields are kept in step with it by reconcileHostelBeds().
-  const LEFT_SCHOOL_STATUSES = ['WITHDRAWN', 'TRANSFERRED', 'INACTIVE'];
+  const LEFT_SCHOOL_STATUSES = ['WITHDRAWN', 'TRANSFERRED', 'INACTIVE', 'SUSPENDED'];
   /** Ids of students holding a bed in any room. */
   function bedHolderIds(): Set<string> {
     const ids = new Set<string>();
@@ -21986,6 +22032,25 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
           if (!st.hostelStatus) st.hostelStatus = 'ACTIVE';
           relinked++;
         }
+      }
+    }
+    // 1b. Active hostel allocations of students who left / were suspended / were vacated are closed.
+    {
+      const today = todayIstServer();
+      const closedStudentIds: string[] = [];
+      for (const a of hostelAllocations) {
+        if (a.status !== 'ACTIVE') continue;
+        const st = byId.get(String(a.studentId));
+        if (!st || LEFT_SCHOOL_STATUSES.includes(String(st.status || '').toUpperCase())) {
+          a.status = 'VACATED';
+          a.vacateDate = a.vacateDate || today;
+          a.remarks = a.remarks || (st ? `Vacated: student is ${String(st.status).toLowerCase()}` : 'Vacated: student record not found');
+          closedStudentIds.push(String(a.studentId));
+          freed++;
+        }
+      }
+      if (closedStudentIds.length > 0) {
+        persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
       }
     }
     // 2. Hostel students without a bed: give back the bed on their record when it is free.

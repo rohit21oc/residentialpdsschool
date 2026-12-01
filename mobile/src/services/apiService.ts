@@ -1056,9 +1056,11 @@ class ApiService {
    */
   public async getStudentsForSection(
     classId: string,
-    section: string
+    section: string,
+    status: string = 'ACTIVE'
   ): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
     const q = new URLSearchParams({ classId, section, limit: '500' });
+    if (status) q.set('status', status);
     const res = await this.request<any>(`/api/students?${q.toString()}`, 'GET', undefined, {
       cacheTtlMs: 30000,
     });
