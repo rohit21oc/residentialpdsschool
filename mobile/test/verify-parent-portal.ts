@@ -9,6 +9,7 @@ import { join } from 'path';
 import {
   authorizedChildren,
   chooseActiveChildId,
+  seedChildState,
   classLabel,
   classSectionLabel,
   evaluateMarks,
@@ -54,6 +55,11 @@ console.log('\n-- Authorized children and active child');
   check('stored id of another family is ignored', chooseActiveChildId(own, 'x9', 'a1') === 'a1');
   check('stale stored id falls back to session child', chooseActiveChildId(own, 'gone', 'a2') === 'a2');
   check('nothing valid: first child', chooseActiveChildId(own, 'gone', 'gone2') === 'a1');
+  // First paint from the children that came with the sign-in
+  const seeded = seedChildState(server, ['a1', 'a2'], 'a2', 'a1');
+  check('sign-in children: only linked ones, stored child chosen', !!seeded && seeded.list.map((c) => c.id).join() === 'a1,a2' && seeded.activeId === 'a2');
+  check('sign-in children: another family is never shown', !seedChildState(server, ['a1'], 'x9', 'x9')?.list.some((c) => c.id === 'x9'));
+  check('no sign-in children: portal loads from the server as before', seedChildState([], ['a1'], null, null) === null && seedChildState(undefined, ['a1'], null, null) === null);
   check('single child: that child', chooseActiveChildId([own[0]], null, null) === 'a1');
   check('no children: null (empty state, never a guess)', chooseActiveChildId([], 'a1', 'a1') === null);
 }

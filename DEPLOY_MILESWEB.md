@@ -68,6 +68,27 @@ cPanel → SSL/TLS Status → AutoSSL chalao (free). Domain → "Force HTTPS Red
 | `R2_*` | wahi file storage (photos, documents) |
 | `PHONEPE_*`, `BREVO_*`, `SMS_*` | same accounts |
 
+## App ko sone se roko (parents ke liye login fast) - ek baar ka kaam
+Shared hosting 5 minute idle rehne par Node app ko band kar deta hai. Agli request par poora server dobara start hota hai
+(database se saari collections memory me aati hain), isliye pehla parent login bahut slow lagta hai.
+cPanel -> **Cron Jobs** -> Add New Cron Job:
+- Common Settings: **Every 4 minutes** (`*/4 * * * *`)
+- Command:
+```
+curl -s -o /dev/null https://residentialpdsschool.in/api/health
+```
+Isse app jaagta rehta hai. (Agar MilesWeb support cron par limit lagaye to Uptime Robot jaisa free monitor same URL har 5 minute par ping kar sakta hai.)
+
+## Startup kitna time leta hai - kaise dekhein
+App folder ke logs (`stderr.log` / cPanel app page ke logs) me ye lines milti hain:
+- `[Startup] database connected and all collections loaded ... ms after start`
+- `[Startup] ready to answer requests ... ms after start`
+- `[perf] slow request GET /api/... 850ms` (200 ms se zyada lene wali requests)
+- `[perf] event-loop lag ...` (poora server kuch der ruka)
+
+Agar "all collections loaded" 5000 ms se zyada hai to MongoDB Atlas ka region check karo: cluster **Mumbai (ap-south-1)** me
+hona chahiye. Bahut door ke region me har database call 200-300 ms leti hai.
+
 ## Dhyan rakhne wali baatein
 - Shared hosting idle hone par app ko sula deta hai; pehli request 2-5 sec slow ho sakti hai. Startup par fee/salary jobs dobara chal jaate hain (ye idempotent hain).
 - Live updates (SSE) proxy ke peeche buffer ho jayein to app khud polling par chala jata hai, kuch todna nahi padta.

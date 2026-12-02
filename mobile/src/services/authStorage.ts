@@ -84,6 +84,8 @@ class AuthStorageService {
   private user: User | null = null;
   private activeStudentId: string | null = null;
   private rememberMe = true;
+  /** Children sent with a parent sign-in (memory only, never saved to the phone). */
+  private seedChildren: { userId: string; children: any[] } | null = null;
   private store: KeyValueStore | null = null;
   private initPromise: Promise<void> | null = null;
 
@@ -233,7 +235,18 @@ class AuthStorageService {
     return this.activeStudentId || this.user?.activeStudentId || this.user?.studentId || null;
   }
 
+  /** Remember the children that came with the parent sign-in so the portal can open straight away. */
+  public setSeedChildren(userId: string, children: any[]): void {
+    this.seedChildren = Array.isArray(children) && children.length ? { userId, children } : null;
+  }
+
+  /** The sign-in's children, only for the same signed-in user. */
+  public getSeedChildren(userId: string): any[] {
+    return this.seedChildren && this.seedChildren.userId === userId ? this.seedChildren.children : [];
+  }
+
   public async clearSession(): Promise<void> {
+    this.seedChildren = null;
     this.token = null;
     this.user = null;
     this.activeStudentId = null;

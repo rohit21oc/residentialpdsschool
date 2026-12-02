@@ -1696,6 +1696,7 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
 }
 
 async function startServer() {
+  const bootT0 = Date.now();
   // Initialize persistent storage directly from MongoDB Atlas (single production source of truth)
   try {
     await persistentStorage.initialize();
@@ -2011,6 +2012,7 @@ async function startServer() {
     }
     nextReceiptCounter = maxReceipt + 1;
 
+    console.log(`[Startup] database connected and all collections loaded ${Date.now() - bootT0} ms after start`);
     console.log(
       `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots. Next admission counter: ${nextAdmissionCounter}`
     );
@@ -2808,6 +2810,20 @@ async function startServer() {
         });
       }
 
+      // PERF: the parent-account lookup does not depend on the student lookup, so both go to MongoDB at the
+      // same time (one round trip less on every parent sign-in).
+      const parentUserPromise: Promise<any> = mongoService.isConnected()
+        ? Promise.resolve(
+            UserModel.findOne({
+              $or: [{ phone: cleanPhone }, { username: cleanPhone }, { id: `parent-${cleanPhone}` }],
+              userType: 'PARENT',
+            }).lean()
+          ).catch((e: any) => {
+            console.warn('[Server] Error querying parent UserModel in MongoDB:', e);
+            return null;
+          })
+        : Promise.resolve(null);
+
       // Fetch fresh linked students directly from MongoDB Atlas (single production source of truth)
       if (mongoService.isConnected()) {
         try {
@@ -2842,7 +2858,9 @@ async function startServer() {
         }
       }
 
-      syncParentAccounts();
+      // PERF: rebuilding every parent account for every sign-in is wasted work; only do it when this
+      // number has no account yet (it is rebuilt again below if a student is linked but the account is missing).
+      if (!parentAccounts.has(cleanPhone)) syncParentAccounts();
 
       // Find all students linked to this parent mobile number
       const linkedStudents = students.filter((s) => {
@@ -2856,21 +2874,7 @@ async function startServer() {
       });
 
       // Check authoritative UserModel in MongoDB Atlas for persistent parent credentials
-      let parentUserDoc: any = null;
-      if (mongoService.isConnected()) {
-        try {
-          parentUserDoc = await UserModel.findOne({
-            $or: [
-              { phone: cleanPhone },
-              { username: cleanPhone },
-              { id: `parent-${cleanPhone}` },
-            ],
-            userType: 'PARENT',
-          }).lean();
-        } catch (e) {
-          console.warn('[Server] Error querying parent UserModel in MongoDB:', e);
-        }
-      }
+      let parentUserDoc: any = await parentUserPromise;
 
       // Also ensure any student IDs explicitly linked in parentUserDoc are present in linkedStudents
       if (parentUserDoc?.studentIds?.length || parentUserDoc?.linkedStudentIds?.length) {
@@ -2942,7 +2946,9 @@ async function startServer() {
 
       // Check if password matches (authoritative MongoDB hash, custom parent account hash, or child DOB)
       const effectiveHash = parentUserDoc?.passwordHash || parent?.passwordHash;
-      const isCustomPasswordMatch = !!(effectiveHash && (effectiveHash.startsWith('$2b$') || effectiveHash.startsWith('$2a$')) && bcrypt.compareSync(enteredCredential, effectiveHash));
+      // PERF: bcryptjs is pure JavaScript. The synchronous compare blocked every other request for its whole
+      // duration (long on a small server); the async compare yields to other requests while it works.
+      const isCustomPasswordMatch = !!(effectiveHash && (effectiveHash.startsWith('$2b$') || effectiveHash.startsWith('$2a$')) && (await bcrypt.compare(enteredCredential, effectiveHash)));
       // The saved hash is the only saved password (it starts as the student's date of birth). There is no fixed
       // fallback word; the child's date of birth is also accepted below, as before.
       const isInitialPdsPassword = isCustomPasswordMatch;
@@ -2982,9 +2988,9 @@ async function startServer() {
         });
       }
 
-      // Reset failed attempts on success
+      // Reset failed attempts on success (PERF: not awaited - the parent does not need to wait for this write)
       if (parentUserDoc && mongoService.isConnected()) {
-        await UserModel.updateOne(
+        void UserModel.updateOne(
           { id: parentUserDoc.id },
           { $set: { failedLoginAttempts: 0, lockoutUntil: null, lastLoginAt: new Date() } }
         ).catch(() => {});
@@ -3091,6 +3097,9 @@ async function startServer() {
         success: true,
         token,
         user: safeUser,
+        // The same (secret-free) records GET /api/students gives this parent, so the app can show the
+        // children at once instead of waiting for a second request.
+        children: linkedStudents.map((st) => stripStudentSecrets(st as any)),
         expiresAt,
         school: {
           name: schoolSettings.schoolName,
@@ -9233,9 +9242,14 @@ async function startServer() {
   // so reads inside the window are still correct.
   let studentsRefreshedAt = 0;
   let studentsRefreshInFlight: Promise<void> | null = null;
-  async function refreshStudentsFromMongo(maxAgeMs = 15000): Promise<void> {
+  async function refreshStudentsFromMongo(maxAgeMs = 15000, opts: { background?: boolean } = {}): Promise<void> {
     if (!mongoService.isConnected()) return;
     if (Date.now() - studentsRefreshedAt < maxAgeMs) return;
+    // background: answer from memory now (the list is already loaded) and refresh for the next request.
+    if (opts.background && students.length > 0) {
+      if (!studentsRefreshInFlight) void refreshStudentsFromMongo(0);
+      return;
+    }
     if (studentsRefreshInFlight) return studentsRefreshInFlight;
     studentsRefreshInFlight = (async () => {
       try {
@@ -9251,6 +9265,61 @@ async function startServer() {
       }
     })();
     return studentsRefreshInFlight;
+  }
+
+  // PERF: notices, exams and classes were re-read from MongoDB in full on EVERY request (the parent app asks for
+  // notices every 45 s and for exams on every Home / Results open). Memory is already current for everything this
+  // server writes, so they are re-read at most every few seconds, one read shared by concurrent requests, and
+  // parents / students / the public website are answered from memory while the refresh runs in the background.
+  let noticesRefreshedAt = 0;
+  let noticesRefreshInFlight: Promise<void> | null = null;
+  async function refreshNoticesFromMongo(maxAgeMs = 15000, opts: { background?: boolean } = {}): Promise<void> {
+    if (Date.now() - noticesRefreshedAt < maxAgeMs) return;
+    if (!noticesRefreshInFlight) {
+      noticesRefreshInFlight = (async () => {
+        try {
+          const dbNotices = await persistentStorage.loadNotices();
+          if (Array.isArray(dbNotices)) notices = dbNotices;
+          noticesRefreshedAt = Date.now();
+        } catch {
+          /* keep serving the in-memory copy */
+        } finally {
+          noticesRefreshInFlight = null;
+        }
+      })();
+    }
+    if (opts.background && notices.length > 0) return;
+    return noticesRefreshInFlight;
+  }
+
+  let examsRefreshedAt = 0;
+  let examsRefreshInFlight: Promise<void> | null = null;
+  async function refreshExamsFromMongo(maxAgeMs = 15000, opts: { background?: boolean } = {}): Promise<void> {
+    if (!mongoService.isConnected()) return;
+    if (Date.now() - examsRefreshedAt < maxAgeMs) return;
+    if (!examsRefreshInFlight) {
+      examsRefreshInFlight = (async () => {
+        try {
+          const [dbExams, dbClasses] = await Promise.all([
+            mongoService.getExams().catch(() => null),
+            mongoService.getClasses().catch(() => null),
+          ]);
+          if (Array.isArray(dbExams) && dbExams.length > 0) {
+            exams = dbExams;
+          } else if (exams.length === 0) {
+            try { exams = await persistentStorage.loadExams(); } catch (_) {}
+          }
+          if (Array.isArray(dbClasses) && dbClasses.length > 0) classes = dbClasses;
+          examsRefreshedAt = Date.now();
+        } catch {
+          /* keep serving the in-memory copy */
+        } finally {
+          examsRefreshInFlight = null;
+        }
+      })();
+    }
+    if (opts.background && exams.length > 0 && classes.length > 0) return;
+    return examsRefreshInFlight;
   }
 
   // PERF: /api/teacher/dashboard-summary used to re-read NINE whole collections from MongoDB on every open
@@ -9324,8 +9393,9 @@ async function startServer() {
     const { user, session } = getAuthContext(req);
     const { classId, section, subjectId, search, status, academicSession, page = '1', limit = '50' } = req.query;
 
-    // MongoDB is single source of truth (re-read throttled, see refreshStudentsFromMongo)
-    await refreshStudentsFromMongo();
+    // MongoDB is single source of truth (re-read throttled, see refreshStudentsFromMongo).
+    // Parents and students only read their own record, so they never wait for the whole-collection re-read.
+    await refreshStudentsFromMongo(15000, { background: session?.role === 'PARENT' || session?.role === 'STUDENT' });
 
     let result = [...students];
 
@@ -18071,16 +18141,21 @@ async function startServer() {
     };
   }
 
-  // Initialize Automated Monthly Fee Generation Engine & Audit on startup
-  try {
-    const initEngineRes = runAutomatedMonthlyFeeGeneration();
-    const auditRes = auditAndReconcileFeeLedgers();
-    console.log(
-      `[School ERP Server] Automated Fee Engine: Initialized. Generated ${initEngineRes.newlyGenerated.length} monthly invoices, updated ${initEngineRes.updatedLateFees.length} overdue invoices with ₹50 late fee. Audit: removed ${auditRes.removedCount} invalid invoices, added ${auditRes.addedAdmissionCount} admission invoices, corrected ${auditRes.correctedCount}.`
-    );
-  } catch (engineErr) {
-    console.error('[School ERP Server] Automated Fee Engine startup warning:', engineErr);
-  }
+  // Initialize Automated Monthly Fee Generation Engine & Audit on startup.
+  // PERF: this walks every student and every month and used to run BEFORE the server started listening, so on
+  // shared hosting (where the app is restarted after idle) the first parent waited for it. It now runs a few
+  // seconds after the port is open; the hourly timer and every ledger write run it again as before.
+  setTimeout(() => {
+    try {
+      const initEngineRes = timed('startup fee engine', () => runAutomatedMonthlyFeeGeneration(), 200);
+      const auditRes = timed('startup fee audit', () => auditAndReconcileFeeLedgers(), 200);
+      console.log(
+        `[School ERP Server] Automated Fee Engine: Initialized. Generated ${initEngineRes.newlyGenerated.length} monthly invoices, updated ${initEngineRes.updatedLateFees.length} overdue invoices with ₹50 late fee. Audit: removed ${auditRes.removedCount} invalid invoices, added ${auditRes.addedAdmissionCount} admission invoices, corrected ${auditRes.correctedCount}.`
+      );
+    } catch (engineErr) {
+      console.error('[School ERP Server] Automated Fee Engine startup warning:', engineErr);
+    }
+  }, 8000);
 
   // Schedule hourly recurring execution of fee generation & late fee checks
   setInterval(() => {
@@ -20724,25 +20799,14 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // Exams & Marks
   app.get('/api/exams', async (req: Request, res: Response) => {
     if (mongoService.isConnected()) {
-      try {
-        const dbExams = await mongoService.getExams();
-        if (Array.isArray(dbExams) && dbExams.length > 0) {
-          exams = dbExams;
-        } else if (exams.length === 0) {
-          exams = await persistentStorage.loadExams();
-        }
-      } catch (e) {
-        if (exams.length === 0) {
-          try { exams = await persistentStorage.loadExams(); } catch (_) {}
-        }
-      }
-      await refreshStudentsFromMongo();
-      try {
-        const dbClasses = await mongoService.getClasses();
-        if (Array.isArray(dbClasses) && dbClasses.length > 0) {
-          classes = dbClasses;
-        }
-      } catch (e) {}
+      // Parents, students and the public website are answered from memory (refreshed in the background);
+      // staff wait for a fresh read, at most once every few seconds.
+      const readerRole = getAuthContext(req).session?.role;
+      const fromMemory = !readerRole || readerRole === 'PARENT' || readerRole === 'STUDENT';
+      await Promise.all([
+        refreshExamsFromMongo(15000, { background: fromMemory }),
+        refreshStudentsFromMongo(15000, { background: fromMemory }),
+      ]);
     } else {
       if (exams.length === 0) {
         try {
@@ -24218,10 +24282,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // 1. GET Notices with RBAC & Audience Filtering
   app.get('/api/notices', async (req: Request, res: Response) => {
     try {
-      const dbNotices = await persistentStorage.loadNotices();
-      if (Array.isArray(dbNotices)) {
-        notices = dbNotices;
-      }
+      await refreshNoticesFromMongo(15000, { background: true });
     } catch (e: any) {
       console.warn('[Notices] Error loading from MongoDB Atlas, using cache:', e?.message);
     }
@@ -24515,8 +24576,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
 
   app.get(['/api/notices/public', '/api/public/notices'], async (req: Request, res: Response) => {
     try {
-      const dbNotices = await persistentStorage.loadNotices();
-      if (Array.isArray(dbNotices)) notices = dbNotices;
+      await refreshNoticesFromMongo(15000, { background: true });
     } catch {}
     notices.forEach((n) => {
       n.status = evaluateNoticeStatus(n);
@@ -24546,8 +24606,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       return res.status(403).json({ success: false, error: 'Forbidden: Student portal notices only' });
     }
     try {
-      const dbNotices = await persistentStorage.loadNotices();
-      if (Array.isArray(dbNotices)) notices = dbNotices;
+      await refreshNoticesFromMongo(15000, { background: true });
     } catch {}
     notices.forEach((n) => {
       n.status = evaluateNoticeStatus(n);
@@ -24583,8 +24642,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       return res.status(403).json({ success: false, error: 'Forbidden: Parent portal notices only' });
     }
     try {
-      const dbNotices = await persistentStorage.loadNotices();
-      if (Array.isArray(dbNotices)) notices = dbNotices;
+      await refreshNoticesFromMongo(15000, { background: true });
     } catch {}
     notices.forEach((n) => {
       n.status = evaluateNoticeStatus(n);
@@ -27524,6 +27582,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
 
   const server = httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[School ERP Server] Online at http://0.0.0.0:${PORT}`);
+    console.log(`[Startup] ready to answer requests ${Date.now() - bootT0} ms after start`);
     loadRolePermissionsFromDb().catch(() => {});
   });
 

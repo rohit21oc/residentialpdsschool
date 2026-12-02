@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Student, User } from '../types';
 import { apiService } from '../services/apiService';
 import { authStorage } from '../services/authStorage';
-import { authorizedChildren, chooseActiveChildId } from '../utils/parentRules';
+import { authorizedChildren, chooseActiveChildId, seedChildState } from '../utils/parentRules';
 import { SkeletonList, StateBlock } from './ui';
 
 /**
@@ -32,9 +32,18 @@ export const ParentChildCtx = createContext<ParentChildState | null>(null);
 const Ctx = ParentChildCtx;
 
 export const ParentChildProvider: React.FC<{ user: User; children: React.ReactNode }> = ({ user, children: tree }) => {
-  const [list, setList] = useState<Student[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  // The sign-in already brought the children: draw Home from them at once and refresh in the background.
+  const seed = useRef(
+    seedChildState<Student>(
+      authStorage.getSeedChildren(user.id),
+      [...(user.linkedStudentIds || []), user.activeStudentId, user.studentId].filter(Boolean) as string[],
+      authStorage.getActiveStudentId(),
+      user.activeStudentId || user.studentId
+    )
+  ).current;
+  const [list, setList] = useState<Student[]>(seed ? seed.list : []);
+  const [activeId, setActiveId] = useState<string | null>(seed ? seed.activeId : null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(seed ? 'ready' : 'loading');
   const [error, setError] = useState('');
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState('');
@@ -57,6 +66,8 @@ export const ParentChildProvider: React.FC<{ user: User; children: React.ReactNo
     }
     if (mine !== seq.current) return;
     if (!res.ok) {
+      // A refresh that fails while the children are already on screen must not replace them with an error.
+      if (list.length > 0 && res.status !== 401) return;
       setStatus('error');
       setError(
         res.status === 401

@@ -172,6 +172,8 @@ export interface LoginResponse {
     session: string;
   };
   expiresAt?: number;
+  /** Parent sign-in only: the parent's children, so Home can be drawn without a second request. */
+  children?: Student[];
 }
 
 export interface MobileModule {
