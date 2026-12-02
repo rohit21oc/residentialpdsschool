@@ -9,6 +9,7 @@ import { buildMarksheet } from '../../utils/marksheetModel';
 import { makeMarksheetQr } from '../../utils/marksheetExtras';
 import { exportReportCardToPdf, exportBulkReportCardsToPdf } from '../../utils/reportCardPdfExporter';
 import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
+import { groupBy, NONE } from '../../utils/indexing';
 
 interface PrintableReportCardModalProps {
   student?: Student | null;
@@ -245,13 +246,16 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     return list;
   };
 
+  // PERF: marks grouped per student once (bulk print of a whole class used a filter over all marks per student, twice)
+  const marksByStudent = useMemo(() => groupBy<ExamMark, string>(allExamMarks, (m) => m.studentId), [allExamMarks]);
+
   // QR code per student (plain-text student details + result), built from the same marksheet model
   useEffect(() => {
     let alive = true;
     if (!isOpen) return;
     Promise.all(
       studentList.map(async (st) => {
-        const sheet = buildMarksheet(getStudentClassSubjects(st), allExamMarks.filter((m) => m.studentId === st.id));
+        const sheet = buildMarksheet(getStudentClassSubjects(st), (marksByStudent.get(st.id) ?? NONE) as ExamMark[]);
         return [st.id, await makeMarksheetQr(st, sheet)] as const;
       })
     ).then((pairs) => {
@@ -262,7 +266,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, studentList, allExamMarks, subjects]);
+  }, [isOpen, studentList, marksByStudent, subjects]);
 
   if (!isOpen || studentList.length === 0) return null;
 
@@ -274,7 +278,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   const getStudentEvaluationData = (st: Student) => {
     const sheet = buildMarksheet(
       getStudentClassSubjects(st),
-      allExamMarks.filter((m) => m.studentId === st.id)
+      (marksByStudent.get(st.id) ?? NONE) as ExamMark[]
     );
     return { sheet };
   };
