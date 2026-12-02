@@ -360,6 +360,14 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       byStudent.get(l.studentId)!.push(l);
     }
     const today = indiaToday();
+    // PERF: the latest fee alert of every student, found in ONE pass (it used to copy and reverse all
+    // messages once for each student).
+    const lastFeeAlertByStudent = new Map<string, any>();
+    for (const m of messages.items) {
+      if (m.kind !== 'FEE_DUE' || !m.studentId) continue;
+      const prev = lastFeeAlertByStudent.get(m.studentId);
+      if (!prev || String(m.createdAt || '') >= String(prev.createdAt || '')) lastFeeAlertByStudent.set(m.studentId, m);
+    }
     const rows = d
       .getStudents()
       .filter((s) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
@@ -367,7 +375,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       .filter((s) => !section || section === 'ALL' || String(s.section || '').toUpperCase() === section.toUpperCase())
       .map((s) => {
         const sum = summarizeFeeDues(byStudent.get(s.id) || [], today);
-        const last = [...messages.items].reverse().find((m) => m.studentId === s.id && m.kind === 'FEE_DUE');
+        const last = lastFeeAlertByStudent.get(s.id);
         return {
           studentId: s.id,
           studentName: s.name,
@@ -491,7 +499,14 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     }
     await messages.ready();
     const sum = duesFor(stu.id);
-    const lastAlert = [...messages.items].reverse().find((m) => m.studentId === stu.id && m.kind === 'FEE_DUE');
+    let lastAlert: any;
+    for (let i = messages.items.length - 1; i >= 0; i--) {
+      const m = messages.items[i];
+      if (m.studentId === stu.id && m.kind === 'FEE_DUE') {
+        lastAlert = m;
+        break;
+      }
+    }
     res.json({ success: true, studentId: stu.id, studentName: stu.name, ...sum, lastAlertAt: lastAlert?.createdAt || null, lastAlertText: lastAlert?.text || null });
   });
 
@@ -631,11 +646,12 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     const myStudents = isParent ? new Map(parentStudents(a).map((s) => [s.id, s])) : null;
     const threads = new Map<string, any>();
     for (const m of messages.items) {
+      // PERF: the whole school's messages are walked on every poll. A parent's check is a single Map lookup,
+      // so it runs before the thread-id string work, which is then done only for this parent's messages.
+      if (isParent && !myStudents!.has(m.studentId)) continue;
       const tid = msgThread(m);
       const sid = msgStaffId(m);
-      if (isParent) {
-        if (!myStudents!.has(m.studentId)) continue;
-      } else if (!(sid === me!.id || (sid === SCHOOL && d.isStaffAdminTier(role)))) continue;
+      if (!isParent && !(sid === me!.id || (sid === SCHOOL && d.isStaffAdminTier(role)))) continue;
       const t = threads.get(tid) || { threadId: tid, studentId: m.studentId, staffId: sid, unread: 0 };
       t.lastText = m.text;
       t.lastKind = m.kind;

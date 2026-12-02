@@ -386,6 +386,8 @@ class ApiService {
       if (res.data.user.activeStudentId || res.data.user.studentId) {
         authStorage.setActiveStudentId(res.data.user.activeStudentId || res.data.user.studentId!);
       }
+      // The children arrive with the sign-in: Home is drawn from them at once.
+      if (Array.isArray(res.data.children)) authStorage.setSeedChildren(res.data.user.id, res.data.children);
     }
 
     return res.data;

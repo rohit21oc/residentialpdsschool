@@ -43,6 +43,22 @@ export function authorizedChildren<T extends ChildLike>(serverList: T[] | null |
 }
 
 /**
+ * First paint of the parent portal from the children that came with the sign-in:
+ * the authorized children and the child to show, or null when there are none
+ * (then the portal loads the list from the server as before).
+ */
+export function seedChildState<T extends ChildLike>(
+  seed: T[] | null | undefined,
+  linkedIds: string[] | null | undefined,
+  storedId?: string | null,
+  sessionActiveId?: string | null
+): { list: T[]; activeId: string | null } | null {
+  const list = authorizedChildren(seed, linkedIds);
+  if (list.length === 0) return null;
+  return { list, activeId: chooseActiveChildId(list, storedId, sessionActiveId) };
+}
+
+/**
  * The child to show: the stored choice if it is still authorized, else the
  * session's active child, else the first child. Never an id outside the list.
  */
