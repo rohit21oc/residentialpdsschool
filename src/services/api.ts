@@ -68,6 +68,8 @@ import {
   SmsStatus,
 } from '../types';
 import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser, apiFetch } from './apiConfig';
+import { groupBy, NONE } from '../utils/indexing';
+import { buildPersistSnapshot, createPersistScheduler, dropHeavyKeys } from './persistCache';
 
 export interface HomeworkClassOption {
   classId: string;
@@ -127,7 +129,7 @@ class SchoolApiService {
     const saved = localStorage.getItem('pds_school_erp');
     if (saved) {
       try {
-        const parsed = JSON.parse(saved);
+        const parsed = dropHeavyKeys(JSON.parse(saved)); // older versions may have saved the big lists: ignore them
         const defaults = this.getDefaults();
         this.cache = { ...defaults, ...parsed };
         if (!this.cache.adminAccounts || !Array.isArray(this.cache.adminAccounts)) {
@@ -1411,37 +1413,35 @@ class SchoolApiService {
    * the page for a moment each time and made every module feel slow. Now changes are batched: one save
    * shortly after the last change (and right away when the tab is hidden or closed).
    */
-  private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private persistHooked = false;
+  private persistScheduler: ReturnType<typeof createPersistScheduler> | null = null;
   private persist() {
     if (typeof window === 'undefined') return;
+    if (!this.persistScheduler) {
+      const w = window as any;
+      this.persistScheduler = createPersistScheduler(() => this.savePersistedCache(), {
+        setTimeoutFn: (fn, ms) => setTimeout(fn, ms),
+        clearTimeoutFn: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+        requestIdle: typeof w.requestIdleCallback === 'function' ? (fn, opts) => w.requestIdleCallback(fn, opts) : undefined,
+        cancelIdle: typeof w.cancelIdleCallback === 'function' ? (h) => w.cancelIdleCallback(h) : undefined,
+      });
+    }
     if (!this.persistHooked) {
       this.persistHooked = true;
-      const flush = () => this.flushPersist();
+      const flush = () => this.persistScheduler?.flushNow();
       window.addEventListener('pagehide', flush);
       document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
     }
-    if (this.persistTimer) return;
-    this.persistTimer = setTimeout(() => this.flushPersist(), 1500);
+    this.persistScheduler.schedule();
   }
 
-  /** Large lists that are always loaded fresh from the server; left out when the browser's space is short. */
-  private static readonly HEAVY_CACHE_KEYS = ['auditLogs', 'attendance', 'staffAttendance', 'feeLedgers', 'marks', 'feePayments'];
-  private flushPersist() {
-    if (this.persistTimer) {
-      clearTimeout(this.persistTimer);
-      this.persistTimer = null;
-    }
+  /**
+   * Saves only the SMALL data (settings, classes, students...). The big server lists (see HEAVY_CACHE_KEYS) are never
+   * stringified or stored: they are reloaded at login. One write, no "too big, try again smaller" second attempt.
+   */
+  private savePersistedCache() {
     try {
-      localStorage.setItem('pds_school_erp', JSON.stringify(this.cache));
-      return;
-    } catch {
-      /* over the browser's storage limit: save without the large server lists */
-    }
-    try {
-      const slim: any = { ...this.cache };
-      for (const k of SchoolApiService.HEAVY_CACHE_KEYS) if (Array.isArray(slim[k])) slim[k] = [];
-      localStorage.setItem('pds_school_erp', JSON.stringify(slim));
+      localStorage.setItem('pds_school_erp', JSON.stringify(buildPersistSnapshot(this.cache as any)));
     } catch (e) {
       console.warn('Storage quota exceeded, state kept in memory', e);
     }
@@ -2200,8 +2200,10 @@ class SchoolApiService {
     const activeLedgers = (this.cache.feeLedgers || []).filter((l) => activeStudentIdSet.has(l.studentId));
     let totalPendingAmount = 0;
     let studentsWithPendingCount = 0;
+    // PERF: group the bills once; the old activeLedgers.filter() per student was students x bills comparisons.
+    const activeLedgersByStudent = groupBy(activeLedgers, (l) => l.studentId);
     for (const st of activeStudents) {
-      const stLedgers = activeLedgers.filter((l) => l.studentId === st.id);
+      const stLedgers = activeLedgersByStudent.get(st.id) ?? NONE;
       const dues = stLedgers.reduce(
         (sum, l) => sum + (Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) || 0),
         0

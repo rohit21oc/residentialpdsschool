@@ -70,6 +70,7 @@ import { isWeekOff, workingDaySet } from '../../utils/workingDays';
 const indiaTimeNow = (): string =>
   new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
 import type { IdCardKind, ScanResult } from '../../services/idCardQrService';
+import { indexBy, studentDayKey } from '../../utils/indexing';
 
 interface AttendanceViewProps {
   currentUser?: User;
@@ -534,6 +535,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     return api.getAttendance(selectedClassId, selectedSection);
   }, [selectedClassId, selectedSection, refreshTrigger]);
 
+  // PERF: one lookup per student+day, built once. The register used to scan the class's whole attendance history
+  // for every student x day cell (and again on every render). First record wins, like the find() it replaces.
+  const monthlyAttendanceByDay = useMemo(
+    () => indexBy<AttendanceRecord, string>(monthlyClassAttendance, (r) => studentDayKey(r.studentId, r.date)),
+    [monthlyClassAttendance]
+  );
+
   // Complete attendance summary for monthly register: P, A, L, H, NM and %
   const monthlyRegisterStats = useMemo(() => {
     let totalP = 0;
@@ -551,7 +559,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
         const holiday = holidaysList.find(
           (hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate)
         );
-        const rec = monthlyClassAttendance.find((r) => r.studentId === st.id && r.date === dateStr);
+        const rec = monthlyAttendanceByDay.get(studentDayKey(st.id, dateStr));
 
         if (holiday) {
           totalH++;
@@ -581,7 +589,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       nm: totalNM,
       percentage: overallPercentage,
     };
-  }, [enrolledStudents, daysInRegisterMonth, registerYear, registerMonth, holidaysList, monthlyClassAttendance]);
+  }, [enrolledStudents, daysInRegisterMonth, registerYear, registerMonth, holidaysList, monthlyClassAttendance, monthlyAttendanceByDay]);
 
   const dayColWidth = useMemo(() => {
     return ((69) / daysInRegisterMonth).toFixed(3);
@@ -1720,7 +1728,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                             );
 
                             // Check attendance record
-                            const rec = monthlyClassAttendance.find((rec) => rec.studentId === st.id && rec.date === dateStr);
+                            const rec = monthlyAttendanceByDay.get(studentDayKey(st.id, dateStr));
 
                             let badge = '·';
                             let colorClass = 'text-slate-300 print:text-slate-400';
@@ -1808,7 +1816,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                         let dailyP = 0;
                         if (!isSun && !holiday) {
                           enrolledStudents.forEach((st) => {
-                            const rec = monthlyClassAttendance.find((r) => r.studentId === st.id && r.date === dateStr);
+                            const rec = monthlyAttendanceByDay.get(studentDayKey(st.id, dateStr));
                             if (rec?.status === 'PRESENT' || rec?.status === 'LATE') dailyP++;
                           });
                         }

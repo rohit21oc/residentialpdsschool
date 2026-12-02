@@ -57,6 +57,7 @@ import { ParentReportsView } from '../parent/ParentReportsView';
 import { calculateEvaluation } from '../../utils/grading';
 import { hasPermission } from '../../utils/rbac';
 import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../utils/schoolIdentity';
+import { groupBy, NONE } from '../../utils/indexing';
 
 interface DocumentsViewProps {
   settings: SchoolSettings;
@@ -588,6 +589,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
     if (!selectedExamId || examMarks.length === 0) return statsMap;
 
+    const marksByStudent = groupBy<ExamMark, string>(examMarks, (m) => m.studentId); // built once, not a filter per student
     filteredStudents.forEach((st) => {
       // One entry per subject, and only subjects that apply to the student's class (when known),
       // so duplicate or orphan rows never inflate the totals.
@@ -595,7 +597,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         (api.getActiveSubjects(st.classId) || []).filter((sub) => Array.isArray(sub.classIds) && sub.classIds.includes(st.classId)).map((sub) => sub.id)
       );
       const latestBySubject = new Map<string, ExamMark>();
-      examMarks.filter((m) => m.studentId === st.id).forEach((m) => {
+      (marksByStudent.get(st.id) ?? NONE).forEach((m) => {
         if (classSubjectIds.size === 0 || classSubjectIds.has(m.subjectId)) latestBySubject.set(m.subjectId, m);
       });
       const stMarks = Array.from(latestBySubject.values());

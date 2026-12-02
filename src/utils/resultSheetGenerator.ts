@@ -3,6 +3,7 @@ import { getSchoolLogoSrc } from '../constants/schoolLogo';
 import { fileUploadService } from '../services/fileUploadService';
 import { calculateEvaluation } from './grading';
 import { NOT_CONFIGURED, letterheadLine, schoolIdentity } from './schoolIdentity';
+import { groupBy, NONE } from './indexing';
 
 interface ResultSheetOptions {
   settings: SchoolSettings;
@@ -56,8 +57,9 @@ export function generateResultSheetHtml(options: ResultSheetOptions): string {
   let totalPassed = 0;
   let totalFailed = 0;
 
+  const marksByStudent = groupBy(relevantMarks, (m) => m.studentId); // built once, not a filter per student
   const studentRows = students.map((st) => {
-    const stMarks = relevantMarks.filter((m) => m.studentId === st.id);
+    const stMarks = marksByStudent.get(st.id) ?? NONE;
     let stObtained = 0;
     let stMax = 0;
 
