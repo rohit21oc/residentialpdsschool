@@ -17894,13 +17894,15 @@ async function startServer() {
       while (y * 12 + m <= curYear * 12 + curMonth) {
         const monthName = MONTH_NAMES_SERVER[m - 1];
         const targetMonthStr = `${monthName} ${y}`;
+        // A month the Super Admin deleted for this student (e.g. extra month caused by a wrong enrollment date) stays deleted.
+        const monthSkipped = Array.isArray((student as any).skippedFeeMonths) && (student as any).skippedFeeMonths.includes(`${y}-${String(m).padStart(2, '0')}`);
 
         // On the 1st of each month, that month's fee is added to Fee Ledger
         const alreadyExists = (ledgersByStudent.get(student.id) || []).some((l) =>
           isLedgerForMonthServer(l, y, m, targetMonthStr)
         );
 
-        if (!alreadyExists) {
+        if (!alreadyExists && !monthSkipped) {
           // The monthly fee is payable from the 1st through the 10th of each applicable month.
           // Due date is strictly the 10th of that month. A month with no monthly fee (all heads off) gets no bill.
           const usualDue = `${y}-${String(m).padStart(2, '0')}-10`;
@@ -19278,6 +19280,77 @@ async function startServer() {
     });
 
     res.json({ success: true, message: 'Invoice updated', ledger });
+  });
+
+  // Delete one MONTHLY fee invoice (Super Admin only). For a month that should never have been billed, e.g. the
+  // enrollment date added an extra month. Safe by design:
+  //  - a reason is required and the whole invoice is kept in the audit log, so it can be re-created;
+  //  - an invoice with any payment on it cannot be deleted (reverse / refund the payment first);
+  //  - only monthly fee invoices (admission, uniform, exam... bills are not touched);
+  //  - the month is remembered on the student (skippedFeeMonths) so the automatic monthly run does not add it again.
+  app.delete('/api/fee-ledgers/:id', requireRole(['SUPER_ADMIN']), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const ledger = feeLedgers.find((l) => l.id === req.params.id || l.invoiceNumber === req.params.id);
+    if (!ledger) {
+      return res.status(404).json({ success: false, error: 'Fee invoice not found' });
+    }
+    const why = String(req.body?.reason ?? req.query.reason ?? '').trim();
+    if (why.length < 3) {
+      return res.status(400).json({ success: false, error: 'Please write the reason for deleting this fee (at least 3 letters).' });
+    }
+    if (!isMonthlyInvoiceServer(ledger)) {
+      return res.status(400).json({ success: false, error: 'Only a monthly fee invoice can be deleted here. Other bills (admission, uniform, exam...) are not removed from this screen.' });
+    }
+    const hasPayment = Number(ledger.paidAmount || 0) > 0 || feePayments.some((p: any) => p.ledgerId === ledger.id);
+    if (hasPayment) {
+      return res.status(409).json({ success: false, error: 'A payment is recorded on this invoice, so it cannot be deleted. Reverse or refund the payment first.' });
+    }
+
+    const ym = parseYearMonthServer(ledger.feeMonth) || parseYearMonthServer(ledger.monthYear) || parseYearMonthServer(ledger.billingPeriod) || parseYearMonthServer(ledger.dueDate);
+    const snapshot = JSON.parse(JSON.stringify(ledger));
+    // A FUTURE month (after this month, school timezone) is only removed now: the engine never bills ahead, so when that
+    // month arrives it is created normally. Only a current / past month is remembered as "skip" (it would be re-created at once).
+    const [curYear, curMonth] = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).split('-').map(Number);
+    const isFutureMonth = !!ym && ym.year * 12 + ym.month > curYear * 12 + curMonth;
+
+    // 1. MongoDB first: if it does not confirm, nothing changes (the row would come back after a restart otherwise).
+    if (mongoService.isConnected()) {
+      const removed = await mongoService.deleteFeeLedger(ledger.id);
+      if (!removed) {
+        console.error('[Fee Delete] MongoDB did not confirm the delete for', ledger.id);
+        return res.status(500).json({ success: false, error: 'The invoice could not be deleted. Please try again.' });
+      }
+    }
+    // 2. memory + local file
+    feeLedgers = feeLedgers.filter((l) => l !== ledger);
+    persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
+    // 3. remember the month on the student so it is not generated again
+    const student = students.find((s) => s.id === ledger.studentId);
+    if (student && ym && !isFutureMonth) {
+      const key = `${ym.year}-${String(ym.month).padStart(2, '0')}`;
+      const list = Array.isArray((student as any).skippedFeeMonths) ? (student as any).skippedFeeMonths : [];
+      if (!list.includes(key)) (student as any).skippedFeeMonths = [...list, key];
+      persistentStorage.saveStudentsToDisk(students);
+      if (mongoService.isConnected()) {
+        await mongoService.updateStudent(student.id, { skippedFeeMonths: (student as any).skippedFeeMonths }).catch(() => undefined);
+      }
+    }
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'FEE_INVOICE_DELETED',
+      'FeeLedger',
+      ledger.id,
+      `Deleted invoice ${ledger.invoiceNumber || ledger.id} (${ledger.feeMonth || ledger.monthYear || 'month'}) of ${ledger.studentName}, total ₹${Number(ledger.total || 0)}${isFutureMonth ? ' (future month: will be created again when the month arrives)' : ''}. Reason: ${why}`,
+      requestIp(req),
+      { actorId: currentUser.id, deleted: snapshot, reason: why }
+    );
+    broadcastRealtimeEvent('FEE_LEDGER', 'DELETE', { id: ledger.id, studentId: ledger.studentId }, {
+      studentId: ledger.studentId,
+      description: `Invoice ${ledger.invoiceNumber || ledger.id} deleted for ${ledger.studentName}`,
+    });
+    res.json({ success: true, message: 'Fee invoice deleted', id: ledger.id, willRegenerate: isFutureMonth });
   });
 
   // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)

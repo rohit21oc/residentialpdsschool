@@ -61,6 +61,8 @@ const StudentSchema = new Schema(
     admissionDate: { type: String, required: true },
     enrollmentDate: { type: String },
     feeStartDate: { type: String },
+    // Months (YYYY-MM) whose monthly fee was deleted by the Super Admin: the fee engine must not create them again.
+    skippedFeeMonths: [String],
     portalEntryDate: { type: String },
     classId: { type: String, ref: 'Class', required: true, index: true },
     className: { type: String, required: true },

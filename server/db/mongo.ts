@@ -1049,6 +1049,18 @@ class MongoService {
     }
   }
 
+  /** Remove one fee ledger entry. Returns true only when MongoDB confirms a document was deleted. */
+  public async deleteFeeLedger(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const res = await this.db.collection('fee_ledgers').deleteOne({ id });
+      return res.deletedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting fee ledger entry:', err);
+      return false;
+    }
+  }
+
   // Public Website Collections
   public async getFacilities(): Promise<any[] | null> { return this.getCollectionItems('facilities'); }
   public async saveAllFacilities(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('facilities', list); }

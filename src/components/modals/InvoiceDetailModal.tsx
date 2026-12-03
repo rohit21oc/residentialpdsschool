@@ -35,11 +35,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   const [draftReason, setDraftReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     setEditing(false);
     setSavedLedger(null);
     setEditError(null);
+    setConfirmingDelete(false);
   }, [ledgerProp?.id, isOpen]);
 
   // Show the edited copy until the parent hands us a newer one
@@ -94,6 +97,35 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
     }
     setSavedLedger(res.ledger);
     setEditing(false);
+  };
+
+  const hasPaymentOnLedger = Number(ledger.paidAmount || 0) > 0;
+  // Same rule as the server: a month after this month is only removed now and is created again when it arrives.
+  const ledgerMonthIsFuture = (() => {
+    const t = Date.parse(`1 ${ledger.feeMonth || ''}`);
+    const d = Number.isFinite(t) ? new Date(t) : /^\d{4}-\d{2}/.test(ledger.dueDate || '') ? new Date(`${ledger.dueDate!.slice(0, 7)}-01`) : null;
+    if (!d) return false;
+    const now = new Date();
+    return d.getFullYear() * 12 + d.getMonth() > now.getFullYear() * 12 + now.getMonth();
+  })();
+  const deleteMonth = async () => {
+    setEditError(null);
+    if (draftReason.trim().length < 3) {
+      setConfirmingDelete(false);
+      setEditError('Please write the reason for deleting this fee in the reason box above.');
+      return;
+    }
+    setDeleting(true);
+    const res = await api.deleteFeeLedgerAsync(ledger.id, draftReason.trim());
+    setDeleting(false);
+    if (!res.success) {
+      setConfirmingDelete(false);
+      setEditError(res.error || 'The invoice could not be deleted.');
+      return;
+    }
+    setConfirmingDelete(false);
+    setEditing(false);
+    onClose(); // the fee list already dropped this invoice
   };
 
   const handlePrint = () => {
@@ -334,6 +366,32 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                   <p className="text-slate-500">₹{Number(ledger.paidAmount).toLocaleString('en-IN')} is already collected. The new total can not be lower than that.</p>
                 )}
                 {editError && <p className="text-red-700 font-semibold bg-red-50 border border-red-200 rounded-lg px-3 py-2">{editError}</p>}
+                {/* Delete this month's fee (Super Admin only: this panel is only reachable by the Super Admin) */}
+                <div className="border border-red-200 bg-red-50/50 rounded-lg px-3 py-2.5 space-y-2">
+                  <p className="font-bold text-red-800">Delete this month&apos;s fee</p>
+                  {hasPaymentOnLedger ? (
+                    <p className="text-slate-600">A payment of ₹{Number(ledger.paidAmount).toLocaleString('en-IN')} is recorded on this invoice, so it can not be deleted. Reverse or refund the payment first.</p>
+                  ) : !confirmingDelete ? (
+                    <>
+                      <p className="text-slate-600">Use this when the month should never have been billed (for example, a wrong enrollment date added an extra month). Write the reason above first.</p>
+                      <button type="button" disabled={saving || deleting} onClick={() => setConfirmingDelete(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 text-red-700 font-semibold hover:bg-red-100 disabled:opacity-50">
+                        <Trash2 className="w-3.5 h-3.5" /> Delete this month&apos;s fee
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-red-800 font-semibold">Delete {ledger.feeMonth || 'this month'}&apos;s invoice for {ledger.studentName}? {ledgerMonthIsFuture
+                          ? 'This is a future month: it will be created again automatically when that month arrives. The deleted invoice is kept in the audit log.'
+                          : 'It will not be created again automatically. The deleted invoice is kept in the audit log.'}</p>
+                      <div className="flex gap-2">
+                        <button type="button" disabled={deleting} onClick={deleteMonth} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700 disabled:opacity-60">
+                          {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Yes, delete
+                        </button>
+                        <button type="button" disabled={deleting} onClick={() => setConfirmingDelete(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-700 hover:bg-white">No, keep it</button>
+                      </div>
+                    </>
+                  )}
+                </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" disabled={saving} onClick={() => setEditing(false)} className="px-3.5 py-2 rounded-lg border border-slate-300 font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
                   <button type="button" disabled={saving} onClick={saveEdit} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-500 disabled:opacity-60">
