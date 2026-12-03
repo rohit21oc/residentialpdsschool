@@ -74,6 +74,21 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [activeTab, setActiveTab] = useState<TabType>('PERSONAL');
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
 
+  // Staff browsers load only this month's attendance and the current session's bills at login: fetch this student's own
+  // attendance, payments, bills and marks when the profile opens.
+  const [, setStudentDataTick] = useState(0);
+  useEffect(() => {
+    if (!student?.id) return;
+    let alive = true;
+    api.ensureStudentData(student.id).then(() => {
+      if (!alive) return;
+      setStudentDataTick((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [student?.id]);
+
   // Portal Credentials state
   const [studentNewPassword, setStudentNewPassword] = useState('');
   const [parentNewPassword, setParentNewPassword] = useState('');

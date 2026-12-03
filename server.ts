@@ -91,6 +91,14 @@ import { leaveWorkingDates, validateLeaveInput } from './server/services/engagem
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
 import { groupByStudentId, addToBucket, indexById } from './server/services/ledgerIndex.ts';
 import { toMs, maxUpdatedMs, mergeAttendanceDelta } from './server/services/attendanceSync.ts';
+import { parseSyncParams, shapeList, TombstoneStore, removedIds, type ShapeOptions } from './server/services/syncDelta.ts';
+import { GzipCache } from './server/services/gzipCache.ts';
+
+// gzip of recent big responses: 30 simultaneous logins compress each list once, not 30 times.
+const gzipCache = new GzipCache();
+
+// Ids deleted from the big lists, so a client syncing with `updatedSince` can drop them (see syncDelta.ts).
+const syncTombstones = new TombstoneStore();
 import { slowRequestLogger, startEventLoopLagMonitor, timed } from './server/services/perfMonitor.ts';
 import { LoginThrottle, createLoginGuard } from './server/services/loginThrottle.ts';
 import { shouldRecord, buildMetadata, redact, RecentEntry, AuditExtra } from './server/services/auditPolicy.ts';
@@ -2041,16 +2049,35 @@ async function startServer() {
         if (res.headersSent || res.getHeader('Content-Encoding')) return origJson(body);
         const raw = Buffer.from(JSON.stringify(body) ?? 'null');
         if (raw.length < 2048) return origJson(body);
+        // ETag / 304 for the big lists that opted in with `Cache-Control: private, no-cache` (see respondShaped): the
+        // browser asks "changed?" and an unchanged list costs a 304 with no body, so nothing is gzipped or parsed again.
+        if (/\bno-cache\b/.test(String(res.getHeader('Cache-Control') || '')) && res.statusCode === 200) {
+          const etag = `W/"${crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 27)}-${raw.length.toString(36)}"`;
+          res.setHeader('ETag', etag);
+          const inm = String(req.headers['if-none-match'] || '');
+          if (inm && inm.split(',').some((t) => t.trim() === etag || t.trim() === etag.slice(2))) {
+            res.status(304).end();
+            return res;
+          }
+        }
         // PERF: gzip on the libuv thread pool (zlib.gzip), not zlib.gzipSync: compressing a 5-17 MB body
         // synchronously froze every other request for the whole duration.
         if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        zlib.gzip(raw, { level: 5 }, (zipErr, zipped) => {
+        const cacheKey = gzipCache.worthCaching(raw) ? GzipCache.keyOf(raw) : '';
+        const send = (zipped: Buffer) => {
           if (res.headersSent || res.writableEnded) return;
-          if (zipErr) { res.end(raw); return; }
           res.setHeader('Content-Encoding', 'gzip');
           res.setHeader('Content-Length', String(zipped.length));
           res.append('Vary', 'Accept-Encoding');
           res.end(zipped);
+        };
+        const cached = cacheKey ? gzipCache.get(cacheKey) : undefined;
+        if (cached) { send(cached); return res; }
+        zlib.gzip(raw, { level: 5 }, (zipErr, zipped) => {
+          if (res.headersSent || res.writableEnded) return;
+          if (zipErr) { res.end(raw); return; }
+          if (cacheKey) gzipCache.set(cacheKey, zipped);
+          send(zipped);
         });
         return res;
       } catch {
@@ -9425,6 +9452,31 @@ async function startServer() {
     return staffRefreshInFlight;
   }
 
+  // Optional list parameters (from/to, updatedSince, fields, limit, academicSession) for the four big lists.
+  // A request WITHOUT any of them gets exactly the old answer, so installed apps and old browser tabs are unaffected.
+  const respondShaped = <T extends Record<string, any>>(
+    req: Request,
+    res: Response,
+    collection: string,
+    records: readonly T[],
+    o: Pick<ShapeOptions<T>, 'dateField' | 'timeFields' | 'sessionOf'>
+  ) => {
+    const now = Date.now(); // taken first: becomes the client's next `updatedSince`, so a write during this request is never missed
+    const params = parseSyncParams(req.query as Record<string, unknown>);
+    if (!params.active) return res.json(records);
+    const shaped = shapeList(records, params, {
+      ...o,
+      collection,
+      tombstones: syncTombstones,
+      now,
+      currentSession: schoolSettings.currentAcademicSession,
+      sameSession,
+    });
+    // `private, no-cache` lets the browser keep a copy and ask "changed?" (ETag), so an unchanged list costs a 304.
+    res.setHeader('Cache-Control', 'private, no-cache');
+    return res.json(shaped.body);
+  };
+
   // Students CRUD with pagination
   app.get('/api/students', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -14777,10 +14829,76 @@ async function startServer() {
       result = result.filter((a) => (a.section || 'A').toUpperCase() === secStr);
     }
     if (date) result = result.filter((a) => a.date === date);
-    res.json(result);
+    return respondShaped(req, res, 'attendance', result, { dateField: 'date', timeFields: ['updatedAt', 'markedAt', 'createdAt'] });
   });
 
   // Dedicated Student Attendance Calendar endpoint
+  // Server-side attendance figures, so a screen that needs "attendance % per student / per class" does not have to
+  // download a whole year of records. Same percentage rule as the website (present / total, 100 when nothing is recorded).
+  // Who may call it follows GET /api/attendance: students and parents use their own list; a teacher only gets the
+  // sections she is class incharge of.
+  app.get('/api/attendance/summary', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (session?.role === 'STUDENT' || session?.role === 'PARENT') {
+      return res.status(403).json({ error: 'Forbidden: use the attendance list for your own records.' });
+    }
+    const q = parseSyncParams(req.query as Record<string, unknown>, { allowLimit: false });
+    const classIdQ = typeof req.query.classId === 'string' ? req.query.classId : '';
+    const sectionQ = typeof req.query.section === 'string' ? req.query.section.trim().toUpperCase() : '';
+
+    let allowed: Array<{ classId: string; className: string; section: string }> | null = null; // null = every section
+    if (session?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
+      allowed = getTeacherInchargeAssignments(currentTeacher).map((a) => ({ classId: a.classId, className: a.className, section: String(a.section).toUpperCase() }));
+    }
+    const classKeys = (id: string) => {
+      const c = classes.find((x) => x.id === id || x.name.toLowerCase() === id.toLowerCase());
+      return new Set([id, c?.id, c?.name].filter(Boolean).map((v) => String(v).toLowerCase()));
+    };
+    const wantedClass = classIdQ ? classKeys(classIdQ) : null;
+    const isAllowed = (a: { classId?: string; section?: string }) =>
+      !allowed ||
+      allowed.some((x) => (String(a.classId ?? '').toLowerCase() === x.classId.toLowerCase() || String(a.classId ?? '').toLowerCase() === x.className.toLowerCase()) && x.section === String(a.section || 'A').toUpperCase());
+
+    const count = (o: any, st: string) => {
+      o.total++;
+      if (st === 'PRESENT') o.present++; else if (st === 'ABSENT') o.absent++; else if (st === 'LATE') o.late++; else if (st === 'LEAVE') o.leave++;
+    };
+    const blank = () => ({ present: 0, absent: 0, late: 0, leave: 0, total: 0 });
+    const perStudent = new Map<string, ReturnType<typeof blank>>();
+    const perClass = new Map<string, ReturnType<typeof blank> & { classId: string; section: string }>();
+    const totals = blank();
+    for (const a of attendance) {
+      if (q.from && a.date < q.from) continue;
+      if (q.to && a.date > q.to) continue;
+      if (wantedClass && !wantedClass.has(String(a.classId ?? '').toLowerCase())) continue;
+      const sec = String(a.section || 'A').toUpperCase();
+      if (sectionQ && sec !== sectionQ) continue;
+      if (!isAllowed(a)) continue;
+      const st = String(a.status || '').toUpperCase();
+      let ps = perStudent.get(a.studentId);
+      if (!ps) { ps = blank(); perStudent.set(a.studentId, ps); }
+      count(ps, st);
+      const ck = `${a.classId}|${sec}`;
+      let pc = perClass.get(ck);
+      if (!pc) { pc = { ...blank(), classId: String(a.classId ?? ''), section: sec }; perClass.set(ck, pc); }
+      count(pc, st);
+      count(totals, st);
+    }
+    const pct = (o: { present: number; total: number }) => (o.total > 0 ? Math.round((o.present / o.total) * 100) : 100);
+    const perStudentOut: Record<string, any> = {};
+    perStudent.forEach((v, k) => { perStudentOut[k] = { ...v, percentage: pct(v) }; });
+    return res.json({
+      from: q.from || null,
+      to: q.to || null,
+      generatedAt: new Date().toISOString(),
+      totals: { ...totals, percentage: pct(totals) },
+      perStudent: perStudentOut,
+      byClass: Array.from(perClass.values()).map((c) => ({ ...c, percentage: pct(c) })),
+    });
+  });
+
   app.get('/api/attendance/student-calendar/:studentId', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
@@ -15058,16 +15176,18 @@ async function startServer() {
       .filter((s) => String(s.status || 'ACTIVE').toUpperCase() !== 'ACTIVE')
       .map((s) => s.id);
     const notActiveIdSet = new Set<string>(notActiveIds);
-    attendance = attendance.filter(
-      (a) =>
-        !(
-          a.date === date &&
-          ((a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
-            (a.section || 'A').toUpperCase() === canonicalSection &&
-            !notActiveIdSet.has(a.studentId) ||
-            submittedStudentIds.includes(a.studentId))
-        )
-    );
+    const removedAttendanceIds: string[] = [];
+    attendance = attendance.filter((a) => {
+      const drop =
+        a.date === date &&
+        ((a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
+          (a.section || 'A').toUpperCase() === canonicalSection &&
+          !notActiveIdSet.has(a.studentId) ||
+          submittedStudentIds.includes(a.studentId));
+      if (drop) removedAttendanceIds.push(a.id);
+      return !drop;
+    });
+    syncTombstones.record('attendance', removedAttendanceIds);
 
     try {
       await AttendanceModel.deleteMany({
@@ -16884,7 +17004,7 @@ async function startServer() {
       });
     }
 
-    res.json(result);
+    return respondShaped(req, res, 'feePayments', result, { dateField: 'paymentDate', timeFields: ['updatedAt', 'createdAt'] });
   });
 
   app.get('/api/fees/student/:studentId', requireAuth, (req: Request, res: Response) => {
@@ -18163,6 +18283,7 @@ async function startServer() {
       }
     }
 
+    syncTombstones.record('feeLedgers', removedIds(feeLedgers, validLedgers));
     feeLedgers = validLedgers;
     // PERF: this used to rewrite the WHOLE ledger list (pretty-printed JSON file + MongoDB diff) on every run, even
     // when the audit found nothing to fix. Persist only when the audit actually changed something.
@@ -18331,7 +18452,44 @@ async function startServer() {
       monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
     }));
 
-    res.json(normalized);
+    return respondShaped(req, res, 'feeLedgers', normalized, { timeFields: ['updatedAt', 'createdAt'], sessionOf: (l: any) => l.academicSession });
+  });
+
+  // Outstanding fees computed on the server with the ONE shared rule (src/utils/feeOutstanding.ts, via
+  // reportRules.outstandingFees), the same as the Dashboard card and the Reports page, so the browser does not need
+  // every bill of every session to show the number.
+  app.get('/api/fee-ledgers/summary', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (session?.role === 'STUDENT' || session?.role === 'PARENT' || !staffMayViewFees(user, session?.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You do not have access to fee records.' });
+    }
+    const wanted = typeof req.query.academicSession === 'string' && req.query.academicSession && req.query.academicSession !== 'current'
+      ? req.query.academicSession
+      : schoolSettings.currentAcademicSession || '2026-2027';
+    const matchSession = (sess?: string): boolean => !sess || sameSession(sess, wanted);
+    const active = students.filter((s) => s.status === 'ACTIVE' && inCurrentSession(s, wanted));
+    const activeIds = new Set(active.map((s) => s.id));
+    const out = reportRules.outstandingFees(feeLedgers, activeIds, matchSession);
+    const perStudent: Record<string, number> = {};
+    const byClass = new Map<string, { classId: string; className: string; section: string; pending: number; studentsWithDues: number }>();
+    const byId = new Map(active.map((s) => [s.id, s]));
+    out.perStudent.forEach((pending, id) => {
+      perStudent[id] = Math.round(pending);
+      const st = byId.get(id);
+      const key = `${st?.classId ?? ''}|${(st?.section || 'A').toUpperCase()}`;
+      const row = byClass.get(key) || { classId: st?.classId ?? '', className: st?.className ?? '', section: (st?.section || 'A').toUpperCase(), pending: 0, studentsWithDues: 0 };
+      row.pending += pending;
+      row.studentsWithDues++;
+      byClass.set(key, row);
+    });
+    return res.json({
+      academicSession: wanted,
+      generatedAt: new Date().toISOString(),
+      totalPending: Math.round(out.totalPending),
+      studentsWithDues: out.studentsWithDues,
+      perStudent,
+      byClass: Array.from(byClass.values()).map((r) => ({ ...r, pending: Math.round(r.pending) })),
+    });
   });
 
   app.get('/api/fee-ledgers/student/:studentId', requireAuth, (req: Request, res: Response) => {
@@ -18836,6 +18994,7 @@ async function startServer() {
         try {
           const freshLedgers = await persistentStorage.loadFeeLedgers();
           if (Array.isArray(freshLedgers) && freshLedgers.length > 0) {
+            syncTombstones.record('feeLedgers', removedIds(feeLedgers, freshLedgers));
             feeLedgers = freshLedgers;
             ledgerIdx = feeLedgers.findIndex((l) => l.id === id || (l as any)._id?.toString() === id || l.invoiceNumber === id);
           }
@@ -19613,6 +19772,7 @@ async function startServer() {
         try {
           const fresh = await persistentStorage.loadFeeLedgers();
           if (Array.isArray(fresh) && fresh.length > 0) {
+            syncTombstones.record('feeLedgers', removedIds(feeLedgers, fresh));
             feeLedgers = fresh;
             studentLedgers = feeLedgers.filter(
               (l) => (l.studentId === student!.id || l.studentId === studentId) &&
@@ -20090,7 +20250,7 @@ async function startServer() {
         if (err?.code === 'SETTLEMENT_CONFLICT') {
           for (const p of previous) if (feeLedgers[p.idx] === p.after) feeLedgers[p.idx] = p.before;
           const pi = feePayments.indexOf(feePayment);
-          if (pi !== -1) feePayments.splice(pi, 1);
+          if (pi !== -1) { syncTombstones.record('feePayments', [feePayments[pi].id]); feePayments.splice(pi, 1); }
           const fromDb = (await persistentStorage.findPaymentOrderInDb(orderId)) as PaymentOrderRecord | null;
           const oi = paymentOrders.findIndex((o) => o.orderId === orderId);
           if (oi !== -1) paymentOrders[oi] = fromDb || cur;
@@ -21121,6 +21281,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     }
 
     exams = exams.filter((e) => e.id !== id);
+    syncTombstones.record('examMarks', examMarks.filter((m) => m.examId === id).map((m) => m.id));
     examMarks = examMarks.filter((m) => m.examId !== id);
 
     try {
@@ -21330,7 +21491,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       );
       result = result.filter((m) => sessionExamIds.has(m.examId));
     }
-    res.json(result);
+    return respondShaped(req, res, 'examMarks', result, { timeFields: ['updatedAt', 'createdAt'] });
   };
 
   app.get('/api/marks', requireAuth, handleGetMarksList);
@@ -21589,6 +21750,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         for (let i = examMarks.length - 1; i > existingIndex; i--) {
           const m = examMarks[i];
           if (m.examId === markRecord.examId && m.studentId === markRecord.studentId && m.subjectId === markRecord.subjectId) {
+            syncTombstones.record('examMarks', [m.id]);
             examMarks.splice(i, 1);
           }
         }

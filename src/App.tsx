@@ -230,6 +230,25 @@ export default function App() {
 
   const activeModule = currentRoute.module;
 
+  // Staff browsers get only this month's attendance and the current session's bills at login (see api.ensure*).
+  // The pages below read ALL payments / bills / marks, so they load them when they open and render once they are in.
+  const HEAVY_DATA_NEEDS: Record<string, Array<'fees' | 'marks'>> = { fees: ['fees'], exams: ['marks'], documents: ['fees', 'marks'] };
+  const [heavyLoaded, setHeavyLoaded] = useState<Set<string>>(() => new Set());
+  const heavyNeeds = HEAVY_DATA_NEEDS[activeModule];
+  const heavyReady = !heavyNeeds || heavyLoaded.has(activeModule);
+  useEffect(() => {
+    if (!heavyNeeds || heavyLoaded.has(activeModule)) return;
+    let alive = true;
+    Promise.all(heavyNeeds.map((n) => (n === 'fees' ? api.ensureFeeData() : api.ensureMarks())))
+      .catch(() => {})
+      .then(() => {
+        if (alive) setHeavyLoaded((prev) => new Set(prev).add(activeModule));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeModule]);
+
   // A new module always opens at its top; the shared scroll area otherwise keeps the previous module's offset.
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0 });
@@ -525,7 +544,11 @@ export default function App() {
               />
             )}
 
-            {isModuleAuthorized && activeModule === 'fees' && (
+            {isModuleAuthorized && activeModule === 'fees' && !heavyReady && (
+              <div className="py-16 text-center text-sm text-slate-500" role="status">Loading…</div>
+            )}
+
+            {isModuleAuthorized && activeModule === 'fees' && heavyReady && (
               <FeesView
                 userRole={effectiveUser.role}
                 currentUser={effectiveUser}
@@ -538,11 +561,19 @@ export default function App() {
               />
             )}
 
-            {isModuleAuthorized && activeModule === 'exams' && (
+            {isModuleAuthorized && activeModule === 'exams' && !heavyReady && (
+              <div className="py-16 text-center text-sm text-slate-500" role="status">Loading…</div>
+            )}
+
+            {isModuleAuthorized && activeModule === 'exams' && heavyReady && (
               <ExamsView userRole={effectiveUser.role} settings={settings} />
             )}
 
-            {isModuleAuthorized && activeModule === 'documents' && (
+            {isModuleAuthorized && activeModule === 'documents' && !heavyReady && (
+              <div className="py-16 text-center text-sm text-slate-500" role="status">Loading…</div>
+            )}
+
+            {isModuleAuthorized && activeModule === 'documents' && heavyReady && (
               <DocumentsView
                 settings={settings}
                 userRole={effectiveUser.role}

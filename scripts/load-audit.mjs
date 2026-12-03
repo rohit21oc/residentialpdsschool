@@ -56,6 +56,19 @@ const get = (path, agent) => new Promise((resolve) => { const t0 = performance.n
   http.get({ host: BASE.hostname, port: BASE.port || 80, path, agent, headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip' } }, (res) => { res.on('data', (d) => { wire += d.length; ch.push(d); });
     res.on('end', () => { const b = Buffer.concat(ch); let raw = b; try { if (res.headers['content-encoding'] === 'gzip') raw = zlib.gunzipSync(b); } catch {} resolve({ path, status: res.statusCode, ms: performance.now() - t0, wire, raw: raw.length }); }); }).on('error', () => resolve({ path, status: 0, ms: performance.now() - t0, wire: 0, raw: 0 })); });
 const SYNC = ['/api/settings','/api/students?limit=2000','/api/teachers','/api/classes','/api/subjects','/api/timetables','/api/timetables/periods','/api/attendance','/api/staff-attendance','/api/fees/structures','/api/fees/payments','/api/exams','/api/marks','/api/homework','/api/notices','/api/study-materials','/api/hostels','/api/transport','/api/fee-configurations','/api/transport-slabs','/api/fee-ledgers','/api/staff-leaves','/api/staff-payroll','/api/audit-logs?limit=500','/api/admin/accounts','/api/holidays'];
+// --scoped = what the website's login sync asks for since Part 2 (staff): attendance from yesterday only, no fee
+// payments / bills / marks (they load when the Fees and Exams pages open; the Dashboard uses the server summary).
+// SCOPE_FROM overrides the date: set it to a seeded day to get a realistic "one day of attendance" payload.
+const scoped = process.argv.includes('--scoped');
+if (scoped) {
+  const now = new Date();
+  const from = process.env.SCOPE_FROM || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  for (let i = SYNC.length - 1; i >= 0; i--) {
+    if (SYNC[i] === '/api/attendance') SYNC[i] = `/api/attendance?from=${from}`;
+    else if (['/api/fees/payments', '/api/fee-ledgers', '/api/marks'].includes(SYNC[i])) SYNC.splice(i, 1);
+  }
+  console.log(`(scoped login sync: attendance from ${from}; no payments / bills / marks)`);
+}
 const PAGES = ['/api/dashboard/summary?academicSession=2026-2027', '/api/reports?academicSession=2026-2027'];
 const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const kb = (n) => (n / 1024).toFixed(0).padStart(8) + ' KB';

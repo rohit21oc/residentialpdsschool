@@ -119,6 +119,22 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<ProfileTabType>('OVERVIEW');
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
+
+  // Staff browsers load only this month's attendance and the current session's bills at login: fetch this student's own
+  // attendance, payments, bills and marks when the profile opens.
+  const [, setStudentDataTick] = useState(0);
+  useEffect(() => {
+    if (!student?.id) return;
+    let alive = true;
+    api.ensureStudentData(student.id).then(() => {
+      if (!alive) return;
+      setFeePaymentsList(api.getFeePayments(student.id));
+      setStudentDataTick((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [student?.id]);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isAdmissionLetterOpen, setIsAdmissionLetterOpen] = useState(false);

@@ -530,6 +530,18 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
   const daysInRegisterMonth = new Date(registerYear, registerMonth + 1, 0).getDate();
 
+  // The browser holds only the last couple of days of attendance from login; load the chosen class's register month.
+  useEffect(() => {
+    if (!selectedClassId || !selectedSection) return;
+    let alive = true;
+    api.ensureClassAttendance(selectedClassId, selectedSection, `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-01`).then((loaded) => {
+      if (alive && loaded) setRefreshTrigger((t) => t + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selectedClassId, selectedSection, registerYear, registerMonth]);
+
   // All attendance records for register
   const monthlyClassAttendance = useMemo(() => {
     return api.getAttendance(selectedClassId, selectedSection);
