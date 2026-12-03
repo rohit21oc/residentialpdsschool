@@ -1,18 +1,39 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
 import { T } from './teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { apiService } from '../services/apiService';
 import { decideAppUpdate, installedBuildNumber, type AppUpdateDecision } from '../utils/appUpdate';
 
 /**
- * "New update available" popup. On every app start and every return to the foreground (at most every
- * 10 minutes) it asks the school server for the newest Play Store build. If this phone's build is older, the
- * popup shows — again on every open until the app is updated. "Later" hides it only until the next open; below
- * the required version there is no "Later".
+ * "New update available" popup for EVERY role (teacher, student, parent, admin; it also shows on the login
+ * screen). On every app start and every return to the foreground (at most once a minute) it asks the school
+ * server for the newest Play Store build. If this phone's build is older, the popup shows — again on every open
+ * until the app is updated. "Later" hides it only until the next open; below the required version there is no
+ * "Later". A slow or sleeping server is retried, and an "update available" notification opens the popup at once.
  */
-const RECHECK_MS = 10 * 60 * 1000;
+const RECHECK_MS = 60 * 1000;
+const REQUEST_TIMEOUT_MS = 15 * 1000;
+const RETRY_DELAYS_MS = [5000, 20000];
+
+const DEFAULT_MESSAGE =
+  'A new version of the school app is available with improvements and fixes. Please update to continue getting the latest features.\n\nस्कूल ऐप का नया वर्ज़न उपलब्ध है। कृपया अपडेट करें।';
+
+async function fetchVersionInfo(baseUrl: string): Promise<any | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${baseUrl}/api/app/version`, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export const AppUpdatePrompt: React.FC = () => {
   const [decision, setDecision] = useState<AppUpdateDecision | null>(null);
@@ -23,16 +44,17 @@ export const AppUpdatePrompt: React.FC = () => {
     if (Platform.OS !== 'android') return;
     if (!force && Date.now() - lastCheck.current < RECHECK_MS) return;
     lastCheck.current = Date.now();
-    try {
-      const res = await fetch(`${apiService.getBaseUrl()}/api/app/version`, { headers: { Accept: 'application/json' } });
-      if (!res.ok) return;
-      const data = await res.json();
-      const d = decideAppUpdate(installedBuildNumber(Constants as any), data?.android);
-      if (!d.show) { setDecision(null); return; }
-      if (dismissedThisOpen.current && !d.force) return;
-      setDecision(d);
-    } catch {
-      // offline: try again next time the app opens
+    // Slow / sleeping server or weak network: try again a little later instead of missing the popup.
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+      const data = await fetchVersionInfo(apiService.getBaseUrl());
+      if (data) {
+        const d = decideAppUpdate(installedBuildNumber(Constants as any), data?.android);
+        if (!d.show) { setDecision(null); return; }
+        if (dismissedThisOpen.current && !d.force) return;
+        setDecision(d);
+        return;
+      }
+      if (attempt < RETRY_DELAYS_MS.length) await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
     }
   }, []);
 
@@ -47,7 +69,21 @@ export const AppUpdatePrompt: React.FC = () => {
       }
       prev = next;
     });
-    return () => sub.remove();
+    // An "update available" notification (received while the app is open, or tapped) opens the popup right away.
+    const isUpdatePush = (data: any) => data?.type === 'APP_UPDATE' || data?.kind === 'APP_UPDATE';
+    let onReceive: { remove: () => void } | null = null;
+    let onTap: { remove: () => void } | null = null;
+    try {
+      onReceive = Notifications.addNotificationReceivedListener((n) => {
+        if (isUpdatePush(n.request.content.data)) { dismissedThisOpen.current = false; void check(true); }
+      });
+      onTap = Notifications.addNotificationResponseReceivedListener((r) => {
+        if (isUpdatePush(r.notification.request.content.data)) { dismissedThisOpen.current = false; void check(true); }
+      });
+    } catch {
+      // notifications unavailable: the normal start / foreground checks still work
+    }
+    return () => { sub.remove(); onReceive?.remove(); onTap?.remove(); };
   }, [check]);
 
   const openStore = useCallback(async () => {
@@ -68,7 +104,7 @@ export const AppUpdatePrompt: React.FC = () => {
           <View style={s.badge}><T style={s.badgeText}>⬆</T></View>
           <T style={s.title}>New update available</T>
           <T style={s.body}>
-            {decision.message || 'A new version of the school app is available with improvements and fixes. Please update to continue getting the latest features.'}
+            {decision.message || DEFAULT_MESSAGE}
           </T>
           {!!decision.versionLabel && <T style={s.version}>{decision.versionLabel}</T>}
           <Pressable style={s.primary} onPress={openStore} accessibilityRole="button" accessibilityLabel="Update the app now">

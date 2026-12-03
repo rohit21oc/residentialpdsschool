@@ -38,7 +38,7 @@ export interface PushPayload {
   title: string;
   body: string;
   /** App screen / page this opens when tapped. */
-  type: 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST' | 'ENQUIRY' | 'CALLBACK' | 'HOSTEL';
+  type: 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST' | 'ENQUIRY' | 'CALLBACK' | 'HOSTEL' | 'APP_UPDATE';
   /** Small, non-sensitive routing data only (ids). */
   data?: Record<string, string>;
   /** Web page to open when a browser notification is clicked. */

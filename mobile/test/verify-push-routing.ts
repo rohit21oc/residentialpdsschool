@@ -1,4 +1,4 @@
-import { isPushType, moduleForPush, parentRouteForPush } from '../src/utils/pushRouting';
+import { isPushType, moduleForPush, parentRouteForPush, studentRouteForPush } from '../src/utils/pushRouting';
 import fs from 'node:fs';
 import { join } from 'node:path';
 
@@ -12,6 +12,10 @@ check('Parent: a notice opens Notices, homework opens Homework', parentRouteForP
 check('Parent: the test notification and unknown data open nothing', parentRouteForPush('TEST') === null && parentRouteForPush('hack') === null && parentRouteForPush(null) === null);
 check('Staff: message, notice and homework map to real modules', moduleForPush('MESSAGE') === 'messages' && moduleForPush('NOTICE') === 'communication' && moduleForPush('HOMEWORK') === 'homework');
 check('Staff: unknown data opens nothing', moduleForPush('x') === null && moduleForPush(undefined) === null);
+
+// "New update available" notification: a valid type, opens no screen (the popup does the job), same for every role
+check('APP_UPDATE is a known push type', isPushType('APP_UPDATE'));
+check('APP_UPDATE opens no portal screen for parents, staff or students', parentRouteForPush('APP_UPDATE') === null && moduleForPush('APP_UPDATE') === null && studentRouteForPush('APP_UPDATE') === null);
 
 // The channel id the app creates must be the one the server sends on, or Android would use a silent default.
 const server = fs.readFileSync(join(__dirname, '..', '..', 'server', 'services', 'pushService.ts'), 'utf8');
