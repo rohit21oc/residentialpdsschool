@@ -409,6 +409,22 @@ class SchoolApiService {
         familyRole || !signedIn ? Promise.resolve(null) : fetch(getApiUrl(path), init).then(async (r) => (r.ok ? r.json() : null));
       const authed = (path: string) =>
         signedIn ? fetch(getApiUrl(path), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)) : Promise.resolve(null);
+      // The four big lists (attendance, fee bills, fee payments, exam marks) were ~32 MB of the login download. Staff
+      // now get only what the first screen needs: the last couple of days of attendance (the dashboards read today's).
+      // Older attendance, all payments / bills and the marks are loaded when the page that needs them opens
+      // (ensureClassAttendance / ensureFeeData / ensureMarks / ensureStudentData); the Dashboard's fee numbers come from the
+      // server summary. Parents and students already receive only their own records, so they are unchanged.
+      const scoped = signedIn && !familyRole;
+      const syncStartedIso = new Date().toISOString();
+      const monthStart = SchoolApiService.recentFromIso();
+      // A list that a page already loaded in full is refreshed as a delta below, not replaced by the small login scope
+      // (a refresh while the Fees page is open must not shrink what that page shows).
+      const kept = {
+        attendance: scoped && !!this.heavy.attendance && this.heavy.attendance.scope < monthStart,
+        feePayments: scoped && this.heavy.feePayments?.scope === 'all',
+        feeLedgers: scoped && this.heavy.feeLedgers?.scope === 'all',
+        examMarks: scoped && this.heavy.examMarks?.scope === 'all',
+      };
       const results = await Promise.allSettled([
         // 1. Settings. Signed-in staff must send their login: without it the server leaves out the
         // signature images, and the cache would lose them (no preview in Settings, no signature on documents).
@@ -426,17 +442,17 @@ class SchoolApiService {
         // 7. Timetable periods
         authed('/api/timetables/periods'),
         // 8. Attendance
-        authed('/api/attendance'),
+        kept.attendance ? Promise.resolve(null) : authed(scoped ? `/api/attendance?from=${monthStart}` : '/api/attendance'),
         // 9. Staff attendance
         staffOnly('/api/staff-attendance', { headers: getAuthHeaders() }),
         // 10. Fee structures
         staffOnly('/api/fees/structures', { headers: getAuthHeaders() }),
         // 11. Fee payments
-        authed('/api/fees/payments'),
+        kept.feePayments || scoped ? Promise.resolve(null) : authed('/api/fees/payments'),
         // 12. Exams
         authed('/api/exams'),
         // 13. Exam Marks
-        authed('/api/marks'),
+        scoped ? Promise.resolve(null) : authed('/api/marks'),
         // 14. Homework
         homeworkRole ? authed('/api/homework') : Promise.resolve(null),
         // 15. Notices
@@ -452,7 +468,7 @@ class SchoolApiService {
         // 20. Transport Slabs
         fetch(getApiUrl('/api/transport-slabs')).then(async (r) => (r.ok ? r.json() : null)),
         // 21. Fee Ledgers
-        authed('/api/fee-ledgers'),
+        kept.feeLedgers || scoped ? Promise.resolve(null) : authed('/api/fee-ledgers'),
         // 22. Staff Leaves
         staffOnly('/api/staff-leaves', { headers: getAuthHeaders() }),
         // 23. Staff Payroll
@@ -664,6 +680,23 @@ class SchoolApiService {
         this.cache.holidays = holidaysRes.value;
       }
 
+      // Remember what scope each big list now holds, so later refreshes ask only for what changed.
+      if (scoped) {
+        if (!kept.attendance && attendanceRes.status === 'fulfilled' && Array.isArray(attendanceRes.value)) this.heavy.attendance = { scope: monthStart, since: syncStartedIso };
+        if (!kept.feePayments) this.heavy.feePayments = { scope: 'none' };
+        if (!kept.feeLedgers) this.heavy.feeLedgers = { scope: 'none' };
+        if (!kept.examMarks) this.heavy.examMarks = { scope: 'none' };
+        // Lists a page loaded in full: ask only for what changed.
+        const refresh: Promise<unknown>[] = [];
+        if (kept.attendance) refresh.push(this.loadHeavyList('attendance', '/api/attendance', { since: this.heavy.attendance.since }));
+        if (kept.feePayments) refresh.push(this.loadHeavyList('feePayments', '/api/fees/payments', { since: this.heavy.feePayments.since }));
+        if (kept.feeLedgers) refresh.push(this.loadHeavyList('feeLedgers', '/api/fee-ledgers', { since: this.heavy.feeLedgers.since }));
+        if (kept.examMarks) refresh.push(this.loadHeavyList('examMarks', '/api/marks', { since: this.heavy.examMarks.since }));
+        if (refresh.length) await Promise.allSettled(refresh);
+      } else {
+        this.heavy = {};
+      }
+
       this.persist();
     } catch (err) {
       console.warn('[SchoolApiService] Background sync with server warning:', err);
@@ -788,14 +821,150 @@ class SchoolApiService {
     return this.cache.timetable;
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Scoped / delta loading of the four big lists (server: server/services/syncDelta.ts).
+  // `heavy[key].scope` says what the cache holds now; `since` is the server time of the last load, so a refresh asks
+  // only for records changed after it (plus the ids deleted). A server that does not know the parameters answers with a
+  // plain array, which is simply merged, so this also works against an older server.
+  // ---------------------------------------------------------------------------------------------------------------
+  private heavy: Record<string, { scope: string; since?: string }> = {};
+  private heavyInFlight = new Map<string, Promise<void>>();
+
+  /** Yesterday (UTC): the dashboards read today's attendance (UTC date); one day back covers clock differences. */
+  private static recentFromIso(): string {
+    return new Date(Date.now() - 86400000).toISOString().substring(0, 10);
+  }
+
+  private isStaffSession(): boolean {
+    return !!getAuthToken() && !['PARENT', 'STUDENT'].includes(String(getStoredUser()?.role || ''));
+  }
+
+  private static mergeById<T extends { id?: string }>(existing: T[] | undefined, incoming: T[], removed: readonly string[] = []): T[] {
+    const gone = new Set(removed);
+    const map = new Map<string, T>();
+    const noId: T[] = [];
+    for (const r of existing || []) {
+      if (!r) continue;
+      if (!r.id) { noId.push(r); continue; }
+      if (!gone.has(r.id)) map.set(r.id, r);
+    }
+    for (const r of incoming) {
+      if (!r) continue;
+      if (!r.id) { noId.push(r); continue; }
+      map.set(r.id, r);
+    }
+    return [...map.values(), ...noId];
+  }
+
+  /**
+   * Loads `path` (which already carries its scope parameters) into cache[key].
+   * With `since` it asks only for the changes; a full answer replaces the list when `replace` is set, else it is merged.
+   */
+  private async loadHeavyList(key: 'attendance' | 'feePayments' | 'feeLedgers' | 'examMarks', path: string, opts: { replace?: boolean; since?: string } = {}): Promise<boolean> {
+    const withSince = (url: string, since?: string) => (since ? `${url}${url.includes('?') ? '&' : '?'}updatedSince=${encodeURIComponent(since)}` : url);
+    const get = async (url: string) => {
+      const res = await fetch(getApiUrl(url), { headers: getAuthHeaders() });
+      return res.ok ? res.json() : null;
+    };
+    const startedIso = new Date().toISOString();
+    let data = await get(withSince(path, opts.since));
+    let isDelta = !!opts.since && data && !Array.isArray(data) && Array.isArray(data.records);
+    if (isDelta && data.fullResync) {
+      data = await get(path); // the server cannot answer a delta for that moment (restart): reload the scope
+      isDelta = false;
+    }
+    const cache: any = this.cache;
+    if (isDelta) {
+      cache[key] = SchoolApiService.mergeById(cache[key], data.records, data.deleted || []);
+      this.heavy[key] = { ...(this.heavy[key] || { scope: '' }), since: data.serverTime || startedIso };
+      return true;
+    }
+    const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : null;
+    if (!list) return false; // request refused or failed: keep what we have
+    cache[key] = opts.replace ? list : SchoolApiService.mergeById(cache[key], list);
+    this.heavy[key] = { ...(this.heavy[key] || { scope: '' }), since: startedIso };
+    return true;
+  }
+
+  private singleFlight(name: string, run: () => Promise<void>): Promise<void> {
+    const running = this.heavyInFlight.get(name);
+    if (running) return running;
+    const p = run().finally(() => this.heavyInFlight.delete(name));
+    this.heavyInFlight.set(name, p);
+    return p;
+  }
+
+  /** One class + section's attendance from `from` (YYYY-MM-DD), for the monthly register. True when records were loaded. */
+  public async ensureClassAttendance(classId: string, section: string, from: string): Promise<boolean> {
+    if (!this.isStaffSession() || !classId) return false;
+    const q = `classId=${encodeURIComponent(classId)}&section=${encodeURIComponent(section || 'A')}&from=${from}`;
+    let ok = false;
+    await this.singleFlight(`attendance:${q}`, async () => {
+      ok = await this.loadHeavyList('attendance', `/api/attendance?${q}`);
+      if (ok) this.persist();
+    });
+    return ok;
+  }
+
+  /** All fee payments and the bills of every session (Fees pages, receipts, student fee profile). */
+  public ensureFeeData(): Promise<void> {
+    if (!this.isStaffSession()) return Promise.resolve();
+    return this.singleFlight('fees', async () => {
+      const payAll = this.heavy.feePayments?.scope === 'all';
+      const ledAll = this.heavy.feeLedgers?.scope === 'all';
+      const [a, b] = await Promise.all([
+        this.loadHeavyList('feePayments', '/api/fees/payments', { replace: !payAll, since: payAll ? this.heavy.feePayments?.since : undefined }),
+        this.loadHeavyList('feeLedgers', '/api/fee-ledgers', { replace: !ledAll, since: ledAll ? this.heavy.feeLedgers?.since : undefined }),
+      ]);
+      if (a) this.heavy.feePayments = { ...(this.heavy.feePayments || {}), scope: 'all' } as any;
+      if (b) this.heavy.feeLedgers = { ...(this.heavy.feeLedgers || {}), scope: 'all' } as any;
+      this.persist();
+    });
+  }
+
+  /** All exam marks (Exams, report cards, results). */
+  public ensureMarks(): Promise<void> {
+    if (!this.isStaffSession()) return Promise.resolve();
+    return this.singleFlight('marks', async () => {
+      const done = this.heavy.examMarks?.scope === 'all';
+      const ok = await this.loadHeavyList('examMarks', '/api/marks', { replace: !done, since: done ? this.heavy.examMarks?.since : undefined });
+      if (ok) {
+        this.heavy.examMarks = { ...(this.heavy.examMarks || {}), scope: 'all' } as any;
+        this.persist();
+      }
+    });
+  }
+
+  /** One student's attendance, payments, bills and marks (student profile) without loading the whole school. */
+  public ensureStudentData(studentId: string): Promise<void> {
+    if (!this.isStaffSession() || !studentId) return Promise.resolve();
+    return this.singleFlight(`student:${studentId}`, async () => {
+      const q = `studentId=${encodeURIComponent(studentId)}`;
+      await Promise.allSettled([
+        this.loadHeavyList('attendance', `/api/attendance?${q}`),
+        this.heavy.feePayments?.scope === 'all' ? Promise.resolve(true) : this.loadHeavyList('feePayments', `/api/fees/payments?${q}`),
+        this.heavy.feeLedgers?.scope === 'all' ? Promise.resolve(true) : this.loadHeavyList('feeLedgers', `/api/fee-ledgers?${q}`),
+        this.heavy.examMarks?.scope === 'all' ? Promise.resolve(true) : this.loadHeavyList('examMarks', `/api/marks?${q}`),
+      ]);
+      this.persist();
+    });
+  }
+
   public async syncAttendance(): Promise<AttendanceRecord[]> {
     try {
-      const res = await fetch(getApiUrl('/api/attendance'), { headers: getAuthHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          this.cache.attendance = data;
-          this.persist();
+      if (this.isStaffSession() && this.heavy.attendance) {
+        // A change somewhere: fetch only what changed since the last load, never the whole year again. No date window:
+        // an edit to an older day that this browser holds (a class register, a student profile) must come too.
+        await this.loadHeavyList('attendance', '/api/attendance', { since: this.heavy.attendance.since });
+        this.persist();
+      } else {
+        const res = await fetch(getApiUrl('/api/attendance'), { headers: getAuthHeaders() });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            this.cache.attendance = data;
+            this.persist();
+          }
         }
       }
     } catch (err) {
@@ -907,17 +1076,28 @@ class SchoolApiService {
   public async syncFees(): Promise<{ structures: FeeStructure[]; payments: FeePayment[] }> {
     try {
       const familyRole = ['PARENT', 'STUDENT'].includes(String(getStoredUser()?.role || ''));
+      const staffScoped = this.isStaffSession() && !!this.heavy.feePayments;
+      const staffHasLists = staffScoped && this.heavy.feePayments?.scope !== 'none';
       const [structRes, payRes] = await Promise.allSettled([
         !getAuthToken() || familyRole
           ? Promise.resolve(null)
           : fetch(getApiUrl('/api/fees/structures'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
-        fetch(getApiUrl('/api/fees/payments'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
+        staffScoped ? Promise.resolve(null) : fetch(getApiUrl('/api/fees/payments'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (structRes.status === 'fulfilled' && Array.isArray(structRes.value)) {
         this.cache.feeStructures = structRes.value;
       }
       if (payRes.status === 'fulfilled' && Array.isArray(payRes.value)) {
         this.cache.feePayments = payRes.value;
+      }
+      if (staffHasLists) {
+        // Payments and bills (loaded when the Fees pages opened): only what changed since the last load.
+        const pay = this.heavy.feePayments;
+        const led = this.heavy.feeLedgers;
+        await Promise.allSettled([
+          this.loadHeavyList('feePayments', '/api/fees/payments', { since: pay.since }),
+          led && led.scope === 'all' ? this.loadHeavyList('feeLedgers', '/api/fee-ledgers', { since: led.since }) : Promise.resolve(true),
+        ]);
       }
       this.persist();
     } catch (err) {
@@ -928,15 +1108,21 @@ class SchoolApiService {
 
   public async syncExams(): Promise<{ exams: Exam[]; marks: ExamMark[] }> {
     try {
+      // Staff: the marks are loaded when the Exams / results pages open (ensureMarks) and refreshed as a delta after that.
+      const marksLoaded = this.isStaffSession() && this.heavy.examMarks?.scope === 'all';
+      const skipMarks = this.isStaffSession() && !marksLoaded;
       const [exRes, marksRes] = await Promise.allSettled([
         fetch(getApiUrl('/api/exams')).then((r) => (r.ok ? r.json() : null)),
-        fetch(getApiUrl('/api/marks'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
+        skipMarks || marksLoaded ? Promise.resolve(null) : fetch(getApiUrl('/api/marks'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
         this.cache.exams = exRes.value;
       }
       if (marksRes.status === 'fulfilled' && Array.isArray(marksRes.value)) {
         this.cache.examMarks = marksRes.value;
+      }
+      if (marksLoaded) {
+        await this.loadHeavyList('examMarks', '/api/marks', { since: this.heavy.examMarks.since });
       }
       this.persist();
     } catch (err) {
