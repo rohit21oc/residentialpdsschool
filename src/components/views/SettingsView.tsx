@@ -39,6 +39,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [reminderBusy, setReminderBusy] = useState(false);
   const [storageStatus, setStorageStatus] = useState<any>(null);
   const [showBackendModal, setShowBackendModal] = useState(false);
 
@@ -579,7 +580,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">Mobile App Update</h3>
             <p className="text-[11px] text-slate-500 mt-1">
               After you publish a new app on the Play Store, enter its version code (Android build number, e.g. 6) and save.
-              Every phone with an older app then sees a "New update available" popup each time the app opens, until it is updated.
+              Every phone with an older app (teachers, students, parents and admins) then gets a notification and sees a "New update available" popup each time the app opens, until it is updated.
+              Do this only after the new app is live on the Play Store.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
@@ -605,6 +607,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
             ))}
+            <div className="sm:col-span-2 lg:col-span-3 flex flex-col sm:flex-row sm:items-center gap-3">
+              <label className="flex items-center gap-2 font-semibold text-slate-700" htmlFor="mau-sendpush">
+                <input
+                  id="mau-sendpush"
+                  type="checkbox"
+                  checked={formData.mobileAppUpdate?.sendPush !== false}
+                  onChange={(e) => setFormData({ ...formData, mobileAppUpdate: { ...(formData.mobileAppUpdate || {}), sendPush: e.target.checked } })}
+                />
+                Also send a notification to every phone (teachers, students, parents, admins) when I save a higher version code
+              </label>
+              <button
+                type="button"
+                disabled={reminderBusy}
+                onClick={async () => {
+                  setReminderBusy(true);
+                  setErrorMsg(null);
+                  try {
+                    const r = await api.sendAppUpdateReminder();
+                    setSuccessMsg(`Update notification sent to ${r.attempted} phone(s).`);
+                    setTimeout(() => setSuccessMsg(null), 5000);
+                  } catch (err: any) {
+                    setErrorMsg(err?.message || 'Could not send the notification.');
+                    setTimeout(() => setErrorMsg(null), 6000);
+                  } finally {
+                    setReminderBusy(false);
+                  }
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                {reminderBusy ? 'Sending...' : 'Send notification again'}
+              </button>
+            </div>
             <div className="sm:col-span-2 lg:col-span-3">
               <label className="block font-semibold text-slate-700 mb-1" htmlFor="mau-message">Message in the popup (optional)</label>
               <input

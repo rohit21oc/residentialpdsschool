@@ -131,6 +131,8 @@ export interface MobileAppUpdateSettings {
   minVersionCode?: number;
   message?: string;
   storeUrl?: string;
+  /** Send a notification to every phone when a higher version code is saved (default: yes). */
+  sendPush?: boolean;
 }
 
 export interface SchoolSettings {

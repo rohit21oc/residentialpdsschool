@@ -7417,6 +7417,37 @@ async function startServer() {
   // GET /api/app/version — public. The mobile app asks this on every launch / return to the foreground and
   // shows the "New update available" popup while its own build number is below latestVersionCode.
   // Set in School Settings → Mobile App Update (or APP_ANDROID_LATEST_VERSION_CODE / APP_ANDROID_MIN_VERSION_CODE env).
+  // Tells every phone (teachers, students, parents, admins - all roles) that a new app version is out.
+  // The popup itself shows when the app is opened; this notification brings people to open it.
+  let lastAppUpdatePushAt = 0;
+  async function announceAppUpdate(cfg: any): Promise<{ attempted: number }> {
+    const name = String(cfg?.latestVersionName || '').trim();
+    const custom = String(cfg?.message || '').trim();
+    lastAppUpdatePushAt = Date.now();
+    const r = await push.service.notify((d) => d.kind !== 'WEB', {
+      type: 'APP_UPDATE',
+      title: 'New update available',
+      body: custom || `A new version${name ? ` (${name})` : ''} of the school app is available. Tap to update.`,
+      data: { kind: 'APP_UPDATE', versionCode: String(cfg?.latestVersionCode || '') },
+    });
+    return { attempted: r.attempted };
+  }
+
+  // POST /api/app/update-notify — admin button "Send notification again" (reminds everyone who has not updated).
+  app.post('/api/app/update-notify', requirePermission('settings.manage'), async (req: Request, res: Response) => {
+    const cfg: any = (schoolSettings as any).mobileAppUpdate || {};
+    if (!(Number(cfg.latestVersionCode) > 0)) {
+      return res.status(400).json({ success: false, error: 'Enter the latest version code and save first.' });
+    }
+    const waitMs = 30 * 60 * 1000 - (Date.now() - lastAppUpdatePushAt);
+    if (waitMs > 0) {
+      return res.status(429).json({ success: false, error: `A notification was just sent. Please wait ${Math.ceil(waitMs / 60000)} minute(s) before sending it again.` });
+    }
+    const r = await announceAppUpdate(cfg);
+    logAudit((req as any).currentUser?.name || 'Administrator', (req as any).currentUser?.role || 'SUPER_ADMIN', 'APP_UPDATE_NOTIFIED', 'SchoolSettings', 'mobileAppUpdate', `Update notification sent to ${r.attempted} phone(s)`);
+    res.json({ success: true, attempted: r.attempted });
+  });
+
   app.get('/api/app/version', (_req: Request, res: Response) => {
     const cfg: any = (schoolSettings as any).mobileAppUpdate || {};
     const num = (v: any) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
@@ -7486,6 +7517,7 @@ async function startServer() {
         };
       });
     }
+    const prevLatestVersionCode = Number((schoolSettings as any).mobileAppUpdate?.latestVersionCode) || 0;
     schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true } as SchoolSettings;
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     if (mongoService.isConnected()) {
@@ -7500,6 +7532,11 @@ async function startServer() {
     const actorRole = currentUser?.role || 'SUPER_ADMIN';
     logAudit(actorName, actorRole, 'SETTINGS_UPDATED', 'SchoolSettings', 'config', changedKeys.length ? `Changed: ${changedKeys.slice(0, 30).join(', ')}` : 'Saved school settings (no changes)');
     broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school configurations' });
+    // A higher app version was just published: tell every phone (unless the admin switched this off).
+    const newUpdateCfg: any = (schoolSettings as any).mobileAppUpdate || {};
+    if (Number(newUpdateCfg.latestVersionCode) > prevLatestVersionCode && newUpdateCfg.sendPush !== false) {
+      void announceAppUpdate(newUpdateCfg).catch((e) => console.warn('[AppUpdate] notification failed:', e?.message || e));
+    }
     res.json(schoolSettings);
   };
 

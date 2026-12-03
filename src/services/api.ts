@@ -1773,6 +1773,14 @@ class SchoolApiService {
     return this.cache.settings;
   }
 
+  /** Sends the "New update available" notification to every phone again (admin button). */
+  async sendAppUpdateReminder(): Promise<{ attempted: number }> {
+    const res = await fetch(getApiUrl('/api/app/update-notify'), { method: 'POST', headers: getAuthHeaders() });
+    const data = await res.json().catch(() => ({} as any));
+    if (!res.ok) throw new Error(data?.error || `Could not send the notification (HTTP ${res.status})`);
+    return { attempted: Number(data.attempted) || 0 };
+  }
+
   async updateSettingsAsync(settings: Partial<SchoolSettings>): Promise<SchoolSettings> {
     const updated = { ...this.cache.settings, ...settings };
     if (updated.logoFileKey && !updated.schoolLogo) {

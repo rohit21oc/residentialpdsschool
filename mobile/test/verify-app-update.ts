@@ -33,4 +33,23 @@ t('installed build number from the native build, else app config', () => {
   assert.equal(installedBuildNumber({ nativeBuildVersion: null, expoConfig: { android: { versionCode: 5 } } }), 5);
   assert.equal(installedBuildNumber({}), 0);
 });
+t('the popup is mounted for every role: outside the navigator, so it also shows on the login screen', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
+  const prompt = app.indexOf('<AppUpdatePrompt');
+  assert.ok(prompt > 0, 'AppUpdatePrompt is mounted in App.tsx');
+  assert.ok(prompt > app.indexOf('</RootFrame>'), 'it sits next to, not inside, the role-based navigator');
+  const prm = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'AppUpdatePrompt.tsx'), 'utf8');
+  assert.ok(!/role|userType|PARENT|TEACHER|STUDENT/.test(prm.replace(/\/\*[\s\S]*?\*\//g, '')), 'the popup never looks at the role');
+});
+t('server sends the update notification to every phone of every role', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const srv = fs.readFileSync(path.join(__dirname, '..', '..', 'server.ts'), 'utf8');
+  const i = srv.indexOf('async function announceAppUpdate');
+  assert.ok(i > 0);
+  const body = srv.slice(i, i + 900);
+  assert.ok(body.includes("d.kind !== 'WEB'") && !/d\.role|d\.studentIds|d\.userId/.test(body), 'no role / student filter');
+});
 console.log(`\nAPP UPDATE: ${n} passed`);
