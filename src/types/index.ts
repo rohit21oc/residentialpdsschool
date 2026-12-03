@@ -346,6 +346,7 @@ export interface Student {
   };
   enrollmentDate?: string; // Controlling date for fee billing
   feeStartDate?: string; // Fee Start Date = Enrollment Date automatically
+  skippedFeeMonths?: string[]; // YYYY-MM months whose fee was deleted by the Super Admin: never auto-generated again
   portalEntryDate?: string; // Date student record was entered into ERP portal
   classId: string;
   className: string;

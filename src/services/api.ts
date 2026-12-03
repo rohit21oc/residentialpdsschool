@@ -6862,6 +6862,27 @@ class SchoolApiService {
     }
   }
 
+  /** Super Admin: delete one monthly fee invoice (a reason is required; invoices with a payment are refused by the server). */
+  public async deleteFeeLedgerAsync(ledgerId: string, reason: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await apiFetch(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || 'The invoice could not be deleted. Please try again.' };
+      }
+      this.cache.feeLedgers = (this.cache.feeLedgers || []).filter((l) => l.id !== ledgerId);
+      this.persist();
+      this.getFeeLedgers().catch(() => {});
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: 'Could not reach the server. Please check the internet and try again.' };
+    }
+  }
+
   public async collectFeeLedgerPayment(
     ledgerId: string,
     payload: {
