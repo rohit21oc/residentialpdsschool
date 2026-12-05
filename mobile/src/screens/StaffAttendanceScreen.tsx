@@ -16,7 +16,7 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
 import { apiService, AttendanceScanResult } from '../services/apiService';
 import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
-import { buildStaffAttendanceMap, buildStaffSubmission, countUnmarkedStaff } from '../utils/attendanceRules';
+import { buildStaffAttendanceMap, buildStaffSubmission, countUnmarkedStaff, isStaffOffRolls } from '../utils/attendanceRules';
 
 interface StaffAttendanceScreenProps {
   user: User;
@@ -71,7 +71,7 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
       ]);
 
       if (staffRes.ok && staffRes.data) {
-        setStaffList(staffRes.data);
+        setStaffList(staffRes.data.filter((st) => !isStaffOffRolls(st)));
 
         // Only saved records are shown. Staff without one stay Unmarked: nothing is ever preselected.
         setAttendanceMap(buildStaffAttendanceMap(attRes.ok && attRes.data ? attRes.data : []));

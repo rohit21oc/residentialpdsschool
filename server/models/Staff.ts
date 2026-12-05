@@ -85,7 +85,7 @@ const StaffSchema = new Schema(
     salaryStartDate: { type: String }, // first day the ERP pays salary for (YYYY-MM-DD)
     salary: { type: Schema.Types.Mixed },
     monthlySalary: { type: Number },
-    status: { type: String, enum: ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'Active', 'Inactive'], default: 'ACTIVE', index: true },
+    status: { type: String, enum: ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'RESIGNED', 'SUSPENDED', 'LEFT_SCHOOL', 'TERMINATED', 'Active', 'Inactive'], default: 'ACTIVE', index: true },
     photo: { type: String },
     photoFileKey: { type: String },
     address: { type: String },

@@ -3242,6 +3242,23 @@ async function startServer() {
         });
       }
 
+      // The staff record is the source of truth: a Resigned / Inactive teacher cannot sign in even if the
+      // users-collection copy was not synced.
+      if (userDoc.userType === 'STAFF') {
+        const liveStaff: any = staff.find(
+          (s) =>
+            s.id === userDoc.id ||
+            (!!userDoc.employeeId && !!s.employeeId && String(s.employeeId).toUpperCase() === String(userDoc.employeeId).toUpperCase())
+        );
+        if (liveStaff && (liveStaff.loginEnabled === false || isStaffInactive(liveStaff))) {
+          logAudit(userDoc.name, userDoc.role, 'LOGIN_BLOCKED', 'Staff', userDoc.id, `Blocked login for ${String(liveStaff.status || liveStaff.accountStatus || 'INACTIVE')} staff record`);
+          return res.status(403).json({
+            success: false,
+            error: 'Account inactive',
+          });
+        }
+      }
+
       if (!userDoc.passwordHash) {
         return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
       }
@@ -15297,7 +15314,10 @@ async function startServer() {
   app.post('/api/staff-attendance', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { date } = req.body;
-    const records = keepMarkedAttendance(req.body?.records);
+    const records = keepMarkedAttendance(req.body?.records).filter((r: any) => {
+      const member = staff.find((s) => s.id === r.staffId || (!!r.employeeId && s.employeeId === r.employeeId));
+      return !member || !isStaffInactive(member);
+    });
 
     if (!session) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
@@ -16106,6 +16126,11 @@ async function startServer() {
 
         for (const st of staff) {
           if (options?.onlyStaffId && st.id !== options.onlyStaffId) continue;
+          // Resigned / Inactive staff: no salary is generated.
+          if (isStaffInactive(st)) {
+            skipped++;
+            continue;
+          }
           const joining = getSalaryStartDate(st);
           if (joining && joining > endDate) {
             skipped++;
@@ -16759,6 +16784,9 @@ async function startServer() {
     const st = staff.find((s) => s.id === payData.staffId);
     if (!st) {
       return res.status(400).json({ success: false, error: 'Staff member not found.' });
+    }
+    if (isStaffInactive(st)) {
+      return res.status(400).json({ success: false, error: `${st.name} is Resigned / Inactive. Salary cannot be generated.` });
     }
     const existingById = payData.id ? staffPayroll.find((p) => p.id === payData.id) : undefined;
     if (existingById && existingById.paymentStatus === 'PAID') {

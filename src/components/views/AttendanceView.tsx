@@ -63,7 +63,7 @@ import { ParentAttendanceView } from '../parent/ParentAttendanceView';
 import { IdCardScanModal } from '../attendance/IdCardScanModal';
 import { StudentCalendarPicker } from '../attendance/StudentCalendarPicker';
 import { PersonAvatar } from '../common/PersonAvatar';
-import { canMarkStaffAttendance } from '../../constants/staffRoles';
+import { canMarkStaffAttendance, isStaffInactive } from '../../constants/staffRoles';
 import { isWeekOff, workingDaySet } from '../../utils/workingDays';
 
 /** Current time in India as "hh:mm AM" (the format the register uses). */
@@ -744,7 +744,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   // =========================================================================
   // STAFF ATTENDANCE TAB STATE
   // =========================================================================
-  const staffList = api.getStaff();
+  // Resigned / Inactive staff are not listed in the staff attendance register.
+  const staffList = api.getStaff().filter((st) => !isStaffInactive(st));
   const [staffDate, setStaffDate] = useState<string>(new Date().toISOString().substring(0, 10));
   const [staffStatusMap, setStaffStatusMap] = useState<
     Record<string, { status: string; remarks: string; inTime: string; outTime: string }>

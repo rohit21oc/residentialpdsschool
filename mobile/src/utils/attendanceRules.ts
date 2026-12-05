@@ -108,3 +108,8 @@ export function rosterForClassSection<
     return !sec || String(s.section || 'A').trim().toUpperCase() === sec;
   });
 }
+
+/** Resigned / Inactive (and suspended, left, terminated) staff must not appear in the staff attendance register. */
+const OFF_ROLL_STAFF_STATUSES = ['INACTIVE', 'RESIGNED', 'SUSPENDED', 'LEFT_SCHOOL', 'TERMINATED'];
+export const isStaffOffRolls = (s: any): boolean =>
+  [s?.status, s?.accountStatus].some((v) => OFF_ROLL_STAFF_STATUSES.includes(String(v || '').trim().toUpperCase()));

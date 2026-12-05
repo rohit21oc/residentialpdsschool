@@ -181,7 +181,12 @@ export function calculateStaffSalaryForMonth(params: {
   const workingSet = workingDaySet(params.workingDays);
   const todayIso = params.todayIso || getNowInAsiaKolkata().isoDate;
 
-  // 1. Eligibility Check: Joining Date & Employment Status
+  // 1. Eligibility Check: Employment Status — Resigned / Inactive staff never get a salary record generated.
+  if (isStaffInactive(staff)) {
+    return null;
+  }
+
+  // Joining Date
   const { monthName, payrollMonth, startDate, endDate, daysInMonth } = getMonthPeriodMeta(year, monthIndex);
 
   // First paid day: the later of the joining date and "Salary from".
@@ -209,11 +214,6 @@ export function calculateStaffSalaryForMonth(params: {
     const d = String(a.date || '').split('T')[0];
     return isStaffMatch && d >= startDate && d <= endDate;
   });
-
-  // Staff who are no longer active are paid only for a month in which they have attendance on record.
-  if (isStaffInactive(staff) && monthAttendance.length === 0) {
-    return null;
-  }
 
   const staffLeaves = leaves.filter((l) => {
     const isStaffMatch = String(l.staffId) === staffId || String(l.employeeId || '').toUpperCase() === empId;
