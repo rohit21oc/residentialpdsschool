@@ -224,3 +224,8 @@ export function getDefaultDesignationForRole(role: PortalStaffRole): string {
  */
 export const STAFF_ATTENDANCE_MARK_ROLES: readonly string[] = ['SUPER_ADMIN', 'PRINCIPAL'];
 export const canMarkStaffAttendance = (role?: string | null): boolean => !!role && STAFF_ATTENDANCE_MARK_ROLES.includes(String(role).toUpperCase());
+
+/** Staff whose status/account is Resigned, Inactive, Suspended, Left or Terminated are off the rolls. */
+const OFF_ROLL_STAFF_STATUSES = ['INACTIVE', 'RESIGNED', 'SUSPENDED', 'LEFT_SCHOOL', 'TERMINATED'];
+export const isStaffInactive = (s: any): boolean =>
+  [s?.status, s?.accountStatus].some((v) => OFF_ROLL_STAFF_STATUSES.includes(String(v || '').trim().toUpperCase()));
