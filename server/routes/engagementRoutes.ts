@@ -537,7 +537,15 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     if (role === 'SUPER_ADMIN') return 'Super Admin';
     return des || role.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) || 'Staff';
   };
-  const isActiveStaff = (st: any) => !['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED', 'SUSPENDED'].includes(String(st?.status || 'ACTIVE').toUpperCase());
+  const OFF_ROLL_STATES = ['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED', 'SUSPENDED'];
+  const isActiveStaff = (st: any) =>
+    !OFF_ROLL_STATES.includes(String(st?.status || 'ACTIVE').toUpperCase()) &&
+    !OFF_ROLL_STATES.includes(String(st?.accountStatus || 'ACTIVE').toUpperCase());
+  /** True when this chat party is a staff member who is Resigned / Inactive (the school office and unknown ids are not). */
+  const isOffRollStaffId = (staffId: string) => {
+    const st = d.getStaff().find((x) => x.id === staffId);
+    return !!st && !isActiveStaff(st);
+  };
 
   /** The signed-in staff member as a chat party. Admin accounts without a staff record use their user id. */
   const staffIdentity = (a: Auth): { id: string; name: string; title: string } => {
@@ -580,6 +588,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       if (!canAccessStudent(a, stu)) return { ok: false, reason: 'That student is not linked to your account.' };
       const existing = messages.items.some((m) => msgThread(m) === threadId);
       const allowed = staffId === SCHOOL || contactsForStudent(stu).some((c) => c.staffId === staffId);
+      if (staffId !== SCHOOL && isOffRollStaffId(staffId)) return { ok: false, reason: 'This staff member is no longer available.' };
       if (!existing && !allowed) return { ok: false, reason: 'You cannot message this staff member.' };
       return { ok: true, side: 'PARENT', stu, staffId };
     }
@@ -614,6 +623,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     for (const m of messages.items) {
       if (m.studentId !== stu.id) continue;
       const sid = msgStaffId(m);
+      if (sid !== SCHOOL && isOffRollStaffId(sid)) continue;
       if (!contacts.some((c) => c.staffId === sid)) {
         const n = staffNameFor(sid);
         contacts.push({ staffId: sid, name: n.name, title: n.title, group: 'OTHER', photo: (n as any).photo, phone: (n as any).phone });
@@ -651,6 +661,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       if (isParent && !myStudents!.has(m.studentId)) continue;
       const tid = msgThread(m);
       const sid = msgStaffId(m);
+      if (isParent && sid !== SCHOOL && isOffRollStaffId(sid)) continue;
       if (!isParent && !(sid === me!.id || (sid === SCHOOL && d.isStaffAdminTier(role)))) continue;
       const t = threads.get(tid) || { threadId: tid, studentId: m.studentId, staffId: sid, unread: 0 };
       t.lastText = m.text;
