@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { AcademicClass, TeacherStaff, TimetableSlot, User as UserType, UserRole } from '../../types';
 import { api } from '../../services/api';
+import { isStaffInactive } from '../../constants/staffRoles';
 import { createTimetablePdf } from '../../utils/timetablePdf';
 import { printPdfBlob } from '../../utils/attendanceRegisterPdf';
 import { PeriodConfigModal } from '../academics/ClassSectionModals';
@@ -1158,7 +1159,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                     onChange={(e) => setSelectedTeacherId(e.target.value)}
                     className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800"
                   >
-                    {staff.map((st) => (
+                    {staff.filter((st) => !isStaffInactive(st)).map((st) => (
                       <option key={st.id} value={st.id}>
                         {st.name} ({st.designation} - {st.department})
                       </option>
@@ -1465,7 +1466,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                                   {viewPerspective === 'CLASS'
                                     ? slot.teacherName ||
                                       staff.find((st) => st.id === slot.teacherId)?.name ||
-                                      'Assigned Faculty'
+                                      'Teacher not assigned'
                                     : `${slot.className} - Sec ${slot.section}`}
                                 </span>
                               </div>
@@ -1650,7 +1651,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                   }}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-semibold text-slate-900"
                 >
-                  {staff.map((st) => (
+                  {staff.filter((st) => !isStaffInactive(st)).map((st) => (
                     <option key={st.id} value={st.id}>
                       {st.name} ({st.designation} - {st.department})
                     </option>
@@ -1822,7 +1823,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                       const teacher =
                         slot.teacherName ||
                         staff.find((st) => st.id === slot.teacherId)?.name ||
-                        'Faculty';
+                        'Teacher not assigned';
                       return (
                         <td
                           key={period.periodNumber}

@@ -13260,6 +13260,23 @@ async function startServer() {
     if (academicSession) {
       result = result.filter((t) => !t.academicSession || isSameAcademicSession(t.academicSession, String(academicSession)));
     }
+    // Resigned / Inactive teachers are not shown on the timetable. The period stays (class, subject, time) with no
+    // teacher, so a new teacher can be assigned; once assigned, the new teacher's name shows.
+    const inactiveTeacherKeys = new Set<string>();
+    const inactiveTeacherNames = new Set<string>();
+    for (const st of staff) {
+      if (!isStaffInactive(st)) continue;
+      if (st.id) inactiveTeacherKeys.add(String(st.id));
+      if (st.employeeId) inactiveTeacherKeys.add(String(st.employeeId).toUpperCase());
+      if (st.name) inactiveTeacherNames.add(String(st.name).toLowerCase().trim());
+    }
+    if (inactiveTeacherKeys.size > 0) {
+      result = result.map((t: any) => {
+        const idHit = !!t.teacherId && (inactiveTeacherKeys.has(String(t.teacherId)) || inactiveTeacherKeys.has(String(t.teacherId).toUpperCase()));
+        const nameHit = !t.teacherId && !!t.teacherName && inactiveTeacherNames.has(String(t.teacherName).toLowerCase().trim());
+        return idHit || nameHit ? { ...t, teacherId: '', teacherName: '' } : t;
+      });
+    }
     res.json(result);
   });
 
