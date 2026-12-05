@@ -47,6 +47,7 @@ import {
   User,
 } from '../../types';
 import { api } from '../../services/api';
+import { isStaffInactive } from '../../constants/staffRoles';
 import { getFileContentUrl } from '../../services/apiConfig';
 import { fileUploadService, UploadResult } from '../../services/fileUploadService';
 import { FileUploadComponent } from '../common/FileUploadComponent';
@@ -1226,8 +1227,18 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                           <span className="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold bg-purple-50 text-purple-900 border border-purple-200">
                             {st.employeeId || 'ID: —'}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            {st.employmentStatus || 'ACTIVE'}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              isStaffInactive(st)
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}
+                          >
+                            {String(
+                              [st.status, st.accountStatus].find((v) => v && ['INACTIVE', 'RESIGNED', 'SUSPENDED', 'LEFT_SCHOOL', 'TERMINATED'].includes(String(v).toUpperCase())) ||
+                                st.status ||
+                                'ACTIVE'
+                            ).replace(/_/g, ' ')}
                           </span>
                           {st.bloodGroup && (
                             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">

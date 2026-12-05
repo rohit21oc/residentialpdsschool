@@ -155,6 +155,7 @@ import {
   calculateUnpaidLeaveDeduction,
   getConfiguredMonthlySalary,
   isStaffInactive,
+  INACTIVE_STAFF_STATUSES,
   getSalaryStartDate,
   defaultSalaryStartDate,
   MONTH_NAMES,
@@ -8684,7 +8685,14 @@ async function startServer() {
         canViewPayroll: isPrivileged,
       };
 
-      const staffWiseList = activeStaff.map((st) => {
+      // Resigned / Inactive staff stay in the staff report, with their real status; active staff are listed first.
+      const staffStatusOf = (st: any): string => {
+        const states = [st.status, st.accountStatus].map((v) => String(v || '').toUpperCase());
+        return states.find((v) => INACTIVE_STAFF_STATUSES.includes(v)) || states[0] || 'ACTIVE';
+      };
+      const staffWiseList = [...staff]
+        .sort((a, b) => Number(isStaffInactive(a)) - Number(isStaffInactive(b)))
+        .map((st) => {
         // Latest payroll record in the period; without one, salary columns stay empty (not guessed).
         const recs = staffPayrollRecords.filter((p) => p.staffId === st.id || p.employeeId === st.employeeId).sort((a: any, b: any) => String(b.payrollMonth).localeCompare(String(a.payrollMonth)));
         const rec = recs[0];
@@ -8699,7 +8707,7 @@ async function startServer() {
           employeeName: st.name,
           designation: st.designation,
           department: st.department,
-          employmentStatus: st.status || st.accountStatus || 'ACTIVE',
+          employmentStatus: staffStatusOf(st),
           payrollMonth: rec ? (rec as any).month || (rec as any).payrollMonth : null,
           basicSalary: isPrivileged ? basic : 'CONFIDENTIAL',
           allowances: isPrivileged ? allowances : 'CONFIDENTIAL',
