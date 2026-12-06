@@ -10,6 +10,7 @@ import {
   cleanMessMenu,
   cleanNightEntries,
   countNight,
+  hostelIdsOfWarden,
   isIsoDate,
   isMonth,
   leaveCovers,
@@ -83,19 +84,7 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
     if (HOSTEL_OVERSIGHT_ROLES.includes(role)) return new Set(all.map((h) => h.id));
     if (role !== WARDEN_ROLE) return new Set();
     const st = d.findStaffForUser(a.user, a.session);
-    const ids = new Set<string>();
-    // 1. The hostel chosen on the warden's staff record (Add / Edit staff → Hostel Assignment).
-    const assigned = st?.hostelAssignment?.hostelId || st?.hostelId;
-    if (assigned && all.some((h) => h.id === assigned)) ids.add(String(assigned));
-    const assignedName = st?.hostelAssignment?.hostelName || st?.hostelName;
-    if (assignedName) for (const h of all) if (sameText(h.name, assignedName)) ids.add(h.id);
-    // 2. Hostels whose own record names this person as warden (Hostel module → warden name / mobile).
-    const phone = d.normalizePhone(st?.phone || a.user?.phone || '');
-    for (const h of all) {
-      if (phone && d.normalizePhone(h.wardenPhone) === phone) ids.add(h.id);
-      else if (sameText(h.wardenName, st?.name || a.user?.name)) ids.add(h.id);
-    }
-    return ids;
+    return hostelIdsOfWarden(st, a.user, all, d.normalizePhone);
   };
 
   /** The students who live (ACTIVE bed) in the given hostels, with their room and bed. */
@@ -811,8 +800,31 @@ export function registerHostelWardenRoutes(app: Express, d: HostelWardenDeps) {
     });
   });
 
+  /** The hostel a student lives in (active bed, or a bed saved on the student record), if any. */
+  const hostelIdOfStudent = (stu: any): string | undefined => {
+    if (!stu) return undefined;
+    const al = d.getHostelAllocations().find((x) => x?.status === 'ACTIVE' && x.studentId === stu.id);
+    if (al?.hostelId) return String(al.hostelId);
+    if (!stu.hostelRequired || String(stu.hostelStatus || '').toUpperCase() === 'VACATED') return undefined;
+    const room = (d.getHostelRooms?.() || []).find((r) => r.id === stu.hostelRoomId);
+    const hid = room?.hostelId || stu.hostelId;
+    return hid ? String(hid) : undefined;
+  };
+
   return {
     /** For the engagement routes: which students a warden login may access (leave, chat). */
     hostelStudentIdsFor: (a: Auth) => new Set(residentsOf(hostelIdsFor(a)).map((r) => r.student.id)),
+    /** True when the student has a hostel bed (a hosteler); everyone else is a day scholar. */
+    isHostelResident: (stu: any) => !!hostelIdOfStudent(stu),
+    /** The hostel wardens (from `staffList`) who look after this student's hostel. */
+    wardensForStudent: (stu: any, staffList: any[]): any[] => {
+      const hid = hostelIdOfStudent(stu);
+      if (!hid) return [];
+      const all = d.getHostels();
+      return staffList.filter((st) => {
+        const role = String(st?.systemRole || st?.portalRole || st?.role || '').toUpperCase();
+        return role === WARDEN_ROLE && hostelIdsOfWarden(st, undefined, all, d.normalizePhone).has(hid);
+      });
+    },
   };
 }

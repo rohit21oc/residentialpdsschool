@@ -304,7 +304,7 @@ export const MOBILE_MODULES: MobileModule[] = [
     title: 'Messages',
     description: 'Chat with parents and send fee reminders',
     iconName: '💬',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER'],
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER', 'TRANSPORT_MANAGER'],
     color: '#123B8C',
     isImplementedInPhase1: true,
   },
@@ -603,6 +603,8 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       targetIds.push('staff');
     }
     if (user.role === 'ACCOUNTANT' || user.role === 'HR_STAFF') targetIds.push('reports');
+    // The transport manager chats with the parents of day scholars.
+    if (user.role === 'TRANSPORT_MANAGER') targetIds.push('messages');
     targetIds.push('my-payroll');
     targetIds.push('my-id-card');
   }

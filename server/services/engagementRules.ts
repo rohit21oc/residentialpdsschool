@@ -7,7 +7,32 @@ import { isWeekOff, workingDaySet } from '../../src/utils/workingDays.ts';
 
 export const LEAVE_APPROVAL_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
 /** Who may message parents and send fee-due alerts. Teachers are limited to their own classes. */
-export const PARENT_CHAT_STAFF_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER', 'HOSTEL_WARDEN'];
+export const PARENT_CHAT_STAFF_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER'];
+/** The transport manager chats only with parents of day scholars; the hostel warden only with parents of hostel residents. */
+export const TRANSPORT_MANAGER_ROLE = 'TRANSPORT_MANAGER';
+
+/** The role a staff record signs in with (same order the login uses). */
+export function portalRoleOf(st: any): string {
+  return String(st?.systemRole || st?.portalRole || st?.role || '').toUpperCase();
+}
+
+/**
+ * Day scholar = an active student with no hostel bed. `isHostelResident` comes from the hostel module
+ * (active allocation, or a hostel bed saved on the student record).
+ */
+export function isDayScholar(stu: any, isHostelResident: boolean): boolean {
+  if (!stu) return false;
+  if (String(stu.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return false;
+  return !isHostelResident;
+}
+
+/** Title shown to a parent for a teacher: class teacher, else the subjects they teach this class, else their designation. */
+export function teacherChatTitle(isClassTeacher: boolean, subjects: string[], designation?: string): string {
+  if (isClassTeacher) return 'Class teacher';
+  const names = Array.from(new Set((subjects || []).map((x) => String(x || '').trim()).filter(Boolean)));
+  if (names.length) return `${names.slice(0, 3).join(', ')} teacher`;
+  return String(designation || '').trim() || 'Teacher';
+}
 /** May send an emergency message to every parent (or chosen classes / students) at once. */
 export const EMERGENCY_MESSAGE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'];
 export const FEE_ALERT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT'];

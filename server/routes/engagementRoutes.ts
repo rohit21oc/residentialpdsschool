@@ -7,12 +7,16 @@ import {
   LEAVE_APPROVAL_ROLES,
   PARENT_CHAT_STAFF_ROLES,
   STUDENT_LEAVE_TYPES,
+  TRANSPORT_MANAGER_ROLE,
   buildFeeDueSms,
   buildFeeDueText,
   cleanMessageText,
   indiaToday,
+  isDayScholar,
   leaveWorkingDates,
+  portalRoleOf,
   summarizeFeeDues,
+  teacherChatTitle,
   validateLeaveInput,
 } from '../services/engagementRules.ts';
 import { audience, type PushService } from '../services/pushService.ts';
@@ -58,7 +62,11 @@ export interface EngagementDeps {
   /** All staff records (for chat recipients). */
   getStaff: () => any[];
   /** Teachers who teach this student's class & section, with class-teacher flag. */
-  teachersForStudent: (student: any) => Array<{ staff: any; isClassTeacher: boolean }>;
+  teachersForStudent: (student: any) => Array<{ staff: any; isClassTeacher: boolean; subjects?: string[] }>;
+  /** Hostel: does this student have a hostel bed (hosteler)? Everyone else is a day scholar. */
+  isHostelResident?: (student: any) => boolean;
+  /** Hostel wardens (from the given staff list) who look after this student's hostel. */
+  wardensForStudent?: (student: any, staffList: any[]) => any[];
   /** Phone / browser notifications. Optional so tests can run without it. */
   push?: PushService;
   /** Hostel warden: ids of the students living in the hostel(s) assigned to this login. */
@@ -116,6 +124,18 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     // A warden sees only the students who live in their own hostel.
     if (role === 'HOSTEL_WARDEN') return !!d.hostelStudentIdsFor?.(a).has(stu.id);
     return false;
+  };
+
+  /** Day scholar (no hostel bed). Without the hostel module wired in, nobody counts as a hosteler. */
+  const dayScholar = (stu: any) => isDayScholar(stu, !!d.isHostelResident?.(stu));
+
+  /**
+   * May this login chat with this student's parents? Same as canAccessStudent, plus the transport manager,
+   * who may chat with the parents of day scholars only (never with hostelers' parents).
+   */
+  const canChatAboutStudent = (a: Auth, stu: any): boolean => {
+    if (roleOf(a) === TRANSPORT_MANAGER_ROLE) return !!stu && dayScholar(stu);
+    return canAccessStudent(a, stu);
   };
 
   const visibleStudents = (a: Auth): any[] => {
@@ -535,6 +555,8 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     if (/chairman|chairperson|founder|managing director|director/i.test(des)) return des || 'Chairman';
     if (role === 'PRINCIPAL' || /^principal/i.test(des)) return 'Principal';
     if (role === 'SUPER_ADMIN') return 'Super Admin';
+    if (portalRoleOf(st) === 'HOSTEL_WARDEN') return 'Hostel Warden';
+    if (portalRoleOf(st) === TRANSPORT_MANAGER_ROLE) return 'Transport Manager';
     return des || role.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) || 'Staff';
   };
   const OFF_ROLL_STATES = ['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED', 'SUSPENDED'];
@@ -562,16 +584,23 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
   };
 
   const contactsForStudent = (stu: any) => {
-    const out: Array<{ staffId: string; name: string; title: string; group: 'TEACHER' | 'LEADERSHIP'; photo?: string; phone?: string }> = [];
+    const out: Array<{ staffId: string; name: string; title: string; group: 'TEACHER' | 'HOSTEL' | 'TRANSPORT' | 'LEADERSHIP'; photo?: string; phone?: string }> = [];
     const seen = new Set<string>();
-    const add = (st: any, title: string, group: 'TEACHER' | 'LEADERSHIP') => {
+    const add = (st: any, title: string, group: 'TEACHER' | 'HOSTEL' | 'TRANSPORT' | 'LEADERSHIP') => {
       if (!st?.id || seen.has(st.id) || !isActiveStaff(st)) return;
       seen.add(st.id);
       out.push({ staffId: st.id, name: st.name, title, group, photo: st.photoFileKey || st.photo, phone: staffPhoneOf(st) });
     };
+    // Teachers who actually teach this child's class and section.
     const teachers = d.teachersForStudent(stu).sort((x, y) => Number(y.isClassTeacher) - Number(x.isClassTeacher));
-    for (const t of teachers) add(t.staff, t.isClassTeacher ? 'Class teacher' : `${t.staff.designation || 'Teacher'}`, 'TEACHER');
+    for (const t of teachers) add(t.staff, teacherChatTitle(t.isClassTeacher, t.subjects || [], t.staff.designation), 'TEACHER');
     const staff = d.getStaff();
+    // A hosteler's parents reach the warden of their child's hostel; a day scholar's parents reach the transport manager.
+    if (dayScholar(stu)) {
+      staff.filter((st) => portalRoleOf(st) === TRANSPORT_MANAGER_ROLE).forEach((st) => add(st, 'Transport Manager', 'TRANSPORT'));
+    } else {
+      (d.wardensForStudent?.(stu, staff) || []).forEach((st) => add(st, 'Hostel Warden', 'HOSTEL'));
+    }
     staff.filter((st) => /chairman|chairperson|founder|managing director|^director/i.test(String(st.designation || ''))).forEach((st) => add(st, titleOf(st), 'LEADERSHIP'));
     staff.filter((st) => String(st.role || '').toUpperCase() === 'PRINCIPAL').forEach((st) => add(st, 'Principal', 'LEADERSHIP'));
     staff.filter((st) => String(st.role || '').toUpperCase() === 'SUPER_ADMIN').forEach((st) => add(st, titleOf(st) === 'Super Admin' ? 'Super Admin' : titleOf(st), 'LEADERSHIP'));
@@ -596,8 +625,8 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     const me = staffIdentity(a);
     if (staffId === me.id) {
       // Teachers only with parents of students they teach; admin tier with anyone.
-      if (!d.isStaffAdminTier(role) && !canAccessStudent(a, stu) && !messages.items.some((m) => msgThread(m) === threadId)) {
-        return { ok: false, reason: 'You can message parents of your own students only.' };
+      if (!d.isStaffAdminTier(role) && !canChatAboutStudent(a, stu) && !messages.items.some((m) => msgThread(m) === threadId)) {
+        return { ok: false, reason: role === TRANSPORT_MANAGER_ROLE ? 'You can message parents of day scholars only.' : 'You can message parents of your own students only.' };
       }
       return { ok: true, side: 'SCHOOL', stu, staffId };
     }
@@ -705,6 +734,33 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     const acc = threadAccess(a, tid);
     if (!acc.ok) return res.status(403).json({ success: false, error: acc.reason });
     res.json({ success: true, threadId: tid });
+  });
+
+  /**
+   * Staff: the students whose parents this login may start a chat with (the "New chat" picker).
+   * The transport manager gets day scholars only; teachers their own students; admin tier everyone. Active students only.
+   */
+  app.get('/api/parent-chat/students', (req, res) => {
+    const a = auth(req, res);
+    if (!a) return;
+    const role = roleOf(a);
+    if (!PARENT_CHAT_STAFF_ROLES.includes(role)) return res.status(403).json({ success: false, error: 'Chat is not available for your role.' });
+    const list = d
+      .getStudents()
+      .filter((s) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE' && (d.isStaffAdminTier(role) || canChatAboutStudent(a, s)))
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        admissionNumber: s.admissionNumber,
+        classId: s.classId,
+        className: s.className,
+        section: s.section,
+        fatherName: s.fatherName,
+        parentName: s.parentName,
+        photoFileKey: photoOf(s),
+      }))
+      .sort((x, y) => String(x.name || '').localeCompare(String(y.name || '')));
+    res.json({ success: true, data: list });
   });
 
   app.get('/api/parent-chat/threads/:threadId/messages', async (req, res) => {

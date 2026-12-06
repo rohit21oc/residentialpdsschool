@@ -13647,7 +13647,11 @@ async function startServer() {
     monitorSubjects?: { id: string; name: string }[];
   }
 
-  function getTeacherTeachingAssignmentsDetailed(teacher: TeacherStaff): TeacherTeachingAssignment[] {
+  /**
+   * `opts.actualOnly` leaves out the "classes qualified to teach" step (6): a qualification is not a class the teacher
+   * is actually teaching. Parent chat uses it so parents see only the teachers who really teach their child.
+   */
+  function getTeacherTeachingAssignmentsDetailed(teacher: TeacherStaff, opts?: { actualOnly?: boolean }): TeacherTeachingAssignment[] {
     const assignmentsMap = new Map<string, {
       classId: string;
       className: string;
@@ -13825,7 +13829,7 @@ async function startServer() {
     // 6. Classes Qualified to Teach (CBSE levels permitted)
     // Supports teacher.classesQualifiedToTeach (comma-separated string or array),
     // teacher.qualifiedClasses (array), and teacher.teachingProfile?.classesQualifiedToTeach
-    const rawQualified: string[] = qualifiedClassNames(teacher as any);
+    const rawQualified: string[] = opts?.actualOnly ? [] : qualifiedClassNames(teacher as any);
 
     const uniqueQualified = Array.from(new Set(rawQualified.filter(Boolean)));
     for (const qClass of uniqueQualified) {
@@ -15636,8 +15640,12 @@ async function startServer() {
   const push = createPush();
   // Set once the hostel warden routes are registered below (they need the engagement leave store first).
   let wardenStudentScope: ((a: any) => Set<string>) | null = null;
+  let hostelResidentCheck: ((stu: any) => boolean) | null = null;
+  let wardensOfStudent: ((stu: any, staffList: any[]) => any[]) | null = null;
   const engagement = registerEngagementRoutes(app, {
     hostelStudentIdsFor: (a) => (wardenStudentScope ? wardenStudentScope(a) : new Set<string>()),
+    isHostelResident: (stu) => (hostelResidentCheck ? hostelResidentCheck(stu) : false),
+    wardensForStudent: (stu, staffList) => (wardensOfStudent ? wardensOfStudent(stu, staffList) : []),
     push: push.service,
     getAuthContext: (req) => getAuthContext(req) as any,
     isStaffAdminTier,
@@ -15672,15 +15680,22 @@ async function startServer() {
       const sClass = String(stu?.classId || '').toLowerCase();
       const sName = String(stu?.className || '').toLowerCase();
       const sSec = String(stu?.section || 'A').trim().toUpperCase();
-      const out: Array<{ staff: any; isClassTeacher: boolean }> = [];
-      for (const t of staff) {
-        if (String((t as any).role || '').toUpperCase() !== 'TEACHER' && !(t as any).teachingProfile) continue;
-        const hit = getTeacherTeachingAssignmentsDetailed(t).find(
-          (x) => (x.classId.toLowerCase() === sClass || x.className.toLowerCase() === sName) && x.section.toUpperCase() === sSec
-        );
-        if (hit) out.push({ staff: t, isClassTeacher: !!(hit as any).isClassTeacher });
-      }
-      return out;
+      // Teachers who actually teach this child's class and section: class teacher, assigned class, timetable period.
+      // A teacher who is only "qualified to teach" the class is not listed, unless nobody actually teaches it
+      // (e.g. no timetable or assignment saved yet), so the parent is never left with no teacher to write to.
+      const collect = (actualOnly: boolean) => {
+        const found: Array<{ staff: any; isClassTeacher: boolean; subjects: string[] }> = [];
+        for (const t of staff) {
+          if (String((t as any).role || '').toUpperCase() !== 'TEACHER' && !(t as any).teachingProfile) continue;
+          const hit = getTeacherTeachingAssignmentsDetailed(t, { actualOnly }).find(
+            (x) => (x.classId.toLowerCase() === sClass || x.className.toLowerCase() === sName) && x.section.toUpperCase() === sSec
+          );
+          if (hit) found.push({ staff: t, isClassTeacher: !!(hit as any).isClassTeacher, subjects: ((hit as any).subjects || []).map((x: any) => x.name).filter(Boolean) });
+        }
+        return found;
+      };
+      const actual = collect(true);
+      return actual.length ? actual : collect(false);
     },
   });
   // Hostel warden portal: dashboard, night attendance, alerts, mess menu, own hostel students and their leaves.
@@ -15700,6 +15715,8 @@ async function startServer() {
     push: push.service,
   });
   wardenStudentScope = hostelWarden.hostelStudentIdsFor;
+  hostelResidentCheck = hostelWarden.isHostelResident;
+  wardensOfStudent = hostelWarden.wardensForStudent;
   registerPushRoutes(app, push, {
     getAuthContext: (req) => getAuthContext(req) as any,
     identityFor: (a) => engagement.pushIdentity(a),

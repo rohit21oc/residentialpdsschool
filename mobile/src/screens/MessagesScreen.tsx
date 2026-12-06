@@ -10,6 +10,7 @@ import { FONT, TH } from '../theme/teacherHome';
 import { ChatInbox } from '../components/comm/ChatInbox';
 import { FeeDuesPanel } from '../components/comm/FeeDuesPanel';
 import { EMERGENCY_ROLES, EmergencyPanel } from '../components/comm/EmergencyPanel';
+import { apiService } from '../services/apiService';
 
 /**
  * Messages module for staff: chats with parents (each staff member sees the
@@ -38,7 +39,7 @@ export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
 
   return (
     <SafeAreaView style={s.safe}>
-      <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Messages" subtitle={unread ? `${unread} unread` : 'Chat with parents'} />
+      <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Messages" subtitle={unread ? `${unread} unread` : user.role === 'TRANSPORT_MANAGER' ? 'Parents of day scholars' : 'Chat with parents'} />
       <CommsTabs user={user} active="messages" onNavigateModule={onNavigateModule} />
       {tabs.length > 1 && (
         <View style={s.tabs}>
@@ -58,7 +59,14 @@ export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
         {tab === 'EMERGENCY' ? (
           <EmergencyPanel />
         ) : tab === 'CHATS' ? (
-          <ChatInbox refreshKey={refreshKey} onUnreadChange={setUnread} openStudent={openChat} onOpenedStudent={() => setOpenChat(null)} />
+          <ChatInbox
+            refreshKey={refreshKey}
+            onUnreadChange={setUnread}
+            openStudent={openChat}
+            onOpenedStudent={() => setOpenChat(null)}
+            // The transport manager may start a chat only with parents of day scholars; the server decides who that is.
+            loadPickerStudents={user.role === 'TRANSPORT_MANAGER' ? async () => { const r = await apiService.getChatStudents(); return r.ok ? r.data : []; } : undefined}
+          />
         ) : (
           <FeeDuesPanel
             key={refreshKey}

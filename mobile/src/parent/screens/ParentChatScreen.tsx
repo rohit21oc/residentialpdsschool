@@ -10,9 +10,9 @@ import { useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { ParentHeader, SPACE } from '../ui';
 
 /**
- * Parent messages for the active child: pick who to write to (the child's
- * teachers, the Principal, the Super Admin, the Chairman), then chat. Each
- * person is a separate conversation.
+ * Parent messages for the active child: pick who to write to (the teachers who teach the child,
+ * the hostel warden for a hosteler or the transport manager for a day scholar, the Principal,
+ * the Super Admin, the Chairman), then chat. Each person is a separate conversation.
  */
 function relTime(iso?: string | null): string {
   if (!iso) return '';
@@ -100,7 +100,10 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
   const recent = contacts.filter((c) => c.lastAt).sort(byRecent);
   const quiet = contacts.filter((c) => !c.lastAt);
   const teachers = quiet.filter((c) => c.group === 'TEACHER');
-  const leaders = quiet.filter((c) => c.group !== 'TEACHER');
+  // The server sends the hostel warden for a hosteler and the transport manager for a day scholar.
+  const hostel = quiet.filter((c) => c.group === 'HOSTEL');
+  const transport = quiet.filter((c) => c.group === 'TRANSPORT');
+  const leaders = quiet.filter((c) => c.group !== 'TEACHER' && c.group !== 'HOSTEL' && c.group !== 'TRANSPORT');
 
   const renderRow = (c: any, i: number) => (
     <Pressable key={c.threadId} onPress={() => { setMeta({}); setOpen(c); }} style={[styles.row, i > 0 && styles.rowBorder]} accessibilityRole="button" accessibilityLabel={`Message ${c.name}, ${c.title}`}>
@@ -148,6 +151,18 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
                   <View style={styles.card}>
                     {teachers.length === 0 ? <T style={styles.empty}>No teacher is assigned to this class yet.</T> : teachers.map(renderRow)}
                   </View>
+                </>
+              )}
+              {hostel.length > 0 && (
+                <>
+                  <T style={styles.heading}>Hostel</T>
+                  <View style={styles.card}>{hostel.map(renderRow)}</View>
+                </>
+              )}
+              {transport.length > 0 && (
+                <>
+                  <T style={styles.heading}>Transport</T>
+                  <View style={styles.card}>{transport.map(renderRow)}</View>
                 </>
               )}
               {(leaders.length > 0 || recent.length === 0) && (

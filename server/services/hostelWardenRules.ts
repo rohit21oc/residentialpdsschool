@@ -11,6 +11,30 @@ export const MEALS: MealKind[] = ['BREAKFAST', 'LUNCH', 'DINNER'];
 /** Roles that open the warden portal. Admin tier may also read it (all hostels), but is checked separately. */
 export const WARDEN_ROLE = 'HOSTEL_WARDEN';
 
+/**
+ * Hostel ids a warden looks after: the hostel chosen on their staff record (id or name), plus any hostel whose own
+ * record names them as warden (by mobile number or by name). `user` is the login record, used when the staff record lacks a phone / name.
+ */
+export function hostelIdsOfWarden(
+  st: any,
+  user: any,
+  hostels: any[],
+  normalizePhone: (p?: string) => string
+): Set<string> {
+  const same = (x?: string, y?: string) => !!x && !!y && String(x).trim().toLowerCase() === String(y).trim().toLowerCase();
+  const ids = new Set<string>();
+  const assigned = st?.hostelAssignment?.hostelId || st?.hostelId;
+  if (assigned && hostels.some((h) => h.id === assigned)) ids.add(String(assigned));
+  const assignedName = st?.hostelAssignment?.hostelName || st?.hostelName;
+  if (assignedName) for (const h of hostels) if (same(h.name, assignedName)) ids.add(h.id);
+  const phone = normalizePhone(st?.phone || user?.phone || '');
+  for (const h of hostels) {
+    if (phone && normalizePhone(h.wardenPhone) === phone) ids.add(h.id);
+    else if (same(h.wardenName, st?.name || user?.name)) ids.add(h.id);
+  }
+  return ids;
+}
+
 /** A warden may correct a night up to this many days back; older nights need the Principal / admins. */
 export const WARDEN_CORRECTION_DAYS = 2;
 
