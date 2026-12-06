@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from '../components/ui/SafeArea';
 import { User, Student, ClassItem, AttendanceRecord } from '../types';
@@ -18,10 +19,13 @@ import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
 import { loadScopedPickers } from '../utils/teacherScope';
 import { classSectionNames } from '../utils/classSections';
 import { createSubmitGuard } from '../utils/submitGuard';
+import { rosterCache, pendingAttendance, attendanceUserKey, readCachedClasses, writeCachedClasses } from '../services/attendanceStore';
+import { PendingSave, classifySaveResult, createRequestId, entryFromServer, mergeServerMarks } from '../utils/rosterCache';
 import { istTime } from '../utils/attendanceCalendarModel';
 import {
   AttendanceMap,
   AttendanceStatus,
+  isAttendanceStatus as isValidStatus,
   buildInitialAttendance,
   buildAttendanceSubmission,
   countAttendance,
@@ -34,6 +38,64 @@ interface StudentAttendanceScreenProps {
   onOpenMenu?: () => void;
   onOpenProfile?: () => void;
 }
+
+const STATUS_BUTTONS: Array<{ status: AttendanceStatus; label: string; activeStyle: 'statusBtnPresentActive' | 'statusBtnAbsentActive' | 'statusBtnLateActive' | 'statusBtnLeaveActive' }> = [
+  { status: 'PRESENT', label: 'P', activeStyle: 'statusBtnPresentActive' },
+  { status: 'ABSENT', label: 'A', activeStyle: 'statusBtnAbsentActive' },
+  { status: 'LATE', label: 'L', activeStyle: 'statusBtnLateActive' },
+  { status: 'LEAVE', label: 'LV', activeStyle: 'statusBtnLeaveActive' },
+];
+
+interface StudentRowProps {
+  student: Student;
+  index: number;
+  status: AttendanceStatus | undefined;
+  isSaved: boolean;
+  inTime: string | undefined;
+  showSaveState: boolean;
+  onChange: (studentId: string, status: AttendanceStatus) => void;
+}
+
+/**
+ * One student of the register. Its props are plain values, so React.memo skips every row whose own mark did not
+ * change: tapping P/A on one student redraws one row, not the whole class.
+ */
+const StudentRow = React.memo(function StudentRow({ student, index, status, isSaved, inTime, showSaveState, onChange }: StudentRowProps) {
+  return (
+    <View style={styles.studentCard}>
+      <View style={styles.studentInfoCol}>
+        <View style={styles.rollBadge}>
+          <Text style={styles.rollText}>{student.rollNumber || String(index + 1).padStart(2, '0')}</Text>
+        </View>
+        <View style={styles.studentDetails}>
+          <Text style={styles.studentName} numberOfLines={1}>
+            {student.name}
+          </Text>
+          <Text style={styles.studentMeta}>
+            Adm: {student.admissionNumber} • Roll: {student.rollNumber || 'N/A'}
+          </Text>
+          {showSaveState && (
+            <Text style={{ fontSize: 11, fontWeight: '700', marginTop: 2, color: !status ? '#B54708' : '#64748B' }}>
+              {!status ? 'Not marked' : isSaved ? `Saved${inTime && (status === 'PRESENT' || status === 'LATE') ? ` • In ${inTime}` : ''}` : 'Not saved yet'}
+            </Text>
+          )}
+        </View>
+      </View>
+      <View style={styles.statusGroup}>
+        {STATUS_BUTTONS.map((b) => (
+          <TouchableOpacity
+            key={b.status}
+            style={[styles.statusBtn, status === b.status && (styles as any)[b.activeStyle]]}
+            onPress={() => onChange(student.id, b.status)}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.statusBtnText, status === b.status && styles.statusBtnTextActive]}>{b.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
+});
 
 export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = ({
   user,
@@ -71,30 +133,65 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     return m;
   };
   const [savedLoadFailed, setSavedLoadFailed] = useState(false);
+  // Marks saved on this phone because the internet was down; sent automatically later.
+  const [pending, setPending] = useState<PendingSave | null>(null);
+  const [offlineNote, setOfflineNote] = useState('');
+  const userKey = attendanceUserKey(user);
+  // Staff use the one-request roster; students / parents keep the existing own-record screens.
+  const useRoster = !isStudentOrParent;
+  const touched = useRef<Set<string>>(new Set());
+  const classIdRef = useRef('');
+  const attendanceMapRef = useRef<AttendanceMap>({});
+  const flushing = useRef(false);
   const loadSeq = useRef(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const submitGuard = useRef(createSubmitGuard()).current;
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-
-  // 1. Load active classes
+  attendanceMapRef.current = attendanceMap;
   useEffect(() => {
+    classIdRef.current = selectedClassId;
+  }, [selectedClassId]);
+
+  // 1. Load active classes: the list saved on this phone opens at once, the server list refreshes it.
+  useEffect(() => {
+    let alive = true;
+    const apply = (list: ClassItem[]) => {
+      setClasses(list);
+      const cur = classIdRef.current;
+      if (cur && list.some((c) => c.id === cur || c.name === cur)) return;
+      const first = list[0];
+      classIdRef.current = first.id || first.name;
+      setSelectedClassId(first.id || first.name);
+      setSelectedSection(classSectionNames(first)[0] || 'A');
+    };
     const fetchClasses = async () => {
+      let hadSaved = false;
+      if (useRoster) {
+        const saved = await readCachedClasses(userKey);
+        if (alive && saved && saved.length > 0) {
+          hadSaved = true;
+          apply(saved as ClassItem[]);
+        }
+      }
       try {
         const res = await loadScopedPickers(user, false, true);
+        if (!alive) return;
         if (!res.ok) {
-          setFeedback({ type: 'error', message: res.error || 'Could not load your classes. Please try again.' });
+          if (hadSaved) setOfflineNote('No connection - showing the classes saved on this phone.');
+          else setFeedback({ type: 'error', message: res.error || 'Could not load your classes. Please try again.' });
+          return;
         }
-        if (res.ok && res.classes.length === 0 && user.role === 'TEACHER') {
+        if (res.classes.length === 0 && user.role === 'TEACHER') {
+          setClasses([]);
+          if (useRoster) void writeCachedClasses(userKey, []);
           setFeedback({ type: 'error', message: 'You are not assigned as Class Incharge of any class, so attendance cannot be marked. Please contact the administrator.' });
+          return;
         }
-        if (res.ok && res.classes.length > 0) {
-          setClasses(res.classes);
-          // Set initial class
-          const firstClass = res.classes[0];
-          setSelectedClassId(firstClass.id || firstClass.name);
-          setSelectedSection(classSectionNames(firstClass)[0] || 'A');
+        if (res.classes.length > 0) {
+          apply(res.classes);
+          if (useRoster) void writeCachedClasses(userKey, res.classes);
         }
       } catch (err) {
         console.warn('[Attendance] Error fetching classes:', err);
@@ -102,6 +199,9 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     };
 
     fetchClasses();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // Sections of the chosen class, straight from Academics (no fixed A/B/C): all of them for the office, the
@@ -115,49 +215,121 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     if (!currentSections.includes(String(selectedSection).toUpperCase())) setSelectedSection(currentSections[0]);
   }, [currentSections, selectedSection]);
 
-  // 2. Load students & existing attendance for selected class, section & date
-  const loadClassAttendance = async () => {
-    if (!selectedClassId) return;
+  // Overlay marks the teacher saved offline (not sent yet) on top of what the screen shows.
+  const withPending = (map: AttendanceMap, waiting: PendingSave | null): AttendanceMap => {
+    if (!waiting) return map;
+    const out: AttendanceMap = { ...map };
+    for (const r of waiting.records) if (isValidStatus(r.status)) out[r.studentId] = r.status as AttendanceStatus;
+    return out;
+  };
 
+  // The previous way (all students + attendance, two requests). Still used for students / parents and when the
+  // server is an older version without the roster endpoint.
+  const loadLegacy = async (seq: number) => {
+    const [studentsRes, attRes] = await Promise.all([
+      apiService.getAllStudents({ classId: selectedClassId, status: 'ACTIVE' }),
+      apiService.getAttendance({ classId: selectedClassId, section: selectedSection, date: selectedDate }),
+    ]);
+    if (seq !== loadSeq.current) return;
+    if (!studentsRes.ok) {
+      setStudents([]);
+      setFeedback({ type: 'error', message: studentsRes.error || 'Could not load the class roster. Pull down to retry.' });
+      return;
+    }
+    const enrolled: Student[] = rosterForClassSection(studentsRes.data, selectedClassId, selectedSection);
+    setStudents(enrolled);
+    if (!attRes.ok) {
+      // Saved records unknown: block submit so they cannot be overwritten blindly.
+      setSavedLoadFailed(true);
+      setFeedback({ type: 'error', message: 'Could not load saved attendance for this date. Pull down to retry.' });
+    } else {
+      const seeded = buildInitialAttendance(enrolled, attRes.data || []);
+      setAttendanceMap(seeded.map);
+      setSavedIds(seeded.savedIds);
+      setInTimes(timesFrom(attRes.data || []));
+    }
+  };
+
+  // 2. Load students & existing attendance for the selected class, section & date.
+  // Cache-first: the roster saved on this phone is on screen at once; one request then brings the server's
+  // version (or just "unchanged"). Marks the teacher already touched are never overwritten by the refresh.
+  const loadClassAttendance = async (opts: { fromRefresh?: boolean } = {}) => {
+    if (!selectedClassId) return;
     // Ignore responses of older loads and never show the previous selection's marks.
     const seq = ++loadSeq.current;
-    setLoading(true);
+    const classId = selectedClassId;
+    const section = selectedSection;
+    const date = selectedDate;
     setFeedback(null);
-    setAttendanceMap({});
-    setSavedIds([]);
     setSavedLoadFailed(false);
+    setOfflineNote('');
+    touched.current = new Set();
 
     try {
-      // The roster and the saved records for the date are independent, so they are requested together
-      // (they used to run one after the other). EVERY ACTIVE student of the class is fetched (server-filtered, all pages).
-      const [studentsRes, attRes] = await Promise.all([
-        apiService.getAllStudents({ classId: selectedClassId, status: 'ACTIVE' }),
-        apiService.getAttendance({
-          classId: selectedClassId,
-          section: selectedSection,
-          date: selectedDate,
-        }),
-      ]);
-      if (seq !== loadSeq.current) return;
-      if (!studentsRes.ok) {
-        setStudents([]);
-        setFeedback({ type: 'error', message: studentsRes.error || 'Could not load the class roster. Pull down to retry.' });
+      if (!useRoster) {
+        setLoading(true);
+        setAttendanceMap({});
+        setSavedIds([]);
+        await loadLegacy(seq);
         return;
       }
-      const enrolled: Student[] = rosterForClassSection(studentsRes.data, selectedClassId, selectedSection);
+
+      const [cached, waiting] = await Promise.all([
+        opts.fromRefresh ? Promise.resolve(null) : rosterCache.read(userKey, classId, section, date),
+        pendingAttendance.get(userKey, classId, section, date),
+      ]);
+      if (seq !== loadSeq.current) return;
+      setPending(waiting);
+      if (cached) {
+        const seeded = buildInitialAttendance(cached.students, cached.attendance as any);
+        setStudents(cached.students as unknown as Student[]);
+        setAttendanceMap(withPending(seeded.map, waiting));
+        setSavedIds(seeded.savedIds);
+        setInTimes(timesFrom(cached.attendance));
+        setLoading(false);
+      } else {
+        setLoading(true);
+        setStudents([]);
+        setAttendanceMap(withPending({}, waiting));
+        setSavedIds([]);
+      }
+
+      const res = await apiService.getAttendanceRoster({ classId, section, date, rev: cached?.rev || undefined });
       if (seq !== loadSeq.current) return;
 
-      setStudents(enrolled);
-      if (!attRes.ok) {
-        // Saved records unknown: block submit so they cannot be overwritten blindly.
-        setSavedLoadFailed(true);
-        setFeedback({ type: 'error', message: 'Could not load saved attendance for this date. Pull down to retry.' });
-      } else {
-        const seeded = buildInitialAttendance(enrolled, attRes.data || []);
-        setAttendanceMap(seeded.map);
-        setSavedIds(seeded.savedIds);
-        setInTimes(timesFrom(attRes.data || []));
+      if (res.ok && res.unchanged) {
+        void flushPending();
+        return;
       }
+      if (res.ok && res.data) {
+        const d = res.data;
+        const merged = mergeServerMarks(attendanceMapRef.current, d.attendance, d.students, touched.current);
+        setStudents(d.students as unknown as Student[]);
+        setAttendanceMap(withPending(merged.map as AttendanceMap, waiting));
+        setSavedIds(merged.savedIds);
+        setInTimes(timesFrom(d.attendance));
+        void rosterCache.write(userKey, entryFromServer(d));
+        void flushPending();
+        return;
+      }
+      if (res.status === 404 || res.status === 405) {
+        // Older server without the roster endpoint.
+        await loadLegacy(seq);
+        return;
+      }
+      if (res.status === 0 || res.status >= 500) {
+        if (cached) setOfflineNote('No connection - showing the register saved on this phone.');
+        else {
+          setSavedLoadFailed(true);
+          setFeedback({ type: 'error', message: res.error || 'Could not load the class roster. Pull down to retry.' });
+        }
+        return;
+      }
+      // Refused (for example no longer Class Incharge): never keep showing an old list.
+      setStudents([]);
+      setAttendanceMap({});
+      setSavedIds([]);
+      setFeedback({ type: 'error', message: res.error || 'Could not load the class roster.' });
     } catch {
       setFeedback({ type: 'error', message: 'Network error loading student attendance.' });
     } finally {
@@ -174,17 +346,73 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     }
   }, [selectedClassId, selectedSection, selectedDate]);
 
+  // Sends marks that were saved on the phone while the internet was down. Every attempt carries the same requestId,
+  // so a resend can never save a class twice.
+  const flushPending = useCallback(async () => {
+    if (!useRoster || flushing.current) return;
+    flushing.current = true;
+    try {
+      const list = await pendingAttendance.list(userKey);
+      for (const p of list) {
+        const res = await apiService.saveAttendance(
+          { records: p.records, date: p.date, classId: p.classId, section: p.section, requestId: p.requestId },
+          { quick: true }
+        );
+        const outcome = classifySaveResult(res);
+        if (outcome === 'QUEUE') break; // still offline: keep it and try again later
+        await pendingAttendance.remove(userKey, p);
+        const isOpen = p.classId === classIdRef.current;
+        if (outcome === 'SAVED') {
+          void rosterCache.write(userKey, {
+            classId: p.classId,
+            section: p.section,
+            date: p.date,
+            rev: '',
+            students: (await rosterCache.read(userKey, p.classId, p.section, p.date))?.students || [],
+            attendance: (res.records || []).map((r: any) => ({ studentId: r.studentId, status: r.status, remarks: r.remarks, checkInTime: r.checkInTime, markedAt: r.markedAt })),
+          });
+          if (isOpen) {
+            setPending(null);
+            setSavedIds(p.records.map((r) => r.studentId));
+            setInTimes(timesFrom(res.records || []));
+            setFeedback({ type: 'success', message: `Attendance saved earlier without internet has now been sent (${p.records.length} students, ${p.date}).` });
+          }
+        } else {
+          if (isOpen) setPending(null);
+          setFeedback({ type: 'error', message: `Saved attendance for ${p.date} could not be sent: ${res.error || 'refused by the server'}. Please mark it again.` });
+        }
+      }
+    } catch {
+      /* try again on the next trigger */
+    } finally {
+      flushing.current = false;
+    }
+  }, [userKey, useRoster]);
+
+  useEffect(() => {
+    if (!useRoster) return;
+    void flushPending();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void flushPending();
+    });
+    const timer = setInterval(() => void flushPending(), 30000);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, [flushPending, useRoster]);
+
   const handleRefresh = () => {
     setRefreshing(true);
-    loadClassAttendance();
+    void flushPending();
+    loadClassAttendance({ fromRefresh: true });
   };
 
-  const handleStatusChange = (studentId: string, status: AttendanceStatus) => {
-    setAttendanceMap((prev) => ({
-      ...prev,
-      [studentId]: status,
-    }));
-  };
+  // Stable identity: the memoised rows are not redrawn because the screen redrew.
+  const handleStatusChange = useCallback((studentId: string, status: AttendanceStatus) => {
+    touched.current.add(studentId);
+    setAttendanceMap((prev) => (prev[studentId] === status ? prev : { ...prev, [studentId]: status }));
+  }, []);
 
   // A scan was saved on the server: show it in the open register, keeping other unsaved choices.
   const handleScanMarked = (r: AttendanceScanResult) => {
@@ -197,6 +425,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     const updated: AttendanceMap = {};
     students.forEach((s) => {
       updated[s.id] = status;
+      touched.current.add(s.id);
     });
     setAttendanceMap(updated);
   };
@@ -231,28 +460,54 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       status,
       remarks: '',
     }));
+    // One bulk request for the whole class. The requestId makes a resend (slow network, timeout) harmless.
+    const requestId = createRequestId();
 
     try {
-      const res = await apiService.saveAttendance({
-        records,
-        date: selectedDate,
-        classId: selectedClassId,
-        section: selectedSection,
-      });
+      const res = await apiService.saveAttendance(
+        { records, date: selectedDate, classId: selectedClassId, section: selectedSection, requestId },
+        { quick: useRoster }
+      );
+      const outcome = useRoster ? classifySaveResult(res) : res.ok && res.success ? 'SAVED' : 'REJECTED';
 
-      if (!res.ok || !res.success) {
-        setFeedback({
-          type: 'error',
-          message: res.error || 'Failed to record attendance. Please check permissions.',
-        });
-      } else {
+      if (outcome === 'SAVED') {
         setSavedIds(records.map((r) => r.studentId));
-        void apiService.getAttendance({ classId: selectedClassId, section: selectedSection, date: selectedDate }).then((a) => {
-          if (a.ok) setInTimes(timesFrom(a.data || []));
-        });
+        setPending(null);
+        touched.current = new Set();
+        // The answer already carries every saved record with its time: no extra request.
+        if (res.records) {
+          setInTimes(timesFrom(res.records));
+          if (useRoster) {
+            void rosterCache.write(userKey, {
+              classId: selectedClassId,
+              section: selectedSection,
+              date: selectedDate,
+              rev: '',
+              students: students.map((s) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber, admissionNumber: s.admissionNumber })),
+              attendance: res.records.map((r: any) => ({ studentId: r.studentId, status: r.status, remarks: r.remarks, checkInTime: r.checkInTime, markedAt: r.markedAt })),
+            });
+          }
+        }
         setFeedback({
           type: 'success',
           message: `Attendance saved successfully for ${records.length} students on ${selectedDate}.`,
+        });
+      } else if (outcome === 'QUEUE') {
+        // No answer from the server: keep the marks on the phone and send them when the internet is back.
+        const waiting: PendingSave = {
+          requestId,
+          classId: selectedClassId,
+          section: selectedSection,
+          date: selectedDate,
+          records: records.map((r) => ({ studentId: r.studentId, status: r.status, remarks: '' })),
+          createdAt: Date.now(),
+        };
+        await pendingAttendance.put(userKey, waiting);
+        setPending(waiting);
+      } else {
+        setFeedback({
+          type: 'error',
+          message: res.error || 'Failed to record attendance. Please check permissions.',
         });
       }
     } catch {
@@ -264,12 +519,13 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   };
 
   // Metrics for current sheet
-  const counts = countAttendance(students, attendanceMap);
+  const counts = useMemo(() => countAttendance(students, attendanceMap), [students, attendanceMap]);
   const presentCount = counts.present;
   const absentCount = counts.absent;
   const lateCount = counts.late;
   const leaveCount = counts.leave;
   const canSubmit = !saving && !savedLoadFailed && counts.unmarked === 0;
+  const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -393,6 +649,19 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           </View>
         )}
 
+        {pending && (
+          <View style={[styles.feedbackBox, { backgroundColor: '#FFFAEB', borderColor: '#FEDF89' }]}>
+            <Text style={[styles.feedbackText, { color: '#B54708' }]}>
+              ⏳ No internet: this attendance is saved on your phone and will be sent automatically when you are online. Do not mark it again.
+            </Text>
+          </View>
+        )}
+        {!!offlineNote && (
+          <View style={[styles.feedbackBox, { backgroundColor: '#EFF6FF', borderColor: '#B2DDFF' }]}>
+            <Text style={[styles.feedbackText, { color: '#175CD3' }]}>{offlineNote}</Text>
+          </View>
+        )}
+
         {/* Status Feedback Banner */}
         {feedback && (
           <View
@@ -428,109 +697,18 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
               Enrolled Students ({students.length})
             </Text>
 
-            {students.map((student, idx) => {
-              const currentStatus = attendanceMap[student.id];
-              const isSaved = savedIds.includes(student.id);
-
-              return (
-                <View key={student.id || idx} style={styles.studentCard}>
-                  {/* Left: Roll & Info */}
-                  <View style={styles.studentInfoCol}>
-                    <View style={styles.rollBadge}>
-                      <Text style={styles.rollText}>{student.rollNumber || String(idx + 1).padStart(2, '0')}</Text>
-                    </View>
-                    <View style={styles.studentDetails}>
-                      <Text style={styles.studentName} numberOfLines={1}>
-                        {student.name}
-                      </Text>
-                      <Text style={styles.studentMeta}>
-                        Adm: {student.admissionNumber} • Roll: {student.rollNumber || 'N/A'}
-                      </Text>
-                      {!isStudentOrParent && (
-                        <Text style={{ fontSize: 11, fontWeight: '700', marginTop: 2, color: !currentStatus ? '#B54708' : '#64748B' }}>
-                          {!currentStatus ? 'Not marked' : isSaved ? `Saved${inTimes[student.id] && (currentStatus === 'PRESENT' || currentStatus === 'LATE') ? ` • In ${inTimes[student.id]}` : ''}` : 'Not saved yet'}
-                        </Text>
-                      )}
-                    </View>
-                  </View>
-
-                  {/* Right: Status Toggle Buttons */}
-                  <View style={styles.statusGroup}>
-                    <TouchableOpacity
-                      style={[
-                        styles.statusBtn,
-                        currentStatus === 'PRESENT' && styles.statusBtnPresentActive,
-                      ]}
-                      onPress={() => handleStatusChange(student.id, 'PRESENT')}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.statusBtnText,
-                          currentStatus === 'PRESENT' && styles.statusBtnTextActive,
-                        ]}
-                      >
-                        P
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.statusBtn,
-                        currentStatus === 'ABSENT' && styles.statusBtnAbsentActive,
-                      ]}
-                      onPress={() => handleStatusChange(student.id, 'ABSENT')}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.statusBtnText,
-                          currentStatus === 'ABSENT' && styles.statusBtnTextActive,
-                        ]}
-                      >
-                        A
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.statusBtn,
-                        currentStatus === 'LATE' && styles.statusBtnLateActive,
-                      ]}
-                      onPress={() => handleStatusChange(student.id, 'LATE')}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.statusBtnText,
-                          currentStatus === 'LATE' && styles.statusBtnTextActive,
-                        ]}
-                      >
-                        L
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.statusBtn,
-                        currentStatus === 'LEAVE' && styles.statusBtnLeaveActive,
-                      ]}
-                      onPress={() => handleStatusChange(student.id, 'LEAVE')}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.statusBtnText,
-                          currentStatus === 'LEAVE' && styles.statusBtnTextActive,
-                        ]}
-                      >
-                        LV
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              );
-            })}
+            {students.map((student, idx) => (
+              <StudentRow
+                key={student.id || idx}
+                student={student}
+                index={idx}
+                status={attendanceMap[student.id]}
+                isSaved={savedSet.has(student.id)}
+                inTime={inTimes[student.id]}
+                showSaveState={!isStudentOrParent}
+                onChange={handleStatusChange}
+              />
+            ))}
 
             {students.length === 0 && (
               <View style={styles.emptyCard}>

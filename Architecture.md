@@ -763,3 +763,9 @@ One endpoint serves the website and the mobile app: `POST /api/auth/login`. A mi
 - **Status is no longer editable through `PUT /api/students/:id`** (HTTP 400, `USE_STATUS_ACTION`); `PATCH /api/students/:id/status` stays for older clients and now needs a reason.
 - **Operations:** fee generation (`runAutomatedMonthlyFeeGeneration`, bulk and single monthly generation) uses `canStudentDo(student, 'feeGeneration')`; attendance writes and the ID-card scan use `canStudentDo(student, 'attendance')`; hostel beds are released for `RELEASING_STATUSES`.
 - Full description: `docs/STUDENT_STATUS.md`.
+
+## 16. Teacher Attendance Loading & Saving (Phase 70)
+- **Roster endpoint:** `GET /api/attendance/roster?classId&section&date[&rev]` (`server/routes/attendanceRosterRoutes.ts`, pure rules in `server/services/attendanceRoster.ts`). Teachers only for the section they are Class Incharge of; office roles for any class; students / parents 403. Eligible = `canStudentDo(student, 'attendance')`. `rev` = hash of the roster + marks; an equal `rev` answers `{unchanged:true}`.
+- **Bulk save:** `POST /api/attendance` runs per class + section + date through a `KeyedMutex`; `requestId` (8-80 chars) is remembered for 10 minutes (`IdempotencyStore`) and a repeat returns the first answer with `duplicate:true`. `data/attendance.json` is not rewritten when the database is connected in production.
+- **Mobile:** `utils/rosterCache.ts` (cache, send-later queue, outcome rules), `services/attendanceStore.ts` (expo-secure-store, chunked), `screens/StudentAttendanceScreen.tsx` (cache-first load, memoised rows, offline queue). Rosters are wiped with the session; only student ids + marks stay in the send-later queue.
+- Full description and measurements: `docs/ATTENDANCE_PERFORMANCE.md`.

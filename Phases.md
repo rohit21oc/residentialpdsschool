@@ -919,3 +919,11 @@
 - **Operations:** Suspended students keep being billed and keep the hostel bed but cannot attend; Withdrawn, Inactive, Graduated and Transferred stop attendance and fee generation and release the bed and van seat. Nothing is deleted.
 - **Counts:** per-status chips on the Students page, "Students by status" on the Dashboard, `statusCounts` in `/api/dashboard` and `/api/students/stats`.
 - **Tests:** `npm run verify:student-status` (rules, RBAC, validation, approval, history, enrollments, re-admission, expiry, no data deleted). The `verify-erp-core-audit` status checks now send a reason. Details: `docs/STUDENT_STATUS.md`.
+
+
+## Phase 70 — Teacher attendance: faster loading, one-request roster, safe bulk save
+- **Cause:** every class save rewrote the whole `data/attendance.json` twice (156 / 380 / 592 ms of blocked event loop at 20k / 60k / 120k rows, measured), two saves for one class day could interleave into duplicates, and the register needed several requests with a per-student permission check over the whole school.
+- **Server:** `GET /api/attendance/roster` (eligible students + saved marks for the day, one request, same RBAC as saving, `rev` → `unchanged`); `POST /api/attendance` is serialised per class + section + date and idempotent with `requestId`; the JSON snapshot is skipped when the database is connected in production.
+- **App:** cache-first roster (secure store, chunked, 6 sections per teacher, wiped on logout), background sync that never overwrites touched marks, memoised student rows, one bulk save, offline queue that resends with the same `requestId`. Fallback to the old two-request load for older servers. No Android build / dependency change.
+- **Tests:** `verify:attendance-roster`, `verify:attendance-roster-api` (22 checks, local server), mobile `verify-attendance-roster-cache` (in `test:offline`). Details and measurements: `docs/ATTENDANCE_PERFORMANCE.md`.
+- **Not measured here:** MilesWeb / MongoDB latency and real-phone behaviour — test on a device before release.
