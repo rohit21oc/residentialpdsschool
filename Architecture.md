@@ -753,3 +753,13 @@ One endpoint serves the website and the mobile app: `POST /api/auth/login`. A mi
 * **Access matrix:** HOSTEL_WARDEN — own hostel(s) only: dashboard view, students view, night attendance mark + correct (2 days, audited), alerts raise/resolve, mess manage, leave view + forward. Admin tier — all hostels, same plus older corrections; approval stays in `PUT /api/student-leaves/:id/status`. Everyone else — 403.
 * **Support staff:** `SUPPORT_STAFF` in `PortalStaffRole`, `UserRole` (web + mobile), `ROLE_HIERARCHY` (5), no permissions; login refused in the login route, `getAuthContext` and `isAuthEntityDisabled`.
 
+
+
+## 15. Student Status Management (Phase 69)
+
+- **Rules** live in `src/utils/studentStatus.ts` (statuses, allowed changes, form validation, what each status allows) and are shared by the server and the web app. Permissions: `src/utils/studentStatusAccess.ts`.
+- **Service and API:** `server/routes/studentStatusRoutes.ts` (`registerStudentStatusRoutes`, registered in `server.ts` before the generic `/api/students/:id` routes). In-memory `Store`s written through to MongoDB, same pattern as the engagement routes.
+- **Collections (3 new):** `student_status_history` (append-only), `student_enrollments` (session-wise, separate from the profile), `student_status_requests` (approval queue). The `students` document gains `statusEffectiveDate`, `statusReason`, `statusChangedAt`, `suspension`, `transferDetails`.
+- **Status is no longer editable through `PUT /api/students/:id`** (HTTP 400, `USE_STATUS_ACTION`); `PATCH /api/students/:id/status` stays for older clients and now needs a reason.
+- **Operations:** fee generation (`runAutomatedMonthlyFeeGeneration`, bulk and single monthly generation) uses `canStudentDo(student, 'feeGeneration')`; attendance writes and the ID-card scan use `canStudentDo(student, 'attendance')`; hostel beds are released for `RELEASING_STATUSES`.
+- Full description: `docs/STUDENT_STATUS.md`.

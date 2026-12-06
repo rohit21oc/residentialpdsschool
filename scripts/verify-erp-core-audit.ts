@@ -245,10 +245,10 @@ async function main() {
 
       const badStatus = await call('PATCH', `/api/students/${encodeURIComponent(dbDoc.id)}/status`, admin, { status: 'BANANA' });
       check('Unknown student status is rejected', badStatus.status === 400, `HTTP ${badStatus.status}`);
-      const goodStatus = await call('PATCH', `/api/students/${encodeURIComponent(dbDoc.id)}/status`, admin, { status: 'INACTIVE' });
+      const goodStatus = await call('PATCH', `/api/students/${encodeURIComponent(dbDoc.id)}/status`, admin, { status: 'INACTIVE', reason: 'Audit check' });
       const afterStatus = await db.collection('students').findOne({ id: dbDoc.id });
       check('Status change persists in MongoDB', goodStatus.status === 200 && afterStatus?.status === 'INACTIVE', `HTTP ${goodStatus.status}, db=${afterStatus?.status}`);
-      await call('PATCH', `/api/students/${encodeURIComponent(dbDoc.id)}/status`, admin, { status: 'ACTIVE' });
+      await call('PATCH', `/api/students/${encodeURIComponent(dbDoc.id)}/status`, admin, { status: 'ACTIVE', reason: 'Audit check done' });
 
       const teacherDelete = await call('DELETE', `/api/students/${encodeURIComponent(dbDoc.id)}`, teacher);
       check('Teachers cannot delete students', teacherDelete.status === 403, `HTTP ${teacherDelete.status}`);

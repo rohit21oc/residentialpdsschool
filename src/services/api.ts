@@ -40,6 +40,11 @@ import {
   StaffPayrollRecord,
   Student,
   StudentStatus,
+  StudentStatusChangeForm,
+  StudentStatusRequest,
+  StudentStatusFeeNotes,
+  StudentStatusCounts,
+  StudentStatusHistoryBundle,
   StudyMaterial,
   Subject,
   TeacherStaff,
@@ -2965,41 +2970,90 @@ class SchoolApiService {
     return serverSaved;
   }
 
-  /** Changes a student's status and waits for the server to save it. Throws with the server's message on failure. */
-  async changeStudentStatusAsync(id: string, status: StudentStatus, reason?: string, effectiveDate?: string): Promise<Student> {
+  /**
+   * Changes a student's status through the status workflow and waits for the server.
+   * Resolves with `applied: true` and the updated student, or `applied: false` when the change was sent
+   * for approval. Throws with the server's message when it is refused.
+   */
+  async changeStudentStatusAsync(
+    id: string,
+    input: StudentStatusChangeForm
+  ): Promise<{ applied: boolean; student?: Student; request?: StudentStatusRequest; fees?: StudentStatusFeeNotes; message?: string }> {
     const student = this.getStudentById(id);
     if (!student) throw new Error('Student not found');
-    const previousStatus = student.status;
-    const dateStr = effectiveDate || new Date().toISOString().substring(0, 10);
-    const newActivity = {
-      id: `act-${Date.now()}`,
-      timestamp: dateStr,
-      title: `Status Changed to ${status}`,
-      description: reason
-        ? `Status changed from ${previousStatus} to ${status}. Reason: ${reason}`
-        : `Status changed from ${previousStatus} to ${status}`,
-      category: 'STATUS' as const,
-      performedBy: getStoredUser()?.name || 'Administration',
-    };
+    return this.postStatusAction(`/api/students/${encodeURIComponent(student.id)}/status-change`, input);
+  }
+
+  /** Re-admits a withdrawn, graduated, transferred or inactive student into a class and session (opens a new enrollment). */
+  async readmitStudentAsync(
+    id: string,
+    input: { reason: string; effectiveDate: string; classId: string; section: string; academicSession: string; remarks?: string; rollNumber?: string }
+  ): Promise<{ applied: boolean; student?: Student; request?: StudentStatusRequest; message?: string }> {
+    return this.postStatusAction(`/api/students/${encodeURIComponent(id)}/readmit`, input);
+  }
+
+  private async postStatusAction(path: string, body: unknown): Promise<any> {
     let res: Response;
     try {
-      res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(student.id)}/status`), {
-        method: 'PATCH',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ status }),
-      });
+      res = await fetch(getApiUrl(path), { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(body) });
     } catch {
       throw new Error('Could not reach the school server. The status was not changed.');
     }
-    const body: any = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(body?.error || `Could not change the status (HTTP ${res.status}).`);
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error || `Could not change the status (HTTP ${res.status}).`);
+    if (json.applied && json.student) {
+      const idx = this.cache.students.findIndex((s) => s.id === json.student.id);
+      if (idx !== -1) this.cache.students[idx] = { ...this.cache.students[idx], ...json.student };
+      this.persist();
     }
-    // Status is saved; record the history entry on the profile.
-    return this.updateStudentAsync(student.id, {
-      status,
-      activityHistory: [newActivity, ...(student.activityHistory || [])],
+    return { applied: !!json.applied, student: json.student, request: json.request, fees: json.fees, message: json.message };
+  }
+
+  /** Status history, session-wise enrollments and any pending request for one student. */
+  async getStudentStatusHistory(id: string): Promise<StudentStatusHistoryBundle> {
+    const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}/status-history`), { headers: getAuthHeaders() });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error || `Could not load the status history (HTTP ${res.status}).`);
+    return json as StudentStatusHistoryBundle;
+  }
+
+  /** Counts per status from the server (current session unless `academicSession` is given). */
+  async getStudentStatusSummary(params: { academicSession?: string; classId?: string } = {}): Promise<{ counts: StudentStatusCounts; pendingRequests: number } | null> {
+    const q = new URLSearchParams();
+    if (params.academicSession) q.set('academicSession', params.academicSession);
+    if (params.classId) q.set('classId', params.classId);
+    try {
+      const res = await fetch(getApiUrl(`/api/students/status-summary${q.toString() ? `?${q}` : ''}`), { headers: getAuthHeaders() });
+      if (!res.ok) return null;
+      const json: any = await res.json();
+      return { counts: json.counts, pendingRequests: json.pendingRequests || 0 };
+    } catch {
+      return null;
+    }
+  }
+
+  async getStatusRequests(state = 'PENDING'): Promise<StudentStatusRequest[]> {
+    const res = await fetch(getApiUrl(`/api/student-status/requests?state=${encodeURIComponent(state)}`), { headers: getAuthHeaders() });
+    if (!res.ok) return [];
+    const json: any = await res.json().catch(() => ({}));
+    return json.requests || [];
+  }
+
+  /** Approve or reject a waiting request. A student's cached record is refreshed when it is applied. */
+  async decideStatusRequest(requestId: string, decision: 'approve' | 'reject' | 'cancel', remarks?: string): Promise<Student | undefined> {
+    const res = await fetch(getApiUrl(`/api/student-status/requests/${encodeURIComponent(requestId)}/${decision}`), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ remarks }),
     });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error || `Could not ${decision} the request (HTTP ${res.status}).`);
+    if (json.student) {
+      const idx = this.cache.students.findIndex((s) => s.id === json.student.id);
+      if (idx !== -1) this.cache.students[idx] = { ...this.cache.students[idx], ...json.student };
+      this.persist();
+    }
+    return json.student;
   }
 
   /**
@@ -3275,38 +3329,9 @@ class SchoolApiService {
     return [];
   }
 
-  changeStudentStatus(id: string, status: StudentStatus, reason?: string, effectiveDate?: string): Student {
-    const student = this.getStudentById(id);
-    if (!student) throw new Error('Student not found');
-    
-    const previousStatus = student.status;
-    const dateStr = effectiveDate || new Date().toISOString().substring(0, 10);
-    const desc = reason
-      ? `Status transitioned from ${previousStatus} to ${status}. Reason: ${reason}`
-      : `Status transitioned from ${previousStatus} to ${status}`;
-
-    const newActivity = {
-      id: `act-${Date.now()}`,
-      timestamp: dateStr,
-      title: `Status Changed to ${status}`,
-      description: desc,
-      category: 'STATUS' as const,
-      performedBy: 'Administration',
-    };
-
-    const updatedHistory = [newActivity, ...(student.activityHistory || [])];
-
-    // Background sync status to server
-    fetch(getApiUrl(`/api/students/${encodeURIComponent(student.id)}/status`), {
-      method: 'PATCH',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ status }),
-    }).catch(() => {});
-
-    return this.updateStudent(id, {
-      status,
-      activityHistory: updatedHistory,
-    });
+  /** Removed: status changes need a reason, approval and a server record. Use changeStudentStatusAsync. */
+  changeStudentStatus(_id: string, _status: StudentStatus): never {
+    throw new Error('Use changeStudentStatusAsync: a status change needs a reason and is recorded by the server.');
   }
 
   deleteStudent(id: string): boolean {

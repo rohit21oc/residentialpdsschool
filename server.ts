@@ -84,6 +84,8 @@ import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { registerHostelWardenRoutes } from './server/routes/hostelWardenRoutes.ts';
 import { registerAuditArchiveRoutes } from './server/routes/auditArchiveRoutes.ts';
+import { registerStudentStatusRoutes, buildStatusActor } from './server/routes/studentStatusRoutes.ts';
+import { canStudentDo, countByStatus, RELEASING_STATUSES } from './src/utils/studentStatus.ts';
 import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
 import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
@@ -8079,6 +8081,8 @@ async function startServer() {
         total: students.length,
         active: activeStudents.length,
         inactive: students.filter((s) => s.status !== 'ACTIVE').length,
+        // Separate counts per status for the current session (Active, Suspended, Withdrawn, Inactive, Graduated, Transferred).
+        statusCounts: countByStatus(students.filter((s) => inCurrentSession(s, currentSession)), todayIstServer()),
         // Hostellers = students holding a bed (same rule as the Hostel section).
         hostel: countHostellers(activeStudents),
         dayScholars: activeStudents.length - countHostellers(activeStudents),
@@ -9263,13 +9267,39 @@ async function startServer() {
     return String(maxRoll + 1);
   }
 
+  // Student status management: statuses, confirmation form rules, approval, status history, session-wise
+  // enrollments, re-admission and suspension expiry (server/routes/studentStatusRoutes.ts).
+  // Registered before the generic /api/students/:id routes so /status-summary and /status-history match here first.
+  const studentStatus = registerStudentStatusRoutes(app, {
+    requireAuth,
+    getActor: (req) => buildStatusActor((req as any).currentUser),
+    getStudents: () => students,
+    getClasses: () => classes,
+    getFeeLedgers: () => feeLedgers,
+    today: () => todayIstServer(),
+    updateStudentInDb: (id, patch) => mongoService.updateStudent(id, patch as any),
+    isDbConnected: () => mongoService.isConnected(),
+    persistStudents: () => persistentStorage.saveStudentsToDisk(students),
+    stripSecrets: (st) => stripStudentSecrets(st),
+    // A student who is no longer enrolled leaves the hostel bed and the van list at once.
+    releaseHostelAndTransport: () => {
+      reconcileHostelBeds();
+      syncRouteStudentCounts();
+    },
+    refreshStudents: () => refreshStudentsFromMongo(15000),
+    logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
+    broadcast: (st, description) =>
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', st, { studentId: st.id, classId: st.classId, section: st.section, description }),
+  });
+
   // Students Dashboard Statistics
   app.get('/api/students/stats', requireAuth, (req: Request, res: Response) => {
     const totalStudents = students.length;
     const activeStudents = students.filter((s) => s.status === 'ACTIVE').length;
     const inactiveStudents = students.filter(
-      (s) => s.status === 'INACTIVE' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED'
+      (s) => s.status === 'INACTIVE' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED' || s.status === 'GRADUATED'
     ).length;
+    const statusCounts = countByStatus(students, todayIstServer());
     const newlyAdmittedStudents = students.filter(
       (s) => s.academicSession === schoolSettings.currentAcademicSession
     ).length;
@@ -9291,6 +9321,7 @@ async function startServer() {
       totalStudents,
       activeStudents,
       inactiveStudents,
+      statusCounts,
       newlyAdmittedStudents,
       classCounts,
       sectionCounts,
@@ -10008,6 +10039,7 @@ async function startServer() {
     }
     students.unshift(newStudent);
     persistentStorage.saveStudentsToDisk(students);
+    void studentStatus.syncEnrollment(newStudent, auditActor(req).name).catch(() => {});
     if (newStudent.transportRequired) {
       syncRouteStudentCounts();
       persistentStorage.saveRoutesToDisk(transportRoutes);
@@ -10316,6 +10348,7 @@ async function startServer() {
       student.section = section;
       student.rollNumber = rollNumber;
       student.academicSession = session;
+      void studentStatus.syncEnrollment(student, actor.name).catch(() => {});
 
       // Books & Stationery of the new class, once for the new session
       let booksBilled = 0;
@@ -10399,6 +10432,7 @@ async function startServer() {
       st.academicSession = current;
       if (st.feeProfile && typeof st.feeProfile === 'object') (st.feeProfile as any).academicSession = current;
       (st as any).updatedAt = new Date().toISOString();
+      void studentStatus.syncEnrollment(st, actor?.name || 'System').catch(() => {});
       moved.push({ id: st.id, name: st.name, from });
       await persistentStorage.saveStudent(st);
       if (mongoService.isConnected()) await mongoService.updateStudent(st.id, st).catch(() => null);
@@ -10523,9 +10557,16 @@ async function startServer() {
       if (secMatch) updates.section = secMatch;
     }
     const changed = (field: string) => updates[field] !== undefined && updates[field] !== (existing as any)[field];
-    if (changed('status') && !VALID_STUDENT_STATUSES.includes(String(updates.status).toUpperCase() as StudentStatus)) {
-      return res.status(400).json({ success: false, error: 'Student status is not valid.' });
+    if (changed('status')) {
+      // Status needs a reason, an effective date, approval and a history row: it has its own action.
+      return res.status(400).json({
+        success: false,
+        code: 'USE_STATUS_ACTION',
+        error: 'The student status cannot be edited here. Use Change Status on the student profile so the change is recorded and approved.',
+      });
     }
+    // These fields are written only by the status action.
+    for (const f of ['suspension', 'transferDetails', 'statusEffectiveDate', 'statusReason', 'statusChangedAt']) delete (updates as any)[f];
     if (changed('dob') && updates.dob && (!isValidIsoDate(updates.dob) || String(updates.dob).substring(0, 10) >= getNowInAsiaKolkata().isoDate)) {
       return res.status(400).json({ success: false, error: 'Date of birth must be a valid date in the past.' });
     }
@@ -10564,6 +10605,7 @@ async function startServer() {
       admissionNumber: immutableAdmissionNumber,
       registrationNumber: immutableRegistrationNumber,
     };
+    void studentStatus.syncEnrollment(students[index], auditActor(req).name).catch(() => {});
 
     // Synchronize transport fee in feeProfile if transport is toggled/edited
     if (updates.transportRequired !== undefined || updates.transportRouteId !== undefined || updates.transportMonthlyFee !== undefined) {
@@ -11014,50 +11056,8 @@ async function startServer() {
   app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
   app.patch('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
 
-  // Change student status
-  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const status = String(req.body?.status || '').trim().toUpperCase() as StudentStatus;
-    if (!VALID_STUDENT_STATUSES.includes(status)) {
-      return res.status(400).json({ success: false, error: `Student status must be one of: ${VALID_STUDENT_STATUSES.join(', ')}.` });
-    }
-
-    let index = students.findIndex((s) => s.id === id || (s as any)._id?.toString() === id || s.admissionNumber === id);
-    if (index === -1) {
-      res.status(404).json({ success: false, error: 'Student not found' });
-      return;
-    }
-
-    const targetId = students[index].id;
-    const previousStatus = students[index].status;
-    if (mongoService.isConnected()) {
-      const saved = await mongoService.updateStudent(targetId, { status });
-      if (!saved) {
-        return res.status(500).json({ success: false, error: 'Could not save the status change. Please try again.' });
-      }
-    }
-    students[index].status = status;
-    persistentStorage.saveStudentsToDisk(students);
-    // A student who is not active leaves the hostel bed and the van list at once.
-    if (status !== 'ACTIVE') {
-      try {
-        reconcileHostelBeds();
-        syncRouteStudentCounts();
-      } catch (e) {
-        console.warn('[StudentStatus] Hostel/transport release warning:', e);
-      }
-    }
-
-    const statusActor = (req as any).currentUser as User | undefined;
-    logAudit(statusActor?.name || 'Administrator', (statusActor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', targetId, `Changed status of ${students[index].name} from ${previousStatus} to ${status}`);
-    broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
-      studentId: targetId,
-      classId: students[index].classId,
-      section: students[index].section,
-      description: `Changed status of ${students[index].name} to ${status}`,
-    });
-    res.json(stripStudentSecrets(students[index]));
-  });
+  // Student status changes (with reason, effective date, approval and history) are handled by
+  // registerStudentStatusRoutes above: POST /api/students/:id/status-change and POST /api/students/:id/readmit.
 
   const handleStudentDelete = async (req: Request, res: Response) => {
     const { id } = req.params;
@@ -15092,10 +15092,10 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Mark at least one student as Present, Absent, Leave or Late before saving.' });
     }
     // Only ACTIVE students can be on the attendance register. Records sent for an Inactive, Suspended,
-    // Withdrawn or Transferred student (for example by an older app version) are dropped.
+    // Withdrawn, Graduated or Transferred student (for example by an older app version) are dropped.
     const isInactiveStudentId = (sid: any): boolean => {
       const st = students.find((x) => x.id === sid);
-      return !!st && String(st.status || 'ACTIVE').toUpperCase() !== 'ACTIVE';
+      return !!st && !canStudentDo(st, 'attendance');
     };
     const records = markedRecords.filter((r: any) => !isInactiveStudentId(r?.studentId));
     if (markedRecords.length > 0 && records.length === 0) {
@@ -15519,7 +15519,7 @@ async function startServer() {
         rollNumber: student.rollNumber || '',
         photo: student.photo || student.photoFileKey || '',
       };
-      if (student.status && student.status !== 'ACTIVE') {
+      if (!canStudentDo(student, 'attendance')) {
         return fail(409, 'INACTIVE', `${student.name} is not an active student (${String(student.status).replace(/_/g, ' ').toLowerCase()}). Attendance was not marked.`, { kind: 'STUDENT', person });
       }
       if (role === 'TEACHER') {
@@ -17923,7 +17923,7 @@ async function startServer() {
 
     const lateFeePenalty = Number(schoolSettings?.feeSettings?.lateFeeAmount ?? 50);
 
-    const eligibleStudents = students.filter((s) => s.status === 'ACTIVE');
+    const eligibleStudents = students.filter((s) => canStudentDo(s, 'feeGeneration'));
     // PERF: one pass to bucket ledgers per student. The "does this month already have a bill" test below used to
     // scan ALL ledgers for every student x month (O(students x months x ledgers)); now it only looks at that
     // student's own ledgers (same matcher, same result).
@@ -18232,7 +18232,7 @@ async function startServer() {
 
     // 2. Ensure every active student with configured one-time admission dues has their official admission invoice
     const validLedgersByStudent = groupByStudentId(validLedgers); // PERF: was validLedgers.some() per student
-    for (const student of students.filter((s) => s.status === 'ACTIVE')) {
+    for (const student of students.filter((s) => canStudentDo(s, 'feeGeneration'))) {
       const oneTimeTotal = Number(student.feeProfile?.totalOneTimeFee ?? 0);
       if (oneTimeTotal > 0) {
         const admissionInvoiceNumber = `INV-ADM-${student.admissionNumber}`;
@@ -18742,7 +18742,7 @@ async function startServer() {
     const targetMonth = feeMonth || monthYear || `${MONTH_NAMES_SERVER[new Date().getMonth()]} ${new Date().getFullYear()}`;
     const targetDueDate = dueDate || `${parseYearMonthServer(targetMonth)?.year || new Date().getFullYear()}-${String(parseYearMonthServer(targetMonth)?.month || (new Date().getMonth() + 1)).padStart(2, '0')}-10`;
 
-    let eligibleStudents = students.filter((s) => s.status === 'ACTIVE');
+    let eligibleStudents = students.filter((s) => canStudentDo(s, 'feeGeneration'));
     if (classId && classId !== 'ALL') {
       eligibleStudents = eligibleStudents.filter((s) => s.classId === classId);
     }
@@ -19724,9 +19724,9 @@ async function startServer() {
     if (!student) {
       return res.status(404).json({ error: 'Student not found' });
     }
-    if (String(student.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+    if (!canStudentDo(student, 'feeGeneration')) {
       return res.status(400).json({
-        error: `${student.name} is ${String(student.status).replace(/_/g, ' ').toLowerCase()}. Monthly fees are generated only for active students.`,
+        error: `${student.name} is ${String(student.status).replace(/_/g, ' ').toLowerCase()}. Monthly fees are generated only for enrolled students (Active or Suspended).`,
       });
     }
 
@@ -22387,7 +22387,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // ---- One rule for "hostellers" (Hostel section, Dashboard, mobile, reports) ----
   // A hosteller is a student holding a bed. The bed list is the source of truth; the student's own
   // hostel fields are kept in step with it by reconcileHostelBeds().
-  const LEFT_SCHOOL_STATUSES = ['WITHDRAWN', 'TRANSFERRED', 'INACTIVE', 'SUSPENDED'];
+  // Suspended students keep their bed (the enrollment stays open); students who left or were deactivated give it up.
+  const LEFT_SCHOOL_STATUSES = RELEASING_STATUSES as string[];
   /** Ids of students holding a bed in any room. */
   function bedHolderIds(): Set<string> {
     const ids = new Set<string>();

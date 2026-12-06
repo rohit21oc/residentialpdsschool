@@ -906,3 +906,16 @@
 - **Measured after (same seed and machine):** staff login = 23 requests, **2.1 MB raw** (0.2 MB gzipped); 1 person 0.2 s, 10 people 1.2 s, the last of 30 waited **3.3 s** (was 24.7 s). An old client without parameters still gets 32.9 MB, but its last of 30 now waits 16.3 s (gzip memo only).
 - **Not met / left for later:** "≤ 8 requests before the first screen" (23 now; the other lists are small but the views read them from the browser copy at mount, so splitting them needs per-module loading like the four big lists got) and "last of 30 < 3 s" (3.3 s on this machine). Part 3 (browser `persist()`, Map-based lookups, DevTools throttling) is not started. Delta sync treats a record with no timestamp as unchanged; the page-open load (a fast 304 when nothing changed) is the backstop.
 - **Tests:** `npm run verify:sync-delta` (34 checks), `scripts/verify-list-params-http.mjs` (21 checks, live server), `npm run verify:web-login-sync` (17 checks, the real `api` service against a live server: login scope, page-open loading, delta, deletions), Part 1 `verify-fee-engine-perf` still passes; `tsc` and `vite build` clean.
+
+
+## Phase 69 — Student status management (six statuses, approval, history, enrollments)
+- **Statuses:** Active, Suspended, Withdrawn, Inactive, Graduated (new), Transferred. `ADMITTED` and `ON_LEAVE` keep working. Rules in `src/utils/studentStatus.ts`.
+- **Confirmation form** for every change: reason, effective date, remarks; suspension (end / review date, approving authority, automatic reactivation) and transfer (destination school, TC number and date) fields. Server re-validates; status can no longer be edited through the student edit form or `PUT`.
+- **Approval:** new permissions `students.status.change` and `students.status.approve`. Changes by users who cannot approve become requests (HTTP 202) that a Principal / admin approves or rejects (Students → Pending approvals).
+- **History and audit:** append-only `student_status_history` (old and new status, changed by, approved by, timestamp, reason, effective date) plus audit-log entries; "Status & Enrollment" tab on the student profile.
+- **Enrollments:** session-wise `student_enrollments`, separate from the profile; opened at admission, closed and re-opened on promotion; closed by Withdrawn / Graduated / Transferred; filled for existing students from their academic history.
+- **Re-admission** opens a new enrollment without overwriting earlier ones; fees restart from the re-admission date.
+- **Suspension expiry:** automatic reactivation (or a "past review date" flag), on read, every 10 minutes and on demand.
+- **Operations:** Suspended students keep being billed and keep the hostel bed but cannot attend; Withdrawn, Inactive, Graduated and Transferred stop attendance and fee generation and release the bed and van seat. Nothing is deleted.
+- **Counts:** per-status chips on the Students page, "Students by status" on the Dashboard, `statusCounts` in `/api/dashboard` and `/api/students/stats`.
+- **Tests:** `npm run verify:student-status` (rules, RBAC, validation, approval, history, enrollments, re-admission, expiry, no data deleted). The `verify-erp-core-audit` status checks now send a reason. Details: `docs/STUDENT_STATUS.md`.

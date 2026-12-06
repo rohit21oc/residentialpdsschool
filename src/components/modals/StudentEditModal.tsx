@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { StudentStatusBadge } from '../students/StudentStatusBadge';
 import {
   X,
   CheckCircle2,
@@ -556,17 +557,10 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Enrollment Status</label>
-                <select
-                  value={formData.status || 'ACTIVE'}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as StudentStatus })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-semibold"
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="INACTIVE">INACTIVE</option>
-                  <option value="SUSPENDED">SUSPENDED</option>
-                  <option value="TRANSFERRED">TRANSFERRED</option>
-                  <option value="WITHDRAWN">LEFT SCHOOL / WITHDRAWN</option>
-                </select>
+                <div className="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-lg font-semibold text-slate-700 flex items-center justify-between gap-2">
+                  <StudentStatusBadge status={formData.status || 'ACTIVE'} />
+                  <span className="text-[11px] font-normal text-slate-500">Use “Change Status” on the student profile</span>
+                </div>
               </div>
 
               <div>

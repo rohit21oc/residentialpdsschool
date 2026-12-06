@@ -1,3 +1,5 @@
+import { statusBadgeClass } from '../students/StudentStatusBadge';
+import { STATUS_LABELS, countByStatus } from '../../utils/studentStatus';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -1339,6 +1341,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // RENDER: ADMIN / SUPER ADMIN / PRINCIPAL / EXECUTIVE DASHBOARD
   // =========================================================================
   const activeMetrics = dashboardSummary || metrics;
+  // Per-status counts: from the server summary, else counted from the loaded students (same session rule).
+  const statusCountsForDashboard = useMemo(() => {
+    if (isTeacher || isStudent || isParent) return null;
+    const fromServer = dashboardSummary?.studentOverview?.statusCounts;
+    if (fromServer) return fromServer as Record<string, number>;
+    return countByStatus(students as any, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) as unknown as Record<string, number>;
+  }, [dashboardSummary, students, isTeacher, isStudent, isParent]);
   const currentMonthName = new Intl.DateTimeFormat('en-IN', {
     month: 'long',
     year: 'numeric',
@@ -1598,6 +1607,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Students by status: separate counts (current session). Shown to roles that can see the student list. */}
+      {statusCountsForDashboard && (
+        <div
+          onClick={() => goIfAllowed('students')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3 shadow-xs cursor-pointer flex flex-wrap items-center gap-2"
+          aria-label="Students by status"
+        >
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Students by status</span>
+          {(['ACTIVE', 'SUSPENDED', 'WITHDRAWN', 'INACTIVE', 'GRADUATED', 'TRANSFERRED'] as const).map((st) => (
+            <span key={st} className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${statusBadgeClass(st)}`}>
+              <span className="uppercase tracking-wide">{STATUS_LABELS[st]}</span>
+              <span className="text-sm tabular-nums">{statusCountsForDashboard[st] ?? 0}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* 4. ROW 2: TODAY'S ATTENDANCE & FEE SUMMARY */}
       <div className="grid grid-cols-12 gap-5">
