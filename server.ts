@@ -87,7 +87,7 @@ import { registerAuditArchiveRoutes } from './server/routes/auditArchiveRoutes.t
 import { registerStudentStatusRoutes, buildStatusActor } from './server/routes/studentStatusRoutes.ts';
 import { canStudentDo, countByStatus, RELEASING_STATUSES } from './src/utils/studentStatus.ts';
 import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
-import { pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from './server/services/homeworkQuery.ts';
+import { isArchivedHomework, pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from './server/services/homeworkQuery.ts';
 import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
@@ -22232,10 +22232,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     // ---- Paginated form (new web table + mobile cards): ?page= / ?pageSize= / ?limit= ----
     if (wantsPagedHomework(q)) {
       const today = todayIST();
-      const archivedVisible = staffView; // students / parents never see archived history
-      const scoped = archivedVisible ? scope.list : scope.list.filter((h) => h.archived !== true);
+      const archivedVisible = staffView; // students / parents never see the archive (hand-archived or past due)
+      const scoped = archivedVisible ? scope.list : scope.list.filter((h) => !isArchivedHomework(h, today));
       const params = parseHomeworkListParams(q as any, homeworkClassKeys);
-      if (!archivedVisible && params.when === 'ARCHIVED') params.when = 'CURRENT';
       const pageOut = pageHomework(scoped, params, today, (h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)));
       const body = { success: true, ...pageOut, summary: summarizeHomework(scoped, today), today };
       const etag = `W/"hw-${crypto.createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`;
@@ -22366,6 +22365,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const existing = homework[idx];
     if (!canManageHomework(user, session, existing)) {
       return res.status(403).json({ success: false, error: 'Forbidden: You can only archive homework you assigned to your own classes.' });
+    }
+    if (!archive && existing.dueDate && String(existing.dueDate) < todayIST()) {
+      return res.status(400).json({ success: false, error: 'This homework is past its due date. Edit it and set a new due date to bring it back.' });
     }
     if ((existing.archived === true) === archive) return res.json({ ...homeworkItem(existing), canManage: true });
     const next: any = { ...existing, archived: archive };

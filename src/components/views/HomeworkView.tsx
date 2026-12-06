@@ -6,7 +6,6 @@ import {
   CalendarClock,
   CheckCircle2,
   AlertCircle,
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -37,21 +36,19 @@ const WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL
 const PAGE_SIZES = [10, 20, 50];
 
 type When = 'CURRENT' | 'ALL' | 'ARCHIVED';
-type StatusFilter = '' | 'ACTIVE' | 'DUE_TODAY' | 'OVERDUE';
-type RowState = 'ACTIVE' | 'DUE_TODAY' | 'OVERDUE' | 'ARCHIVED';
+type StatusFilter = '' | 'ACTIVE' | 'DUE_TODAY';
+type RowState = 'ACTIVE' | 'DUE_TODAY' | 'ARCHIVED';
 
 const STATE_UI: Record<RowState, { label: string; dot: string; cls: string }> = {
   ACTIVE: { label: 'Active', dot: 'bg-emerald-500', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   DUE_TODAY: { label: 'Due today', dot: 'bg-amber-500', cls: 'bg-amber-50 text-amber-900 border-amber-200' },
-  OVERDUE: { label: 'Overdue', dot: 'bg-rose-500', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
   ARCHIVED: { label: 'Archived', dot: 'bg-slate-400', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
 const rowState = (h: Homework, today: string): RowState => {
-  if (h.archived) return 'ARCHIVED';
   const d = String(h.dueDate || '').substring(0, 10);
+  if (h.archived || (d && d < today)) return 'ARCHIVED'; // past its due date = archived automatically
   if (d && d === today) return 'DUE_TODAY';
-  if (d && d < today) return 'OVERDUE';
   return 'ACTIVE';
 };
 
@@ -209,7 +206,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
 
   // ---- Derived data ----
   const items = data?.items || [];
-  const summary = data?.summary || { active: 0, dueToday: 0, overdue: 0, archived: 0 };
+  const summary = data?.summary || { active: 0, dueToday: 0, archived: 0 };
   const total = data?.total ?? 0;
   const totalPages = data?.totalPages ?? 1;
   const showFrom = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -436,7 +433,22 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <SummaryCard id="ACTIVE" label="Active" value={summary.active} tone="bg-emerald-100 text-emerald-700" icon={<CheckCircle2 className="w-6 h-6" />} />
         <SummaryCard id="DUE_TODAY" label="Due Today" value={summary.dueToday} tone="bg-amber-100 text-amber-700" icon={<CalendarClock className="w-6 h-6" />} />
-        <SummaryCard id="OVERDUE" label="Overdue" value={summary.overdue} tone="bg-rose-100 text-rose-700" icon={<AlertTriangle className="w-6 h-6" />} />
+        <button
+          type="button"
+          onClick={() => {
+            setFWhen('ARCHIVED');
+            setFStatus('');
+            resetToFirstPage();
+          }}
+          aria-pressed={fWhen === 'ARCHIVED'}
+          className={`text-left bg-white rounded-2xl border shadow-xs p-4 flex items-center gap-3 transition-colors hover:bg-slate-50 ${fWhen === 'ARCHIVED' ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'}`}
+        >
+          <span className="w-11 h-11 rounded-full flex items-center justify-center shrink-0 bg-slate-100 text-slate-600"><Archive className="w-6 h-6" /></span>
+          <span>
+            <span className="block text-sm font-semibold text-slate-600">Archived</span>
+            <span className="block text-2xl font-extrabold text-slate-900 leading-tight">{data ? summary.archived : '–'}</span>
+          </span>
+        </button>
       </div>
 
       {notice && (
@@ -569,12 +581,12 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
           <p className="text-xs text-slate-500 mt-1">
             {emptyAll
               ? fWhen === 'ARCHIVED'
-                ? 'Archived homework is kept here as history.'
+                ? 'Homework moves here automatically after its due date, or when you archive it. Nothing is deleted.'
                 : canWrite
                 ? 'Use “Assign Homework” to post the first task.'
                 : 'Homework posted for your class will appear here.'
               : fWhen === 'CURRENT' && !fStatus
-              ? 'Past-due homework is hidden. Choose “All” to see it.'
+              ? 'Homework moves to the Archive automatically after its due date.'
               : 'Clear a filter to see more.'}
           </p>
         </div>

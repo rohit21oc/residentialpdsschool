@@ -25,7 +25,6 @@ export interface HomeworkItem {
 export interface HomeworkSummary {
   active: number;
   dueToday: number;
-  overdue: number;
   archived: number;
 }
 
@@ -41,14 +40,14 @@ export interface HomeworkPage {
   today?: string;
 }
 
-/** The three status tabs on the phone: everything, still open, and past its due date. */
+/** The three status tabs on the phone: everything, still open, and archived (past its due date moves there by itself). */
 export type StatusTab = 'ALL' | 'ACTIVE' | 'COMPLETED';
 export const HOMEWORK_PAGE_SIZE = 10;
 
-/** Query for a status tab. "All" includes past-due homework; archived history is a web-only view. */
-export function pageQueryForTab(tab: StatusTab): { when: 'CURRENT' | 'ALL'; status: '' | 'ACTIVE' | 'COMPLETED' } {
+/** Query for a status tab. "All" = everything, "Active" = not yet due-passed, "Completed" = the archive. */
+export function pageQueryForTab(tab: StatusTab): { when: 'CURRENT' | 'ALL' | 'ARCHIVED'; status: '' | 'ACTIVE' } {
   if (tab === 'ACTIVE') return { when: 'CURRENT', status: 'ACTIVE' };
-  if (tab === 'COMPLETED') return { when: 'ALL', status: 'COMPLETED' };
+  if (tab === 'COMPLETED') return { when: 'ARCHIVED', status: '' };
   return { when: 'ALL', status: '' };
 }
 

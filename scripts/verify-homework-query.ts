@@ -3,7 +3,7 @@
  * Proves old records (no `archived` field, legacy `description`, duplicated names) still list correctly.
  *   npx tsx scripts/verify-homework-query.ts
  */
-import { dueState, pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from '../server/services/homeworkQuery.ts';
+import { dueState, isArchivedHomework, pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from '../server/services/homeworkQuery.ts';
 
 let pass = 0, fail = 0;
 const check = (n: string, ok: boolean, d = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? '  — ' + d : ''}`); };
@@ -28,21 +28,25 @@ check('wantsPaged: page/pageSize/limit only', wantsPagedHomework({ page: '1' }) 
 check('dueState', dueState('2026-12-06', today) === 'DUE_TODAY' && dueState('2026-12-07', today) === 'ACTIVE' && dueState('2026-12-05', today) === 'OVERDUE' && dueState('', today) === 'NONE');
 
 const sum = summarizeHomework(list, today);
-check('summary counts (archived excluded from active/overdue)', sum.dueToday === 1 && sum.overdue === 1 && sum.archived === 1 && sum.active === list.length - 1 - 1, JSON.stringify(sum));
+// h3 is past due and h4 is archived by hand: both are in the archive. The 30 bulk rows + h1 + h2 are active.
+check('summary: active / due today / archived (past due counts as archived)', sum.dueToday === 1 && sum.archived === 2 && sum.active === list.length - 2 && !('overdue' in sum), JSON.stringify(sum));
+check('isArchivedHomework: by hand OR due date passed', isArchivedHomework(list[2], today) && isArchivedHomework(list[3], today) && !isArchivedHomework(list[0], today));
 
 const cur = pageHomework(list, P({ page: 1, pageSize: 10 }), today, (h) => h);
-check('Current hides overdue and archived', cur.total === list.length - 2 && !cur.items.some((h: any) => h.archived || h.id === 'h3'), `total ${cur.total}`);
+check('Current hides past-due and hand-archived', cur.total === list.length - 2 && !cur.items.some((h: any) => h.archived || h.id === 'h3'), `total ${cur.total}`);
 check('pagination slices pageSize', cur.items.length === 10 && cur.totalPages === Math.ceil(cur.total / 10) && cur.hasMore);
 const all = new Set<string>();
 for (let p = 1; p <= cur.totalPages; p++) pageHomework(list, P({ page: p, pageSize: 10 }), today, (h) => h).items.forEach((h: any) => all.add(h.id));
 check('pages are disjoint and cover every row', all.size === cur.total);
 check('page beyond the end is clamped', pageHomework(list, P({ page: 999, pageSize: 10 }), today, (h) => h).page === cur.totalPages);
 check('pageSize capped at 50, floor 1', P({ pageSize: 9999 }).pageSize === 50 && P({ pageSize: 0 }).pageSize === 10 && P({ pageSize: -3 }).pageSize === 1);
-check('When=ALL includes overdue, still hides archived', pageHomework(list, P({ when: 'ALL', pageSize: 50 }), today, (h) => h).total === list.length - 1);
-check('When=ARCHIVED shows only archived', pageHomework(list, P({ when: 'ARCHIVED' }), today, (h) => h).items.map((h: any) => h.id).join() === 'h4');
+check('When=ALL includes everything', pageHomework(list, P({ when: 'ALL', pageSize: 50 }), today, (h) => h).total === list.length);
+check('When=ARCHIVED = past-due + hand-archived', pageHomework(list, P({ when: 'ARCHIVED' }), today, (h) => h).items.map((h: any) => h.id).sort().join() === 'h3,h4');
+check('status COMPLETED = the archive', pageHomework(list, P({ status: 'COMPLETED' }), today, (h) => h).total === 2);
 check('status DUE_TODAY', pageHomework(list, P({ status: 'DUE_TODAY' }), today, (h) => h).items.map((h: any) => h.id).join() === 'h1');
-check('status OVERDUE / COMPLETED', pageHomework(list, P({ status: 'OVERDUE' }), today, (h) => h).items.map((h: any) => h.id).join() === 'h3' && pageHomework(list, P({ status: 'COMPLETED' }), today, (h) => h).total === 1);
-check('status ACTIVE excludes overdue', pageHomework(list, P({ status: 'ACTIVE', when: 'ALL', pageSize: 50 }), today, (h) => h).items.every((h: any) => h.id !== 'h3'));
+check('unknown status (old OVERDUE) is ignored, not an error', P({ status: 'OVERDUE' }).status === '');
+check('status ACTIVE excludes archived', pageHomework(list, P({ status: 'ACTIVE', when: 'ALL', pageSize: 50 }), today, (h) => h).items.every((h: any) => h.id !== 'h3' && h.id !== 'h4'));
+check('a homework moves to the archive the day after its due date', !isArchivedHomework(list[0], today) && isArchivedHomework(list[0], '2026-12-07'));
 check('class + section + subject filters', pageHomework(list, P({ classId: 'c-2', section: 'b', subjectId: 'evs' }), today, (h) => h).items.map((h: any) => h.id).join() === 'h2');
 check('search matches title, subject, legacy description', pageHomework(list, P({ search: 'plants' }), today, (h) => h).total === 1 && pageHomework(list, P({ search: 'do 1', when: 'ALL' }), today, (h) => h).total >= 1 && pageHomework(list, P({ search: 'evs' }), today, (h) => h).total === 1);
 const sorted = pageHomework(list, P({ when: 'ALL', pageSize: 50 }), today, (h) => h).items;

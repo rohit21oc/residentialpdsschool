@@ -1252,7 +1252,6 @@ export interface Homework {
 export interface HomeworkSummary {
   active: number;
   dueToday: number;
-  overdue: number;
   archived: number;
 }
 

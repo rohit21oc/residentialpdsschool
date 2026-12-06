@@ -37,20 +37,20 @@ interface Props {
   onOpenProfile?: () => void;
 }
 
-// Left-border colour + pill per due state (matches the web table: Active / Due today / Overdue).
+// Left-border colour + pill per due state (matches the web table: Active / Due today / Archived).
 const STATUS_UI: Record<DueStatus, { label: string; bg: string; fg: string; edge: string }> = {
   DUE_TODAY: { label: 'Due today', bg: BRAND_COLORS.warningLight, fg: BRAND_COLORS.warning, edge: '#F79009' },
   UPCOMING: { label: 'Active', bg: BRAND_COLORS.successLight, fg: BRAND_COLORS.success, edge: '#12B76A' },
-  PAST_DUE: { label: 'Overdue', bg: BRAND_COLORS.errorLight, fg: BRAND_COLORS.error, edge: '#F04438' },
+  PAST_DUE: { label: 'Archived', bg: '#F2F4F7', fg: '#475467', edge: '#98A2B3' },
   NO_DUE_DATE: { label: 'Active', bg: BRAND_COLORS.successLight, fg: BRAND_COLORS.success, edge: '#12B76A' },
 };
 
 const TABS: { id: StatusTab; label: string }[] = [
   { id: 'ALL', label: 'All' },
   { id: 'ACTIVE', label: 'Active' },
-  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'COMPLETED', label: 'Archived' },
 ];
-const EMPTY_SUMMARY: HomeworkSummary = { active: 0, dueToday: 0, overdue: 0, archived: 0 };
+const EMPTY_SUMMARY: HomeworkSummary = { active: 0, dueToday: 0, archived: 0 };
 
 const emptyForm = (today: string): HomeworkForm => ({
   classId: '',
@@ -328,13 +328,13 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
             <Text style={styles.summaryLabel}>Due today</Text>
           </View>
           <View style={styles.summaryCard}>
-            <Text style={[styles.summaryValue, { color: BRAND_COLORS.error }]}>{summary.overdue}</Text>
-            <Text style={styles.summaryLabel}>Overdue</Text>
+            <Text style={[styles.summaryValue, { color: '#475467' }]}>{summary.archived}</Text>
+            <Text style={styles.summaryLabel}>Archived</Text>
           </View>
         </View>
 
         <View style={styles.filterRow}>
-          {TABS.map((t) => (
+          {TABS.filter((t) => canWrite || t.id !== 'COMPLETED').map((t) => (
             <Chip key={t.id} label={t.label} active={tab === t.id} onPress={() => { setTab(t.id); setLoading(true); }} />
           ))}
         </View>
@@ -364,7 +364,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
           </View>
         ) : shown.length === 0 ? (
           <View style={styles.stateCard}>
-            <Text style={styles.stateTitle}>{search ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned yet' : tab === 'ACTIVE' ? 'No active homework' : 'No completed homework'}</Text>
+            <Text style={styles.stateTitle}>{search ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned yet' : tab === 'ACTIVE' ? 'No active homework' : 'No archived homework'}</Text>
             <Text style={styles.muted}>
               {search
                 ? 'Try a different word.'

@@ -102,7 +102,7 @@ console.log('--- Homework: paging helpers ---');
 check('ADMIN role can assign homework on mobile (was missing)', canAssignHomework('ADMIN'));
 check('tab ALL = everything, no status', JSON.stringify(pageQueryForTab('ALL')) === JSON.stringify({ when: 'ALL', status: '' }));
 check('tab ACTIVE = current + ACTIVE', JSON.stringify(pageQueryForTab('ACTIVE')) === JSON.stringify({ when: 'CURRENT', status: 'ACTIVE' }));
-check('tab COMPLETED = past due', JSON.stringify(pageQueryForTab('COMPLETED')) === JSON.stringify({ when: 'ALL', status: 'COMPLETED' }));
+check('tab Archived = archive list', JSON.stringify(pageQueryForTab('COMPLETED')) === JSON.stringify({ when: 'ARCHIVED', status: '' }));
 const mkPage = (id: string) => ({ id, classId: 'c', className: 'C', section: 'A', subjectName: 'M', title: id, assignedDate: '2026-10-01', dueDate: '2026-10-02' });
 check('Load more appends without duplicates', mergeHomeworkPages([mkPage('a'), mkPage('b')], [mkPage('b'), mkPage('c')]).map((h) => h.id).join() === 'a,b,c');
 const screen = read('screens/HomeworkScreen.tsx');
