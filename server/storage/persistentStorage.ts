@@ -1806,6 +1806,46 @@ class PersistentStorageManager {
     });
   }
 
+  /**
+   * Single-document homework writes. Only the ONE assignment that changed is written (previously every
+   * create/edit upserted all homework and rewrote data/homework.json). The JSON file is used only when
+   * MongoDB is not connected (local fallback mode). Throws when MongoDB is connected but the write
+   * fails, so the API can report the failure instead of silently returning success.
+   */
+  public async saveHomeworkRecord(record: Homework, fullList: Homework[]): Promise<void> {
+    if (mongoose.connection.readyState === 1) {
+      const { _id, ...clean } = record as any;
+      const unset: Record<string, ''> = { description: '', status: '' }; // redundant legacy duplicates
+      for (const k of ['attachmentFileKey', 'attachmentName', 'attachmentSize', 'archivedAt', 'archivedBy']) {
+        if (clean[k] === undefined) unset[k] = '';
+      }
+      for (const k of Object.keys(unset)) delete (clean as any)[k];
+      await HomeworkModel.updateOne({ id: clean.id }, { $set: clean, $unset: unset }, { upsert: true });
+      return;
+    }
+    this.saveJsonData('homework.json', fullList);
+  }
+
+  public async deleteHomeworkRecord(id: string, fullList: Homework[]): Promise<void> {
+    if (mongoose.connection.readyState === 1) {
+      await HomeworkModel.deleteOne({ id });
+      return;
+    }
+    this.saveJsonData('homework.json', fullList);
+  }
+
+  /** Archive (never delete) every active homework of a class, e.g. when the class is removed. */
+  public async archiveHomeworkByClass(classId: string, by: string, fullList: Homework[]): Promise<void> {
+    if (mongoose.connection.readyState === 1) {
+      await HomeworkModel.updateMany(
+        { classId, archived: { $ne: true } },
+        { $set: { archived: true, archivedAt: new Date(), archivedBy: by } }
+      );
+      return;
+    }
+    this.saveJsonData('homework.json', fullList);
+  }
+
   // --- Hostels ---
 
   public async loadHostels(): Promise<Hostel[]> {

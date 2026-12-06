@@ -19,12 +19,49 @@ export interface HomeworkItem {
   attachmentName?: string;
   attachmentFileKey?: string;
   canManage?: boolean;
+  archived?: boolean;
+}
+
+export interface HomeworkSummary {
+  active: number;
+  dueToday: number;
+  overdue: number;
+  archived: number;
+}
+
+/** One page of the server-side list (`GET /api/homework?page=&pageSize=`). */
+export interface HomeworkPage {
+  items: HomeworkItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+  summary: HomeworkSummary;
+  today?: string;
+}
+
+/** The three status tabs on the phone: everything, still open, and past its due date. */
+export type StatusTab = 'ALL' | 'ACTIVE' | 'COMPLETED';
+export const HOMEWORK_PAGE_SIZE = 10;
+
+/** Query for a status tab. "All" includes past-due homework; archived history is a web-only view. */
+export function pageQueryForTab(tab: StatusTab): { when: 'CURRENT' | 'ALL'; status: '' | 'ACTIVE' | 'COMPLETED' } {
+  if (tab === 'ACTIVE') return { when: 'CURRENT', status: 'ACTIVE' };
+  if (tab === 'COMPLETED') return { when: 'ALL', status: 'COMPLETED' };
+  return { when: 'ALL', status: '' };
+}
+
+/** Append the next page to what is already shown, never showing the same homework twice. */
+export function mergeHomeworkPages(prev: HomeworkItem[], next: HomeworkItem[]): HomeworkItem[] {
+  const seen = new Set(prev.map((h) => h.id));
+  return [...prev, ...next.filter((h) => !seen.has(h.id))];
 }
 
 export interface HomeworkClassOption {
   classId: string;
   className: string;
-  sections: { name: string; subjects: { id: string; name: string }[] }[];
+  sections: { name: string; studentCount?: number; subjects: { id: string; name: string }[] }[];
 }
 
 export interface HomeworkForm {
@@ -127,7 +164,7 @@ export function buildHomeworkPayload(f: HomeworkForm) {
   };
 }
 
-export const WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER'];
+export const WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN', 'TEACHER'];
 export const canAssignHomework = (role?: string) => WRITE_ROLES.includes(String(role || ''));
 
 export function formatDisplayDate(d?: string): string {

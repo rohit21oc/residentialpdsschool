@@ -87,6 +87,7 @@ import { registerAuditArchiveRoutes } from './server/routes/auditArchiveRoutes.t
 import { registerStudentStatusRoutes, buildStatusActor } from './server/routes/studentStatusRoutes.ts';
 import { canStudentDo, countByStatus, RELEASING_STATUSES } from './src/utils/studentStatus.ts';
 import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
+import { pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from './server/services/homeworkQuery.ts';
 import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
@@ -12418,12 +12419,12 @@ async function startServer() {
         await persistentStorage.saveClasses(classes);
 
         // 4. Safely remove related assignments/homework from data model and MongoDB
-        homework = homework.filter((h) => h.classId !== targetId);
-        await HomeworkModel.deleteMany({ classId: targetId });
-        if (mongoService.isConnected()) {
-          await mongoService.saveAllHomework(homework);
+        // History is kept: the class's homework is archived (hidden from students / parents), never deleted.
+        {
+          const stamp = new Date().toISOString();
+          homework = homework.map((h) => (h.classId === targetId && (h as any).archived !== true ? ({ ...h, archived: true, archivedAt: stamp, archivedBy: 'class-deleted' } as any) : h));
+          await persistentStorage.archiveHomeworkByClass(targetId, 'class-deleted', homework);
         }
-        persistentStorage.saveHomeworkToDisk(homework);
 
         // 5. Remove timetable slots for this class
         timetable = timetable.filter((t) => t.classId !== targetId);
@@ -22016,7 +22017,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   };
   const homeworkItem = (h: any) => {
     const { _id, ...rest } = h || {};
-    return { ...rest, instructions: rest.instructions ?? rest.description ?? '' };
+    const instructions = rest.instructions ?? rest.description ?? '';
+    // `description` is no longer stored for new homework; it is still sent so older app versions keep working.
+    return { ...rest, instructions, description: instructions };
   };
 
   /** Homework the caller may manage (edit / delete). */
@@ -22031,6 +22034,16 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       : !!hw.teacherName && String(hw.teacherName).trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase();
     return own && isClassAndSectionAssignedToTeacher(teacher, hw.classId, hw.section);
   }
+
+  /** Active students in one class + section (shown in the Assign Homework form). */
+  const homeworkStudentCount = (classId: string, section: string): number => {
+    const sec = String(section).trim().toUpperCase();
+    let n = 0;
+    for (const st of students) {
+      if (st.classId === classId && st.status === 'ACTIVE' && String(st.section || 'A').trim().toUpperCase() === sec) n++;
+    }
+    return n;
+  };
 
   /** The class -> section -> subject choices the caller may create homework for. */
   function homeworkOptionsFor(user: User | null, session: ServerSession | null) {
@@ -22052,6 +22065,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         className: c.className,
         sections: Array.from(c.sections.entries()).map(([name, subs]) => ({
           name,
+          studentCount: homeworkStudentCount(c.classId, name),
           subjects: Array.from(subs.entries()).map(([id, sname]) => ({ id, name: sname })),
         })),
       }));
@@ -22061,6 +22075,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       className: c.name,
       sections: activeSectionNames(c).map((name) => ({
         name,
+        studentCount: homeworkStudentCount(c.id, name),
         subjects: activeSubjects.filter((s) => Array.isArray(s.classIds) && s.classIds.includes(c.id)).map((s) => ({ id: s.id, name: s.name })),
       })),
     }));
@@ -22149,14 +22164,17 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       subjectName: sub.name,
       title,
       instructions,
-      description: instructions,
       assignedDate,
       dueDate,
       teacherId: teacherId || '',
       teacherName: teacherName || '',
-      status: existing?.status || 'ASSIGNED',
       academicSession: existing?.academicSession || schoolSettings.currentAcademicSession,
+      archived: existing?.archived === true,
     };
+    if (existing?.archived === true) {
+      if (existing.archivedAt) record.archivedAt = existing.archivedAt;
+      if (existing.archivedBy) record.archivedBy = existing.archivedBy;
+    }
     if (attachmentFileKey) {
       record.attachmentFileKey = attachmentFileKey;
       record.attachmentName = attachmentName;
@@ -22175,34 +22193,62 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.json({ success: true, classes: options });
   });
 
-  app.get('/api/homework', requireAuth, (req: Request, res: Response) => {
-    const { user, session } = getAuthContext(req);
-    if (!session) return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+  /** Homework the signed-in user may see (RBAC unchanged). Archived items are included; callers filter. */
+  function scopedHomeworkFor(user: User | null, session: ServerSession): { ok: true; list: any[] } | { ok: false; status: number; error: string } {
     const role = session.role;
-    let visible: any[];
-
-    if (HOMEWORK_ADMIN_ROLES.includes(role)) {
-      visible = homework;
-    } else if (role === 'TEACHER') {
+    if (HOMEWORK_ADMIN_ROLES.includes(role)) return { ok: true, list: homework };
+    if (role === 'TEACHER') {
       const teacher = findStaffForUser(user || undefined, session);
-      if (!teacher) return res.status(403).json({ success: false, error: 'Forbidden: Teacher record not resolved.' });
-      visible = homework.filter((h) => isClassAndSectionAssignedToTeacher(teacher, h.classId, h.section) || canManageHomework(user, session, h));
-    } else if (role === 'STUDENT' || role === 'PARENT') {
+      if (!teacher) return { ok: false, status: 403, error: 'Forbidden: Teacher record not resolved.' };
+      return { ok: true, list: homework.filter((h) => isClassAndSectionAssignedToTeacher(teacher, h.classId, h.section) || canManageHomework(user, session, h)) };
+    }
+    if (role === 'STUDENT' || role === 'PARENT') {
       const mine = students.filter((s) => studentIdCardAccessError(user, session, s) === null);
       const targets = mine.map((s) => ({
         keys: new Set([...homeworkClassKeys(s.classId), ...homeworkClassKeys(s.className)]),
         section: String(s.section || 'A').trim().toUpperCase(),
       }));
-      visible = homework.filter((h) => {
-        const hk = [...homeworkClassKeys(h.classId), ...homeworkClassKeys(h.className)];
-        const hs = String(h.section || 'A').trim().toUpperCase();
-        return targets.some((t) => t.section === hs && hk.some((k) => t.keys.has(k)));
-      });
-    } else {
-      return res.status(403).json({ success: false, error: 'Forbidden: Your role cannot view homework.' });
+      return {
+        ok: true,
+        list: homework.filter((h) => {
+          const hk = [...homeworkClassKeys(h.classId), ...homeworkClassKeys(h.className)];
+          const hs = String(h.section || 'A').trim().toUpperCase();
+          return targets.some((t) => t.section === hs && hk.some((k) => t.keys.has(k)));
+        }),
+      };
+    }
+    return { ok: false, status: 403, error: 'Forbidden: Your role cannot view homework.' };
+  }
+
+  app.get('/api/homework', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    const role = session.role;
+    const scope = scopedHomeworkFor(user, session);
+    if (scope.ok === false) return res.status(scope.status).json({ success: false, error: scope.error });
+    const staffView = HOMEWORK_WRITE_ROLES.includes(role);
+    const q = req.query;
+
+    // ---- Paginated form (new web table + mobile cards): ?page= / ?pageSize= / ?limit= ----
+    if (wantsPagedHomework(q)) {
+      const today = todayIST();
+      const archivedVisible = staffView; // students / parents never see archived history
+      const scoped = archivedVisible ? scope.list : scope.list.filter((h) => h.archived !== true);
+      const params = parseHomeworkListParams(q as any, homeworkClassKeys);
+      if (!archivedVisible && params.when === 'ARCHIVED') params.when = 'CURRENT';
+      const pageOut = pageHomework(scoped, params, today, (h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)));
+      const body = { success: true, ...pageOut, summary: summarizeHomework(scoped, today), today };
+      const etag = `W/"hw-${crypto.createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`;
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'private, no-cache');
+      const inm = String(req.headers['if-none-match'] || '');
+      if (inm && inm.split(',').some((t) => t.trim() === etag)) return res.status(304).end();
+      return res.json(body);
     }
 
-    const q = req.query;
+    // ---- Legacy form: a plain array, unchanged for older app versions and the parent / student screens.
+    // Archived history is hidden here; old records have no `archived` field and so stay visible.
+    let visible = scope.list.filter((h) => h.archived !== true);
     if (q.classId) {
       const keys = homeworkClassKeys(q.classId);
       visible = visible.filter((h) => keys.includes(String(h.classId).toLowerCase()) || keys.includes(String(h.className || '').toLowerCase()));
@@ -22210,7 +22256,6 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (q.section) visible = visible.filter((h) => String(h.section).toUpperCase() === String(q.section).toUpperCase());
     if (q.subjectId) visible = visible.filter((h) => h.subjectId === q.subjectId || String(h.subjectName).toLowerCase() === String(q.subjectId).toLowerCase());
 
-    const staffView = HOMEWORK_WRITE_ROLES.includes(role);
     res.json(
       visible
         .map((h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)))
@@ -22218,7 +22263,31 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     );
   });
 
-  app.post('/api/homework', requireAuth, (req: Request, res: Response) => {
+  app.get('/api/homework/:id', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    const scope = scopedHomeworkFor(user, session);
+    if (scope.ok === false) return res.status(scope.status).json({ success: false, error: scope.error });
+    const staffView = HOMEWORK_WRITE_ROLES.includes(session.role);
+    const hw = scope.list.find((h) => h.id === req.params.id && (staffView || h.archived !== true));
+    if (!hw) return res.status(404).json({ success: false, error: 'Homework not found' });
+    res.json(staffView ? { ...homeworkItem(hw), canManage: canManageHomework(user, session, hw) } : homeworkItem(hw));
+  });
+
+  /** Persist one homework document; on failure undo the in-memory change and tell the caller. */
+  async function persistHomework(record: any, undo: () => void): Promise<boolean> {
+    try {
+      await persistentStorage.saveHomeworkRecord(record, homework);
+      return true;
+    } catch (e: any) {
+      console.error('[Homework] MongoDB write failed:', e?.message);
+      undo();
+      return false;
+    }
+  }
+  const HOMEWORK_SAVE_FAILED = { success: false, error: 'Homework could not be saved to the database. Please try again.' };
+
+  app.post('/api/homework', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
       return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can assign homework.' });
@@ -22227,7 +22296,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (built.ok === false) return res.status(built.status).json({ success: false, error: built.error });
     const hw = built.record;
     homework.unshift(hw);
-    persistentStorage.saveHomeworkToDisk(homework);
+    if (!(await persistHomework(hw, () => { homework = homework.filter((h) => h.id !== hw.id); }))) {
+      return res.status(500).json(HOMEWORK_SAVE_FAILED);
+    }
     logAudit(user?.name || session.role, session.role, 'HOMEWORK_ASSIGNED', 'Homework', hw.id, `Assigned ${hw.subjectName} homework to ${hw.className} ${hw.section}: ${hw.title}`);
     broadcastRealtimeEvent('HOMEWORK', 'CREATE', { id: hw.id }, {
       classId: hw.classId,
@@ -22257,7 +22328,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     }
   });
 
-  app.put('/api/homework/:id', requireAuth, (req: Request, res: Response) => {
+  app.put('/api/homework/:id', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
       return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can edit homework.' });
@@ -22271,10 +22342,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const built = buildHomeworkRecord(req.body || {}, existing, user, session);
     if (built.ok === false) return res.status(built.status).json({ success: false, error: built.error });
     homework[idx] = built.record;
-    persistentStorage.saveHomeworkToDisk(homework);
-    // A removed attachment must also leave the stored document (upsert uses $set).
-    if (!built.record.attachmentFileKey && existing.attachmentFileKey && mongoService.isConnected()) {
-      HomeworkModel.updateOne({ id: existing.id }, { $unset: { attachmentFileKey: '', attachmentName: '', attachmentSize: '' } }).catch(() => {});
+    // One document is written; a removed attachment / legacy duplicate is $unset in the same write.
+    if (!(await persistHomework(built.record, () => { const i = homework.findIndex((h) => h.id === existing.id); if (i >= 0) homework[i] = existing; }))) {
+      return res.status(500).json(HOMEWORK_SAVE_FAILED);
     }
     logAudit(user?.name || session.role, session.role, 'HOMEWORK_UPDATED', 'Homework', existing.id, `Updated homework: ${built.record.title}`);
     broadcastRealtimeEvent('HOMEWORK', 'UPDATE', { id: existing.id }, {
@@ -22284,6 +22354,42 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     });
     res.json({ ...homeworkItem(built.record), canManage: true });
   });
+
+  /** Archive (keep history, hide from students / parents and the Current list) or restore. */
+  const setHomeworkArchived = (archive: boolean) => async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can archive homework.' });
+    }
+    const idx = homework.findIndex((h) => h.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ success: false, error: 'Homework not found' });
+    const existing = homework[idx];
+    if (!canManageHomework(user, session, existing)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only archive homework you assigned to your own classes.' });
+    }
+    if ((existing.archived === true) === archive) return res.json({ ...homeworkItem(existing), canManage: true });
+    const next: any = { ...existing, archived: archive };
+    if (archive) {
+      next.archivedAt = new Date().toISOString();
+      next.archivedBy = user?.id || session.userId;
+    } else {
+      delete next.archivedAt;
+      delete next.archivedBy;
+    }
+    homework[idx] = next;
+    if (!(await persistHomework(next, () => { const i = homework.findIndex((h) => h.id === existing.id); if (i >= 0) homework[i] = existing; }))) {
+      return res.status(500).json(HOMEWORK_SAVE_FAILED);
+    }
+    logAudit(user?.name || session.role, session.role, archive ? 'HOMEWORK_ARCHIVED' : 'HOMEWORK_RESTORED', 'Homework', existing.id, `${archive ? 'Archived' : 'Restored'} homework: ${existing.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'UPDATE', { id: existing.id }, {
+      classId: existing.classId,
+      section: existing.section,
+      description: `${archive ? 'Archived' : 'Restored'} homework: ${existing.title}`,
+    });
+    res.json({ ...homeworkItem(next), canManage: true });
+  };
+  app.put('/api/homework/:id/archive', requireAuth, setHomeworkArchived(true));
+  app.put('/api/homework/:id/restore', requireAuth, setHomeworkArchived(false));
 
   app.delete('/api/homework/:id', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -22296,11 +22402,12 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       return res.status(403).json({ success: false, error: 'Forbidden: You can only delete homework you assigned to your own classes.' });
     }
     homework = homework.filter((h) => h.id !== target.id);
-    persistentStorage.saveHomeworkToDisk(homework);
     try {
-      if (mongoService.isConnected()) await HomeworkModel.deleteOne({ id: target.id });
+      await persistentStorage.deleteHomeworkRecord(target.id, homework);
     } catch (e: any) {
-      console.warn('[Homework] MongoDB delete notice:', e?.message);
+      console.error('[Homework] MongoDB delete failed:', e?.message);
+      homework = [target, ...homework];
+      return res.status(500).json({ success: false, error: 'Homework could not be deleted. Please try again.' });
     }
     logAudit(user?.name || session.role, session.role, 'HOMEWORK_DELETED', 'Homework', target.id, `Deleted homework: ${target.title}`);
     broadcastRealtimeEvent('HOMEWORK', 'DELETE', { id: target.id }, {

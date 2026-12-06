@@ -79,7 +79,7 @@ import { buildPersistSnapshot, createPersistScheduler, dropHeavyKeys } from './p
 export interface HomeworkClassOption {
   classId: string;
   className: string;
-  sections: { name: string; subjects: { id: string; name: string }[] }[];
+  sections: { name: string; studentCount?: number; subjects: { id: string; name: string }[] }[];
 }
 export interface HomeworkInput {
   classId: string;
@@ -7733,6 +7733,22 @@ class SchoolApiService {
       return { success: true, homework: saved };
     } catch (e: any) {
       return { success: false, error: e?.message || 'Network error saving homework.' };
+    }
+  }
+
+  /** Archive keeps the homework as history (hidden from students / parents); restore brings it back. */
+  async setHomeworkArchivedAsync(id: string, archive: boolean): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await apiFetch(`/api/homework/${encodeURIComponent(id)}/${archive ? 'archive' : 'restore'}`, { method: 'PUT' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: data?.error || `Could not ${archive ? 'archive' : 'restore'} homework (HTTP ${res.status}).` };
+      const saved = data as Homework;
+      const rest = (this.cache.homework || []).filter((h) => h.id !== saved.id);
+      this.cache.homework = archive ? rest : [saved, ...rest];
+      this.persist();
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Network error.' };
     }
   }
 
