@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { EMERGENCY_ROLES, classLabel } from '../src/utils/messagesRules';
+import { getAuthorizedModulesForUser, getDoMoreGridModules } from '../src/utils/rbac';
 
 let fail = 0;
 const check = (name: string, ok: boolean, got: unknown = '') => {
@@ -41,6 +42,13 @@ check('Photo picker is loaded on demand (old builds do not crash)', more.include
 
 const idCard = read('src', 'components', 'IdCard.tsx');
 check('ID card does not hard-code CBSE', !idCard.includes('CBSE AFFILIATION'));
+
+// Transport manager chat: Messages module opens for them, and their home grid lists it (the server allows the same role).
+const tm: any = { id: 'tm1', role: 'TRANSPORT_MANAGER', permissions: [] };
+check('Transport manager can open Messages', getAuthorizedModulesForUser(tm).some((m) => m.id === 'messages'));
+check('Transport manager home grid has Messages', getDoMoreGridModules(tm).some((m) => m.id === 'messages'));
+check('Accountant grid is unchanged (no Messages tile)', !getDoMoreGridModules({ id: 'a1', role: 'ACCOUNTANT', permissions: [] } as any).some((m) => m.id === 'messages'));
+check('Parent chat screen lists hostel and transport contacts', read('src', 'parent', 'screens', 'ParentChatScreen.tsx').includes("c.group === 'HOSTEL'") && read('src', 'parent', 'screens', 'ParentChatScreen.tsx').includes("c.group === 'TRANSPORT'"));
 
 console.log(fail ? `\n${fail} FAILED` : '\nAll messages checks passed.');
 process.exit(fail ? 1 : 0);

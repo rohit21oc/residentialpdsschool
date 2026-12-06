@@ -1434,6 +1434,12 @@ class ApiService {
     return { ok: res.ok && !!res.data?.threadId, status: res.status, threadId: res.data?.threadId, error: res.data?.error || res.error };
   }
 
+  /** Staff: the students whose parents this login may chat with (the transport manager gets day scholars only). */
+  public async getChatStudents(): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/parent-chat/students', 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.data?.error || res.error };
+  }
+
   /** Messages of one thread. Staff also get `parent` (name, mobile, own photo, all their children here). */
   public async getChatMessages(threadId: string): Promise<{ ok: boolean; status: number; data: any[]; student?: any; parentName?: string; parent?: any; staff?: any; error?: string }> {
     const res = await this.request<any>(`/api/parent-chat/threads/${encodeURIComponent(threadId)}/messages`, 'GET', undefined, { skipCache: true });
