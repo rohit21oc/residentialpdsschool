@@ -819,18 +819,63 @@ class ApiService {
     };
   }
 
-  public async saveAttendance(payload: {
-    records: Array<{ studentId: string; status: string; remarks?: string }>;
-    date: string;
-    classId?: string;
-    section?: string;
-  }): Promise<{ ok: boolean; success: boolean; error?: string }> {
-    const res = await this.request<any>('/api/attendance', 'POST', payload);
+  /**
+   * Saves the whole class register in ONE request. `requestId` makes a retry safe: the server answers a repeated
+   * requestId with the first result instead of saving again. `quick` is for the screen that can keep the marks and
+   * try again later (no automatic resend, shorter wait).
+   */
+  public async saveAttendance(
+    payload: {
+      records: Array<{ studentId: string; status: string; remarks?: string }>;
+      date: string;
+      classId?: string;
+      section?: string;
+      requestId?: string;
+    },
+    opts: { quick?: boolean } = {}
+  ): Promise<{ ok: boolean; success: boolean; status: number; duplicate?: boolean; records?: any[]; error?: string }> {
+    const res = await this.request<any>('/api/attendance', 'POST', payload, opts.quick ? { retries: 0, timeoutMs: 20000 } : {});
     return {
       ok: res.ok,
       success: res.ok && (res.data?.success !== false),
+      status: res.status,
+      duplicate: res.data?.duplicate === true,
+      records: Array.isArray(res.data?.records) ? res.data.records : undefined,
       error: res.data?.error || res.error,
     };
+  }
+
+  /**
+   * Eligible students of one class section + the marks saved for the date, in ONE request.
+   * Pass the `rev` you already hold: when nothing changed the server answers with just {unchanged:true}.
+   */
+  public async getAttendanceRoster(params: {
+    classId: string;
+    section: string;
+    date: string;
+    rev?: string;
+  }): Promise<{
+    ok: boolean;
+    status: number;
+    unchanged?: boolean;
+    data?: {
+      classId: string;
+      className: string;
+      section: string;
+      date: string;
+      rev: string;
+      students: Array<{ id: string; name: string; rollNumber?: string; admissionNumber?: string }>;
+      attendance: Array<{ studentId: string; status: string; remarks?: string; checkInTime?: string; markedAt?: string }>;
+      holiday: { name: string } | null;
+    };
+    error?: string;
+  }> {
+    const q = new URLSearchParams({ classId: params.classId, section: params.section, date: params.date });
+    if (params.rev) q.set('rev', params.rev);
+    const res = await this.request<any>(`/api/attendance/roster?${q.toString()}`, 'GET', undefined, { timeoutMs: 15000 });
+    if (!res.ok) return { ok: false, status: res.status, error: res.data?.error || res.error };
+    if (res.data?.unchanged) return { ok: true, status: res.status, unchanged: true };
+    return { ok: true, status: res.status, data: res.data };
   }
 
   public async getStaffAttendance(params: {

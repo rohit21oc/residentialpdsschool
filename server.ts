@@ -85,6 +85,8 @@ import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { registerHostelWardenRoutes } from './server/routes/hostelWardenRoutes.ts';
 import { registerAuditArchiveRoutes } from './server/routes/auditArchiveRoutes.ts';
 import { registerStudentStatusRoutes, buildStatusActor } from './server/routes/studentStatusRoutes.ts';
+import { registerAttendanceRosterRoutes } from './server/routes/attendanceRosterRoutes.ts';
+import { IdempotencyStore, cleanRequestId } from './server/services/attendanceRoster.ts';
 import { canStudentDo, countByStatus, RELEASING_STATUSES } from './src/utils/studentStatus.ts';
 import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
 import { isArchivedHomework, pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from './server/services/homeworkQuery.ts';
@@ -14788,6 +14790,23 @@ async function startServer() {
   }
   setInterval(() => { syncAttendanceIncremental().catch(() => undefined); }, ATTENDANCE_SYNC_EVERY_MS).unref();
 
+  // One request for the teacher attendance screen: eligible students + the marks saved for the date.
+  registerAttendanceRosterRoutes(app, {
+    requireAuth,
+    getAuth: (req) => getAuthContext(req) as any,
+    findTeacher: (user, session) => findStaffForUser(user, session) || null,
+    isIncharge: (teacher, classId, section) => isTeacherClassIncharge(teacher, classId, section),
+    getStudents: () => students,
+    getAttendance: () => attendance,
+    getClasses: () => classes,
+    isEligible: (st) => canStudentDo(st as any, 'attendance'),
+    today: () => todayIstServer(),
+    holidayOn: (d) => isDateSchoolHoliday(d),
+    // Memory is current for everything this server writes: refresh the list for the NEXT request instead of
+    // making the teacher wait for a full student collection re-read.
+    refreshStudentsInBackground: () => void refreshStudentsFromMongo(15000, { background: true }),
+  });
+
   app.get('/api/attendance', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, date, studentId } = req.query;
@@ -15085,9 +15104,28 @@ async function startServer() {
       .filter((r: any) => r && ATTENDANCE_MARK_STATUSES.has(String(r.status || '').trim().toUpperCase()))
       .map((r: any) => ({ ...r, status: String(r.status).trim().toUpperCase() }));
 
-  app.post('/api/attendance', async (req: Request, res: Response) => {
+  // Saving a class register: requests for the same class/section/date run one after another, and a retry that
+  // carries the same requestId (slow network, timeout, app restart) gets the first answer instead of saving again.
+  const attendanceSaveLock = new KeyedMutex();
+  const attendanceSaveResults = new IdempotencyStore<any>();
+  app.post('/api/attendance', (req: Request, res: Response) => {
+    const b: any = req.body || {};
+    const lockKey = `${String(b.classId || '')}|${String(b.section || 'A').toUpperCase()}|${String(b.date || '')}`;
+    attendanceSaveLock.run(lockKey, () => saveClassAttendance(req, res)).catch((e: any) => {
+      console.error('[Attendance] Save failed:', e?.message || e);
+      if (!res.headersSent) res.status(500).json({ success: false, error: 'Attendance could not be saved. Please try again.' });
+    });
+  });
+
+  async function saveClassAttendance(req: Request, res: Response) {
     const { user, session } = getAuthContext(req);
     const { date, classId, section } = req.body; // records: array of { studentId, status, remarks }
+    const requestId = cleanRequestId(req.body?.requestId);
+    const idemKey = requestId && session ? `${(session as any).userId || (user as any)?.id || session.role}:${requestId}` : '';
+    if (idemKey) {
+      const done = attendanceSaveResults.get(idemKey);
+      if (done) return res.json({ ...done, duplicate: true });
+    }
     const markedRecords = keepMarkedAttendance(req.body?.records);
     if (Array.isArray(req.body?.records) && req.body.records.length > 0 && markedRecords.length === 0) {
       return res.status(400).json({ success: false, error: 'Mark at least one student as Present, Absent, Leave or Late before saving.' });
@@ -15157,9 +15195,11 @@ async function startServer() {
     const canonicalSection = (section || 'A').trim().toUpperCase();
 
     // Verify all submitted students belong to this class and section
+    const studentById = new Map<string, any>();
+    for (const s of students) studentById.set(s.id, s);
     if (Array.isArray(records)) {
       for (const r of records) {
-        const targetStu = students.find((s) => s.id === r.studentId);
+        const targetStu = studentById.get(r.studentId);
         if (targetStu) {
           const sClassId = targetStu.classId || '';
           const sClassName = (targetStu.className || '').toLowerCase();
@@ -15223,6 +15263,7 @@ async function startServer() {
       .filter((s) => String(s.status || 'ACTIVE').toUpperCase() !== 'ACTIVE')
       .map((s) => s.id);
     const notActiveIdSet = new Set<string>(notActiveIds);
+    const submittedIdSet = new Set<string>(submittedStudentIds);
     const removedAttendanceIds: string[] = [];
     attendance = attendance.filter((a) => {
       const drop =
@@ -15230,7 +15271,7 @@ async function startServer() {
         ((a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
           (a.section || 'A').toUpperCase() === canonicalSection &&
           !notActiveIdSet.has(a.studentId) ||
-          submittedStudentIds.includes(a.studentId));
+          submittedIdSet.has(a.studentId));
       if (drop) removedAttendanceIds.push(a.id);
       return !drop;
     });
@@ -15255,8 +15296,9 @@ async function startServer() {
       console.warn('[Attendance] Delete existing records notice:', e?.message);
     }
 
+    const existingByStudent = new Map<string, any>(existingForDay.map((ex) => [ex.studentId, ex]));
     const newlyAdded = (records || []).map((r: any) => {
-      const stu = students.find((s) => s.id === r.studentId);
+      const stu = studentById.get(r.studentId);
       return {
         id: r.id || `att-${Date.now()}-${Math.random().toString(36).substring(7)}`,
         date,
@@ -15268,7 +15310,7 @@ async function startServer() {
         status: r.status,
         remarks: r.remarks || '',
         // Present / Late always carry the time it was marked (kept as is when the same status is saved again).
-        checkInTime: attendanceTimeFor(r, existingForDay.find((ex) => ex.studentId === r.studentId)),
+        checkInTime: attendanceTimeFor(r, existingByStudent.get(r.studentId)),
         markedBy: user?.name || (session as any).name || session.role || 'Teacher',
         markedAt: new Date().toISOString(),
         academicSession: schoolSettings.currentAcademicSession || '2026-2027',
@@ -15309,8 +15351,10 @@ async function startServer() {
       section,
       description: `Recorded attendance for ${newlyAdded.length} students on ${date}`,
     });
-    res.json({ success: true, count: newlyAdded.length, records: newlyAdded, isCorrection });
-  });
+    const saved = { success: true, count: newlyAdded.length, records: newlyAdded, isCorrection };
+    if (idemKey) attendanceSaveResults.set(idemKey, saved);
+    res.json(saved);
+  }
 
   // Staff Attendance (Restricted to Admins / Principal for management, Teachers view own only)
   app.get('/api/staff-attendance', (req: Request, res: Response) => {

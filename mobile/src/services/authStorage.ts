@@ -1,4 +1,5 @@
 import { User } from '../types';
+import { rosterCache, attendanceUserKey } from './attendanceStore';
 
 /**
  * Parses JWT token expiration safely without external libraries
@@ -246,6 +247,9 @@ class AuthStorageService {
   }
 
   public async clearSession(): Promise<void> {
+    // Saved class rosters contain student names: they go with the session.
+    const leaving = this.user;
+    if (leaving) void rosterCache.clear(attendanceUserKey(leaving));
     this.seedChildren = null;
     this.token = null;
     this.user = null;

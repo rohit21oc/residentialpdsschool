@@ -41,6 +41,8 @@
     "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",
     "verify:homework-api": "node scripts/verify-homework-api.mjs",
     "verify:attendance-api": "node scripts/verify-attendance-unmarked-api.mjs",
+    "verify:attendance-roster": "tsx scripts/verify-attendance-roster.ts",
+    "verify:attendance-roster-api": "node scripts/verify-attendance-roster-api.mjs",
     "verify:teacher-scope-api": "node scripts/verify-teacher-scope-api.mjs",
     "verify:exam-schedule": "tsx scripts/verify-exam-schedule.ts",
     "verify:academic-timetable-api": "node scripts/verify-academic-timetable-api.mjs",

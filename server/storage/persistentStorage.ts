@@ -1007,13 +1007,18 @@ class PersistentStorageManager {
 
   public async saveAttendance(records: AttendanceRecord[]): Promise<void> {
     if (!Array.isArray(records) || records.length === 0) return;
-    try {
-      const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
-      const map = new Map<string, AttendanceRecord>();
-      existing.forEach((e) => map.set(`${e.studentId}-${e.date}`, e));
-      records.forEach((r) => map.set(`${r.studentId}-${r.date}`, r));
-      this.saveJsonData('attendance.json', Array.from(map.values()));
-    } catch {}
+    // PERF: with the database connected in production, data/attendance.json is NOT a datastore. Rewriting it
+    // (read + parse + pretty-print + write of the whole attendance history, synchronously) froze the server on
+    // every class save. It is only kept as the fallback when the database is not in use.
+    if (!this.jsonSeedBlocked()) {
+      try {
+        const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
+        const map = new Map<string, AttendanceRecord>();
+        existing.forEach((e) => map.set(`${e.studentId}-${e.date}`, e));
+        records.forEach((r) => map.set(`${r.studentId}-${r.date}`, r));
+        this.saveJsonData('attendance.json', Array.from(map.values()));
+      } catch {}
+    }
 
     if (mongoose.connection.readyState === 1) {
       try {
@@ -1078,6 +1083,7 @@ class PersistentStorageManager {
   }
 
   public saveAttendanceToDisk(records: AttendanceRecord[]): void {
+    if (this.jsonSeedBlocked()) return; // database connected in production: see saveAttendance
     try {
       const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
       const map = new Map<string, AttendanceRecord>();
