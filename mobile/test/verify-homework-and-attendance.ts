@@ -14,6 +14,8 @@ import {
   dueStatus,
   isValidDate,
   sortAndFilterHomework,
+  mergeHomeworkPages,
+  pageQueryForTab,
   todayInIndia,
   validateHomeworkForm,
   HomeworkClassOption,
@@ -95,6 +97,17 @@ const nav = read('navigation/AppNavigator.tsx');
 check("navigator routes 'homework' to HomeworkScreen", /case 'homework':[\s\S]*?<HomeworkScreen/.test(nav));
 const api = read('services/apiService.ts');
 check('api uses /api/homework and /api/homework/options', /\/api\/homework'/.test(api) && /\/api\/homework\/options/.test(api));
+
+console.log('--- Homework: paging helpers ---');
+check('ADMIN role can assign homework on mobile (was missing)', canAssignHomework('ADMIN'));
+check('tab ALL = everything, no status', JSON.stringify(pageQueryForTab('ALL')) === JSON.stringify({ when: 'ALL', status: '' }));
+check('tab ACTIVE = current + ACTIVE', JSON.stringify(pageQueryForTab('ACTIVE')) === JSON.stringify({ when: 'CURRENT', status: 'ACTIVE' }));
+check('tab COMPLETED = past due', JSON.stringify(pageQueryForTab('COMPLETED')) === JSON.stringify({ when: 'ALL', status: 'COMPLETED' }));
+const mkPage = (id: string) => ({ id, classId: 'c', className: 'C', section: 'A', subjectName: 'M', title: id, assignedDate: '2026-10-01', dueDate: '2026-10-02' });
+check('Load more appends without duplicates', mergeHomeworkPages([mkPage('a'), mkPage('b')], [mkPage('b'), mkPage('c')]).map((h) => h.id).join() === 'a,b,c');
+const screen = read('screens/HomeworkScreen.tsx');
+check('screen uses server paging + Load more, not the full list', /getHomeworkPage/.test(screen) && /Load more/.test(screen) && !/apiService\.getHomework\(\)/.test(screen));
+check('mobile api exposes page + archive calls', /getHomeworkPage/.test(api) && /'archive'/.test(api));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

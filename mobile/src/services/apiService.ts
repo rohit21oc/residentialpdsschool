@@ -595,6 +595,29 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: list, error: res.data?.error || res.error };
   }
 
+  /** One page of homework (server-side filter, search and pagination); the legacy full list stays for older screens. */
+  public async getHomeworkPage(
+    p: { page: number; pageSize: number; when?: string; status?: string; search?: string; classId?: string },
+    o: { fresh?: boolean } = {}
+  ): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+    const qs = new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), when: p.when || 'CURRENT' });
+    if (p.status) qs.set('status', p.status);
+    if (p.search) qs.set('search', p.search);
+    if (p.classId) qs.set('classId', p.classId);
+    // First page may be re-used for a few seconds (re-opening the tab); refresh and later pages always hit the server.
+    const res = await this.request<any>(`/api/homework?${qs.toString()}`, 'GET', undefined, {
+      skipCache: o.fresh || p.page > 1 || !!p.search,
+      cacheTtlMs: 15000,
+    });
+    const ok = res.ok && res.data && Array.isArray(res.data.items);
+    return { ok: !!ok, status: res.status, data: ok ? res.data : undefined, error: ok ? undefined : res.data?.error || res.error || 'Homework could not be loaded.' };
+  }
+
+  public async setHomeworkArchived(id: string, archive: boolean): Promise<{ ok: boolean; success: boolean; error?: string }> {
+    const res = await this.request<any>(`/api/homework/${encodeURIComponent(id)}/${archive ? 'archive' : 'restore'}`, 'PUT');
+    return { ok: res.ok, success: res.ok && res.data?.success !== false, error: res.data?.error || res.error };
+  }
+
   public async getHomeworkOptions(): Promise<{ ok: boolean; classes: any[]; error?: string }> {
     const res = await this.request<any>('/api/homework/options', 'GET', undefined, { skipCache: true });
     return {

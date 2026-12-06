@@ -42,6 +42,8 @@ interface FileUploadComponentProps {
   onRemove?: () => void;
   className?: string;
   entityId?: string;
+  /** Called with true while a file is being compressed / uploaded, so a parent form can block Submit. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
@@ -57,6 +59,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
   onUploadComplete,
   onRemove,
   className = '',
+  onBusyChange,
 }) => {
   const uploadType: UploadVariant =
     rawUploadType ||
@@ -122,6 +125,12 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
   const [activeFileKey, setActiveFileKey] = useState<string | null>(currentFileKey || null);
   const [uploadState, setUploadState] = useState<'idle' | 'compressing' | 'uploading' | 'success' | 'error'>('idle');
   const [progress, setProgress] = useState<number>(0);
+
+  const busyNow = uploadState === 'compressing' || uploadState === 'uploading';
+  useEffect(() => {
+    onBusyChange?.(busyNow);
+    return () => onBusyChange?.(false);
+  }, [busyNow, onBusyChange]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);

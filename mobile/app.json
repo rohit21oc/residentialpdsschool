@@ -33,7 +33,7 @@
         "POST_NOTIFICATIONS"
       ],
 
-            "versionCode": 5,
+            "versionCode": 14,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",

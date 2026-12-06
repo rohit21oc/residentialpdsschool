@@ -1243,6 +1243,28 @@ export interface Homework {
   attachmentName?: string;
   attachmentFileKey?: string;
   attachmentSize?: number;
+  /** Archived homework is kept as history. Old records have no flag (= not archived). */
+  archived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
+}
+
+export interface HomeworkSummary {
+  active: number;
+  dueToday: number;
+  overdue: number;
+  archived: number;
+}
+
+export interface HomeworkPageResult {
+  items: Homework[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+  summary: HomeworkSummary;
+  today: string;
 }
 
 export interface Hostel {
