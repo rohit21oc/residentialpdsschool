@@ -7,6 +7,8 @@ export type PermissionKey =
   | 'students.edit'
   | 'students.delete'
   | 'students.admit'
+  | 'students.status.change'
+  | 'students.status.approve'
   // Attendance
   | 'attendance.view'
   | 'attendance.mark'
@@ -120,6 +122,20 @@ export const PERMISSION_MODULE_GROUPS: PermissionModuleGroup[] = [
         label: 'Process Admissions',
         description: 'Submit and complete formal admission intake workflow',
         module: 'students',
+      },
+      {
+        key: 'students.status.change',
+        label: 'Change Student Status',
+        description: 'Request or make a status change (suspend, withdraw, transfer, graduate, deactivate, reactivate, re-admit). Changes by users without approval rights wait for approval',
+        module: 'students',
+        isSensitive: true,
+      },
+      {
+        key: 'students.status.approve',
+        label: 'Approve Student Status Changes',
+        description: 'Make status changes take effect at once and approve or reject requests from other staff',
+        module: 'students',
+        isSensitive: true,
       },
     ],
   },
@@ -573,6 +589,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'students.edit',
     'students.delete',
     'students.admit',
+    'students.status.change',
+    'students.status.approve',
     'attendance.view',
     'attendance.mark',
     'attendance.edit',
@@ -620,6 +638,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'students.create',
     'students.edit',
     'students.admit',
+    'students.status.change',
+    'students.status.approve',
     'attendance.view',
     'attendance.mark',
     'attendance.edit',
@@ -659,6 +679,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
   VICE_PRINCIPAL: [
     'students.view',
     'students.edit',
+    'students.status.change',
     'attendance.view',
     'attendance.mark',
     'attendance.edit',

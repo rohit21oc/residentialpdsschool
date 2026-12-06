@@ -1235,8 +1235,9 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: res.ok ? rec : undefined, error: res.error };
   }
 
-  public async setStudentStatus(id: string, status: string): Promise<{ ok: boolean; status: number; error?: string }> {
-    const res = await this.request<any>(`/api/students/${encodeURIComponent(id)}/status`, 'PATCH', { status });
+  /** A reason is required. The server dates the change today and may hold it for approval (HTTP 202). */
+  public async setStudentStatus(id: string, status: string, reason: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/students/${encodeURIComponent(id)}/status`, 'PATCH', { status, reason });
     this.clearCache('/api/students');
     this.clearCache('/api/dashboard');
     return { ok: res.ok, status: res.status, error: res.data?.error || res.error };

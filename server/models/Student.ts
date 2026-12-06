@@ -73,6 +73,14 @@ const StudentSchema = new Schema(
       default: 'ACTIVE',
       index: true,
     },
+    // Status management (see server/routes/studentStatusRoutes.ts): the current status's details.
+    statusEffectiveDate: { type: String },
+    statusReason: { type: String },
+    statusChangedAt: { type: String },
+    // Set while SUSPENDED: start/end (review) date, approving authority, auto-reactivation.
+    suspension: { type: Schema.Types.Mixed },
+    // Set once TRANSFERRED: destination school and TC number/date.
+    transferDetails: { type: Schema.Types.Mixed },
     // Parent info
     parentName: { type: String, required: true },
     fatherName: { type: String },

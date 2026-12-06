@@ -22,7 +22,7 @@ export function inCurrentSession(student: { academicSession?: string | null }, c
 }
 
 /** Statuses that count as "inactive" on the Students module. */
-export const INACTIVE_STUDENT_STATUSES = ['INACTIVE', 'SUSPENDED', 'WITHDRAWN', 'TRANSFERRED'];
+export const INACTIVE_STUDENT_STATUSES = ['INACTIVE', 'SUSPENDED', 'WITHDRAWN', 'TRANSFERRED', 'GRADUATED'];
 
 export interface StudentCounts {
   /** Students of the current session (any status). */

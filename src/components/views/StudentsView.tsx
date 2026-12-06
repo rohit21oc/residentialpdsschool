@@ -51,7 +51,12 @@ import { navigate } from '../../services/routerService';
 import { ParentStudentsView } from '../parent/ParentStudentsView';
 import { PromoteClassModal } from '../modals/PromoteClassModal';
 import { classSectionOptions } from '../../utils/classSections';
-import { countStudents } from '../../utils/academicSession';
+import { countStudents, sameSession } from '../../utils/academicSession';
+import { StudentStatusBadge, statusBadgeClass } from '../students/StudentStatusBadge';
+import { StudentStatusChangeModal, type StatusChangeResult } from '../students/StudentStatusChangeModal';
+import { StatusRequestsModal } from '../students/StatusRequestsModal';
+import { ALLOWED_TRANSITIONS, STATUS_LABELS, countByStatus, normalizeStatus, statusOf } from '../../utils/studentStatus';
+import { statusAccessFor } from '../../utils/studentStatusAccess';
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -90,6 +95,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const isParent = userRole === 'PARENT';
   const canAdmitStudents = !isTeacher && !isParent && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'].includes(userRole);
   const canEditStudents = !isTeacher && !isParent && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
+  const statusAccess = statusAccessFor(currentUser);
   const canDeleteStudents = !isTeacher && !isParent && (hasPermission(currentUser, 'students.delete') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
   const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
 
@@ -321,6 +327,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Quick status dropdown menu per row
   const [activeStatusMenuId, setActiveStatusMenuId] = useState<string | null>(null);
+  const [statusModal, setStatusModal] = useState<{ student: Student; mode: 'CHANGE' | 'READMIT'; initialStatus?: StudentStatus } | null>(null);
+  const [isRequestsOpen, setIsRequestsOpen] = useState(false);
+  const [pendingRequests, setPendingRequests] = useState(0);
   // Quick certificate dropdown menu per row
   const [activeCertMenuId, setActiveCertMenuId] = useState<string | null>(null);
 
@@ -345,6 +354,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       if (st.academicSession && !known.has(k) && !extra.has(k)) extra.set(k, st.academicSession);
     });
     return { setUp, extra: Array.from(extra.values()).sort().reverse() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherScopedStudents, settings.currentAcademicSession]);
+
+  // Count per status for the current session (same session rule as the cards below).
+  const statusCounts = useMemo(() => {
+    const currentSession = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
+    const inSession = teacherScopedStudents.filter((st) => !st.academicSession || sameSession(st.academicSession, currentSession));
+    return countByStatus(inSession as any, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teacherScopedStudents, settings.currentAcademicSession]);
 
@@ -510,18 +527,37 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const handleQuickStatusChange = async (studentId: string, newStatus: StudentStatus) => {
-    if (isTeacher || !canEditStudents) return;
+  /** Opens the confirmation form (reason, effective date, remarks, approval) for the chosen status. */
+  const handleQuickStatusChange = (studentId: string, newStatus: StudentStatus | 'READMIT') => {
+    if (isTeacher || !statusAccess.canChange) return;
     setActiveStatusMenuId(null);
-    try {
-      const updated = await api.changeStudentStatusAsync(studentId, newStatus);
-      handleStudentUpdated(updated);
-    } catch (err: any) {
-      setStudents(api.getStudents());
-      setToastMessage({ type: 'error', text: err?.message || 'Could not change the status. Please try again.' });
-      setTimeout(() => setToastMessage(null), 5000);
-    }
+    const target = students.find((x) => x.id === studentId);
+    if (!target) return;
+    setStatusModal(
+      newStatus === 'READMIT'
+        ? { student: target, mode: 'READMIT' }
+        : { student: target, mode: 'CHANGE', initialStatus: newStatus }
+    );
   };
+
+  const handleStatusDone = (result: StatusChangeResult) => {
+    setStatusModal(null);
+    if (result.applied) setStudents(api.getStudents());
+    const dues = result.fees && result.fees.unpaidBills > 0 ? ` ${result.fees.unpaidBills} unpaid bill(s) of ₹${result.fees.unpaidAmount.toLocaleString('en-IN')} remain on the account.` : '';
+    setToastMessage({ type: 'success', text: `${result.message}${dues}` });
+    setTimeout(() => setToastMessage(null), 6000);
+    void refreshPending();
+  };
+
+  const refreshPending = async () => {
+    if (isTeacher || isParent || !statusAccess.canView) return;
+    const sum = await api.getStudentStatusSummary();
+    if (sum) setPendingRequests(sum.pendingRequests);
+  };
+  useEffect(() => {
+    void refreshPending();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDeleteConfirm = async () => {
     if (!studentToDelete || isTeacher || !canDeleteStudents) return;
@@ -586,24 +622,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     document.body.removeChild(link);
   };
 
-  const getStatusBadge = (status?: StudentStatus) => {
-    switch (status) {
-      case 'ACTIVE':
-        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
-      case 'ADMITTED':
-        return 'bg-sky-50 text-sky-800 border-sky-200';
-      case 'INACTIVE':
-        return 'bg-slate-100 text-slate-700 border-slate-300';
-      case 'SUSPENDED':
-        return 'bg-amber-50 text-amber-800 border-amber-200';
-      case 'TRANSFERRED':
-        return 'bg-purple-50 text-purple-800 border-purple-200';
-      case 'WITHDRAWN':
-        return 'bg-rose-50 text-rose-800 border-rose-200';
-      default:
-        return 'bg-blue-50 text-blue-800 border-blue-200';
-    }
-  };
+  const getStatusBadge = (status?: StudentStatus) => statusBadgeClass(status);
 
   const isFiltered = searchTerm !== '' || selectedClass !== 'ALL' || selectedSection !== 'ALL' || selectedSubject !== 'ALL' || selectedStatus !== 'ALL' || selectedYear !== 'ALL';
 
@@ -975,6 +994,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* Toast Notification Banner */}
+      {statusModal && (
+        <StudentStatusChangeModal
+          student={statusModal.student}
+          mode={statusModal.mode}
+          initialStatus={statusModal.initialStatus}
+          canApprove={statusAccess.canApprove}
+          onClose={() => setStatusModal(null)}
+          onDone={handleStatusDone}
+        />
+      )}
+      {isRequestsOpen && (
+        <StatusRequestsModal
+          canApprove={statusAccess.canApprove}
+          onClose={() => {
+            setIsRequestsOpen(false);
+            void refreshPending();
+          }}
+          onApplied={() => setStudents(api.getStudents())}
+        />
+      )}
+
       {toastMessage && (
         <div
           className={`p-3.5 rounded-xl border flex items-center justify-between text-xs font-semibold shadow-xs animate-in fade-in duration-200 ${
@@ -1052,6 +1092,39 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Separate count per status (current session). Click a count to filter the list. */}
+      {!isTeacher && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-3 flex flex-wrap items-center gap-2" aria-label="Students by status">
+          {(['ACTIVE', 'SUSPENDED', 'WITHDRAWN', 'INACTIVE', 'GRADUATED', 'TRANSFERRED'] as StudentStatus[]).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setSelectedStatus(selectedStatus === st ? 'ALL' : st)}
+              aria-pressed={selectedStatus === st}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-shadow ${statusBadgeClass(st)} ${selectedStatus === st ? 'ring-2 ring-blue-500' : 'hover:shadow-xs'}`}
+            >
+              <span className="uppercase tracking-wide">{STATUS_LABELS[st]}</span>
+              <span className="text-sm tabular-nums">{statusCounts[st]}</span>
+            </button>
+          ))}
+          {statusCounts.suspensionReviewDue > 0 && (
+            <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              {statusCounts.suspensionReviewDue} suspension{statusCounts.suspensionReviewDue === 1 ? '' : 's'} past the review date
+            </span>
+          )}
+          {statusAccess.canView && (
+            <button
+              type="button"
+              onClick={() => setIsRequestsOpen(true)}
+              className="ml-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+            >
+              {statusAccess.canApprove ? 'Pending approvals' : 'My requests'}
+              {pendingRequests > 0 && <span className="bg-amber-400 text-slate-900 rounded-full px-1.5 text-[10px]">{pendingRequests}</span>}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Active students saved under another academic session: not in the counts above or on the Dashboard */}
       {stats.otherSessionIds.length > 0 && !isTeacher && !sessionNoticeHidden && (
@@ -1202,12 +1275,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
             >
               <option value="ALL">All Statuses</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="ADMITTED">ADMITTED (next session)</option>
-              <option value="INACTIVE">INACTIVE</option>
-              <option value="SUSPENDED">SUSPENDED</option>
-              <option value="TRANSFERRED">TRANSFERRED (TC)</option>
-              <option value="WITHDRAWN">WITHDRAWN</option>
+              <option value="ACTIVE">Active</option>
+              <option value="SUSPENDED">Suspended</option>
+              <option value="WITHDRAWN">Withdrawn</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="GRADUATED">Graduated</option>
+              <option value="TRANSFERRED">Transferred (TC)</option>
+              <option value="ADMITTED">Admitted (next session)</option>
             </select>
           </div>
 
@@ -1298,7 +1372,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-mono font-bold text-blue-900">{s.admissionNumber}</span>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${getStatusBadge(s.status)}`}>{s.status}</span>
+                      <StudentStatusBadge status={s.status} title={s.status === 'SUSPENDED' && s.suspension?.endDate ? `Suspended until ${s.suspension.endDate}` : undefined} />
                     </div>
                     {(s.parentName || s.parentPhone) && (
                       <div className="mt-1 text-xs text-slate-600 break-words">
@@ -1432,47 +1506,45 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                     {/* Status with inline quick status switcher */}
                     <td className="py-3.5 px-3 relative">
-                      {isTeacher ? (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${getStatusBadge(
-                            s.status
-                          )}`}
-                        >
-                          <span>{s.status}</span>
-                        </span>
+                      {isTeacher || !statusAccess.canChange ? (
+                        <StudentStatusBadge status={s.status} title={s.status === 'SUSPENDED' && s.suspension?.endDate ? `Suspended until ${s.suspension.endDate}` : undefined} />
                       ) : (
                         <>
                           <button
                             type="button"
                             onClick={() => setActiveStatusMenuId(activeStatusMenuId === s.id ? null : s.id)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${getStatusBadge(
-                              s.status
-                            )}`}
-                            title="Click to toggle status"
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase border transition-colors cursor-pointer ${getStatusBadge(s.status)}`}
+                            title="Change status"
                           >
-                            <span title={s.status === 'ADMITTED' ? `Admitted for ${s.academicSession}. Becomes ACTIVE when that session is activated.` : undefined}>{s.status === 'ADMITTED' ? `ADMITTED · ${s.academicSession}` : s.status}</span>
+                            <span title={s.status === 'ADMITTED' ? `Admitted for ${s.academicSession}. Becomes ACTIVE when that session is activated.` : s.status === 'SUSPENDED' && s.suspension?.endDate ? `Suspended until ${s.suspension.endDate}` : undefined}>
+                              {s.status === 'ADMITTED' ? `ADMITTED · ${s.academicSession}` : STATUS_LABELS[statusOf(s)]}
+                            </span>
                             <ChevronDown className="w-3 h-3 opacity-60" />
                           </button>
 
-                          {/* Dropdown status switcher menu */}
+                          {/* Opens the confirmation form: reason, effective date, remarks and approval */}
                           {activeStatusMenuId === s.id && (
-                            <div className="absolute z-20 mt-1 w-44 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
-                              <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
-                                Change Student Status
-                              </span>
-                              {(['ACTIVE', 'INACTIVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'] as StudentStatus[]).map(
-                                (st) => (
-                                  <button
-                                    key={st}
-                                    onClick={() => handleQuickStatusChange(s.id, st)}
-                                    className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between text-xs font-medium hover:bg-slate-100 ${
-                                      s.status === st ? 'font-bold text-blue-700 bg-blue-50' : 'text-slate-700'
-                                    }`}
-                                  >
-                                    <span>{st}</span>
-                                    {s.status === st && <Check className="w-3.5 h-3.5 text-blue-600" />}
-                                  </button>
-                                )
+                            <div className="absolute z-20 mt-1 w-48 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
+                              <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">Change Student Status</span>
+                              {(ALLOWED_TRANSITIONS[statusOf(s)] || []).map((st) => (
+                                <button
+                                  key={st}
+                                  onClick={() => handleQuickStatusChange(s.id, st as StudentStatus)}
+                                  className="w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between text-xs font-medium hover:bg-slate-100 text-slate-700"
+                                >
+                                  <span>{STATUS_LABELS[st]}</span>
+                                </button>
+                              ))}
+                              {['WITHDRAWN', 'GRADUATED', 'TRANSFERRED', 'INACTIVE'].includes(statusOf(s)) && (
+                                <button
+                                  onClick={() => handleQuickStatusChange(s.id, 'READMIT')}
+                                  className="w-full text-left px-2.5 py-1.5 rounded text-xs font-bold text-emerald-700 hover:bg-emerald-50"
+                                >
+                                  Re-admit…
+                                </button>
+                              )}
+                              {(ALLOWED_TRANSITIONS[statusOf(s)] || []).length === 0 && !['WITHDRAWN', 'GRADUATED', 'TRANSFERRED', 'INACTIVE'].includes(statusOf(s)) && (
+                                <span className="block px-2.5 py-1.5 text-slate-400">No changes available</span>
                               )}
                             </div>
                           )}

@@ -53,7 +53,7 @@
 * ✅ **Unified Multi-Role Authentication:** Login via Username, Email, Phone, Employee ID, or Student Admission Number. Password hashing with bcrypt (10 rounds). 15-minute brute-force lockout after 5 failed attempts.
 * ✅ **Complete Role-Based Access Control (RBAC) Architecture:**
   - 12 authoritative roles: `SUPER_ADMIN` (rank 100), `SCHOOL_ADMIN` (90), `PRINCIPAL` (80), `VICE_PRINCIPAL` (75), `ACADEMIC_COORDINATOR` (70), `ACCOUNTANT` (60), `HR_STAFF` (50), `HOSTEL_WARDEN` (40), `TRANSPORT_MANAGER` (40), `TEACHER` (30), `STUDENT` (10), `PARENT` (10).
-  - 52 granular permission keys across 15 operational modules (`students.*`, `attendance.*`, `exams.*`, `results.*`, `fees.*`, `staff.*`, `hr.*`, `payroll.*`, `academics.*`, `timetable.*`, `hostel.*`, `transport.*`, `communication.*`, `documents.*`, `reports.*`, `website.*`, `users.*`, `roles.*`, `permissions.*`, `settings.*`, `audit_logs.*`).
+  - 54 granular permission keys across 15 operational modules (incl. `students.status.change` / `students.status.approve`) (`students.*`, `attendance.*`, `exams.*`, `results.*`, `fees.*`, `staff.*`, `hr.*`, `payroll.*`, `academics.*`, `timetable.*`, `hostel.*`, `transport.*`, `communication.*`, `documents.*`, `reports.*`, `website.*`, `users.*`, `roles.*`, `permissions.*`, `settings.*`, `audit_logs.*`).
   - Central permission registry (`src/utils/rbac.ts`) with positive overrides (`customPermissions`), negative overrides (`deniedPermissions`), and `getEffectivePermissions()`.
   - Backend enforcement middleware (`requirePermission`, `requireRole`, `requireDataScope`) protecting all API routes with HTTP 403 Forbidden on unauthorized access.
   - Privilege escalation defense: actors cannot assign roles of equal or higher rank, cannot self-modify roles or permissions, and cannot grant permissions they do not personally hold.
@@ -1985,3 +1985,10 @@ Details: `Phases.md` → Phase 46, `Rules.md` → 13. Invariants:
 * Push type `HOSTEL` (forwarded leave → staff app opens Leave Requests; hostel alerts carry `data.kind`).
 * New icons (Lucide PNG 66×66): bed, utensils, moon, triangle-alert, search, door-open, history.
 * Website: HOSTEL_WARDEN's dashboard = `WardenDeskView` (same `/api/hostel-warden/*` APIs as the app); warden has Messages in the sidebar.
+
+
+### Student Status Management (Phase 69)
+* ✅ Six statuses (Active, Suspended, Withdrawn, Inactive, Graduated, Transferred) with a confirmation form, approval requests, append-only status history, session-wise enrollments, re-admission, and suspension expiry. See `docs/STUDENT_STATUS.md`.
+* Status is changed only through `POST /api/students/:id/status-change` / `readmit`; `PUT /api/students/:id` rejects status edits.
+* New collections: `student_status_history`, `student_enrollments`, `student_status_requests` (now 38 collections).
+* Verification: `npm run verify:student-status`.

@@ -280,7 +280,83 @@ export type StudentStatus =
   | 'ON_LEAVE'
   | 'SUSPENDED'
   | 'TRANSFERRED'
-  | 'WITHDRAWN';
+  | 'WITHDRAWN'
+  /** Completed the highest class. The enrollment is closed and all records are kept. */
+  | 'GRADUATED';
+
+export interface StudentSuspension {
+  startDate: string;
+  endDate: string;
+  reason?: string;
+  approvingAuthority?: string;
+  autoReactivate?: boolean;
+  approvedBy?: string;
+}
+
+export interface StudentTransferDetails {
+  destinationSchool?: string;
+  tcNumber?: string;
+  tcIssueDate?: string;
+  transferDate?: string;
+}
+
+export interface StudentStatusHistoryEntry {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber?: string;
+  oldStatus: StudentStatus;
+  newStatus: StudentStatus;
+  reason: string;
+  remarks?: string;
+  effectiveDate: string;
+  changedBy: string;
+  changedByRole?: string;
+  approvedBy?: string;
+  approvedByRole?: string;
+  timestamp: string;
+  source: 'MANUAL' | 'SYSTEM' | 'READMISSION' | 'REQUEST_APPROVAL';
+  enrollmentId?: string;
+  requestId?: string;
+  details?: Record<string, any>;
+}
+
+export interface StudentEnrollmentRecord {
+  id: string;
+  studentId: string;
+  admissionSequence: number;
+  academicSession: string;
+  classId?: string;
+  className?: string;
+  section?: string;
+  rollNumber?: string;
+  status: 'OPEN' | 'CLOSED';
+  startDate: string;
+  endDate?: string;
+  outcome?: string;
+  closedReason?: string;
+  transfer?: StudentTransferDetails;
+}
+
+export interface StudentStatusRequest {
+  id: string;
+  kind: 'STATUS' | 'READMIT';
+  studentId: string;
+  studentName?: string;
+  admissionNumber?: string;
+  className?: string;
+  section?: string;
+  fromStatus: StudentStatus;
+  toStatus: StudentStatus;
+  input: Record<string, any>;
+  state: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  requestedBy: string;
+  requestedByRole?: string;
+  requestedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  decisionRemarks?: string;
+}
 
 export type CertificateType = 'TC' | 'BONAFIDE' | 'CHARACTER';
 
@@ -378,6 +454,11 @@ export interface Student {
   previousSession?: string;
   academicSession: string;
   status: StudentStatus;
+  statusEffectiveDate?: string;
+  statusReason?: string;
+  statusChangedAt?: string;
+  suspension?: StudentSuspension | null;
+  transferDetails?: StudentTransferDetails | null;
   hostelRequired?: boolean;
   hostelId?: string;
   hostelRoomId?: string;
@@ -1714,3 +1795,46 @@ export interface PublicMediaItem {
 export * from './realtime.ts';
 export * from '../utils/rbac.ts';
 
+
+/** Fields of the Change Status confirmation form. */
+export interface StudentStatusChangeForm {
+  status: StudentStatus;
+  reason: string;
+  effectiveDate: string;
+  remarks?: string;
+  suspensionEndDate?: string;
+  autoReactivate?: boolean;
+  approvingAuthority?: string;
+  destinationSchool?: string;
+  tcNumber?: string;
+  tcIssueDate?: string;
+}
+
+export interface StudentStatusFeeNotes {
+  unpaidBills: number;
+  unpaidAmount: number;
+  billsDatedAfterEffectiveDate: number;
+}
+
+export interface StudentStatusCounts {
+  ACTIVE: number;
+  SUSPENDED: number;
+  WITHDRAWN: number;
+  INACTIVE: number;
+  GRADUATED: number;
+  TRANSFERRED: number;
+  ADMITTED: number;
+  ON_LEAVE: number;
+  total: number;
+  enrolled: number;
+  suspensionReviewDue: number;
+}
+
+export interface StudentStatusHistoryBundle {
+  status: StudentStatus;
+  suspension: StudentSuspension | null;
+  transferDetails: StudentTransferDetails | null;
+  history: StudentStatusHistoryEntry[];
+  enrollments: StudentEnrollmentRecord[];
+  pendingRequest: StudentStatusRequest | null;
+}

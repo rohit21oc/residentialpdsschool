@@ -22,3 +22,6 @@ export * from './StaffPayroll.ts';
 export * from './Holiday.ts';
 export * from './SmsLog.ts';
 export * from './RolePermission.ts';
+export * from './StudentStatusHistory.ts';
+export * from './StudentEnrollment.ts';
+export * from './StudentStatusRequest.ts';
