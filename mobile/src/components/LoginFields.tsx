@@ -107,7 +107,7 @@ export const WakingNotice: React.FC<{ show: boolean }> = ({ show }) =>
   show ? (
     <View style={styles.waking}>
       <ActivityIndicator size="small" color={BRAND_COLORS.warning} />
-      <Text style={styles.wakingText}>Connecting to the school server…</Text>
+      <Text style={styles.wakingText}>School server start ho raha hai, 20-30 second lag sakte hain. Kripya wait karein…</Text>
     </View>
   ) : null;
 

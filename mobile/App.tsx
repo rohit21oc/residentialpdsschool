@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -10,6 +10,7 @@ import { AppUpdatePrompt } from './src/components/AppUpdatePrompt';
 import { SystemBarsProvider, useSystemBarsState } from './src/components/SystemBars';
 import { FONT_ASSETS } from './src/theme/teacherHome';
 import { KeyboardFrame } from './src/components/ui/KeyboardFrame';
+import { apiService } from './src/services/apiService';
 
 // Keep the native splash up until the animated splash (AnimatedSplash) has drawn its first frame.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -46,6 +47,9 @@ function RootFrame({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  // Wake the school server as soon as the app opens (it sleeps when idle on shared hosting).
+  useEffect(() => { void apiService.warmUp().catch(() => undefined); }, []);
+
   // Bundled Outfit / Plus Jakarta Sans. If loading fails the app still renders with system fonts.
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
   // The app mounts behind the splash so sign-in restore runs during the animation.

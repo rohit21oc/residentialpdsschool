@@ -1711,6 +1711,39 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
 
 async function startServer() {
   const bootT0 = Date.now();
+  // COLD START FIX: open the port at once and load the database afterwards. Before, the port opened only after every
+  // collection was read from MongoDB, so on shared hosting (the app sleeps when idle) the first login hit a server that
+  // was not listening yet and the mobile app sat on "Connecting to the school server". Now /api/health answers
+  // immediately ({ ready:false }) and every other request waits (up to 20 s) for the data, else gets a quick 503 that the
+  // mobile app retries by itself.
+  const app = express();
+  const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  let bootReady = false;
+  let markBootReady: () => void = () => {};
+  const bootReadyPromise = new Promise<void>((resolve) => { markBootReady = () => { bootReady = true; resolve(); }; });
+  app.use((req: Request, res: Response, next: any) => {
+    if (bootReady) return next();
+    if (req.path === '/api/health') {
+      return res.status(200).json({ status: 'STARTING', ready: false, timestamp: new Date().toISOString() });
+    }
+    Promise.race([bootReadyPromise.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 20000))]).then((ok) => {
+      if (ok) return next();
+      res.setHeader('Retry-After', '3');
+      return res.status(503).json({ success: false, code: 'SERVER_STARTING', error: 'The school server is starting up. Please wait a few seconds and try again.' });
+    });
+  });
+  const httpServer = http.createServer(app);
+  httpServer.on('error', (err: any) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[School ERP Server] Port ${PORT} already in use. Exiting process.`);
+      process.exit(1);
+    } else {
+      console.error('[School ERP Server Error]:', err);
+    }
+  });
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Startup] port ${PORT} open (loading data) ${Date.now() - bootT0} ms after start`);
+  });
   // Initialize persistent storage directly from MongoDB Atlas (single production source of truth)
   try {
     await persistentStorage.initialize();
@@ -2039,8 +2072,6 @@ async function startServer() {
     console.error('[School ERP Server] Persistent storage initialization warning:', err);
   }
 
-  const app = express();
-  const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   // PERF: log requests > 200 ms and event-loop stalls > 100 ms (route patterns only, no ids / query strings / bodies).
   app.use(slowRequestLogger);
   startEventLoopLagMonitor();
@@ -2240,6 +2271,7 @@ async function startServer() {
     const mongoStatus = mongoService.getStatus();
     res.json({
       status: 'UP',
+      ready: bootReady,
       // Login needs both connections. `error` has the password removed.
       database: {
         configured: !!process.env.MONGODB_URI,
@@ -2756,7 +2788,7 @@ async function startServer() {
 
       // Check credential: match custom password hash (if set/reset) OR match DOB
       let isCredentialValid = false;
-      if (student.passwordHash && bcrypt.compareSync(enteredCred, student.passwordHash)) {
+      if (student.passwordHash && (await bcrypt.compare(enteredCred, student.passwordHash))) {
         isCredentialValid = true;
       } else {
         const dobValidation = parseAndValidateDob(enteredCred);
@@ -3191,7 +3223,8 @@ async function startServer() {
         [(u) => !!u.email && String(u.email).toLowerCase() === lowerId, (u) => cleanPhone.length >= 10 && normalizePhone(u.phone) === cleanPhone]
       );
       if (!userDoc && candidates.length > 1) {
-        const fits = candidates.filter((u) => u.passwordHash && bcrypt.compareSync(rawPass, u.passwordHash));
+        const fitFlags = await Promise.all(candidates.map(async (u) => !!u.passwordHash && (await bcrypt.compare(rawPass, u.passwordHash))));
+        const fits = candidates.filter((_, i) => fitFlags[i]);
         if (fits.length === 1) userDoc = fits[0];
         else if (fits.length > 1) {
           return res.status(409).json({
@@ -3269,7 +3302,7 @@ async function startServer() {
         return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
       }
 
-      const isPasswordValid = bcrypt.compareSync(rawPass, userDoc.passwordHash);
+      const isPasswordValid = await bcrypt.compare(rawPass, userDoc.passwordHash);
 
       if (!isPasswordValid) {
         const newFailed = (userDoc.failedLoginAttempts || 0) + 1;
@@ -8081,9 +8114,11 @@ async function startServer() {
         recentPayments: recentPaymentsList,
       },
       studentOverview: {
-        total: students.length,
+        // Current session only (same rule as the website's Students module), so Total = Active + Inactive.
+        // Students saved under another session used to inflate Total and Inactive on the mobile app.
+        total: students.filter((s) => inCurrentSession(s, currentSession)).length,
         active: activeStudents.length,
-        inactive: students.filter((s) => s.status !== 'ACTIVE').length,
+        inactive: students.filter((s) => inCurrentSession(s, currentSession) && s.status !== 'ACTIVE').length,
         // Separate counts per status for the current session (Active, Suspended, Withdrawn, Inactive, Graduated, Transferred).
         statusCounts: countByStatus(students.filter((s) => inCurrentSession(s, currentSession)), todayIstServer()),
         // Hostellers = students holding a bed (same rule as the Hostel section).
@@ -9622,7 +9657,11 @@ async function startServer() {
     if (section && section !== 'ALL') {
       result = result.filter((s) => s.section === section);
     }
-    if (status && status !== 'ALL') {
+    if (status === 'NOT_ACTIVE') {
+      // Everything that is not ACTIVE (inactive, suspended, withdrawn, transferred, graduated ...): the same group the
+      // Dashboard counts as "Inactive", so the mobile Inactive tab lists exactly as many students as its counter.
+      result = result.filter((s) => s.status !== 'ACTIVE');
+    } else if (status && status !== 'ALL') {
       result = result.filter((s) => s.status === status);
     } else if (!status && session?.role === 'TEACHER') {
       // Teachers work with the class register only: Inactive / Suspended / Withdrawn / Transferred
@@ -9630,7 +9669,12 @@ async function startServer() {
       result = result.filter((s) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
     }
     if (academicSession && academicSession !== 'ALL') {
-      result = result.filter((s) => s.academicSession === academicSession);
+      // Same rule as the Dashboard and the website (src/utils/academicSession.ts): "2026-27" equals "2026-2027", and for
+      // the current session a student saved without a session also belongs to it. Exact text matching made the mobile
+      // Students list count differently from the Dashboard.
+      const wantedSession = String(academicSession);
+      const wantsCurrent = sameSession(wantedSession, schoolSettings.currentAcademicSession);
+      result = result.filter((s) => (wantsCurrent ? inCurrentSession(s, wantedSession) : !!s.academicSession && sameSession(s.academicSession, wantedSession)));
     }
     if (search) {
       const q = (search as string).toLowerCase().trim();
@@ -27840,8 +27884,6 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     next(err);
   });
 
-  const httpServer = http.createServer(app);
-
   // Determine if running in production mode (explicit NODE_ENV or compiled standalone server.cjs)
   const isProduction =
     process.env.NODE_ENV === 'production' ||
@@ -28076,20 +28118,12 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     });
   }
 
-  const server = httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`[School ERP Server] Online at http://0.0.0.0:${PORT}`);
-    console.log(`[Startup] ready to answer requests ${Date.now() - bootT0} ms after start`);
-    loadRolePermissionsFromDb().catch(() => {});
-  });
-
-  server.on('error', (err: any) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error(`[School ERP Server] Port ${PORT} already in use. Exiting process.`);
-      process.exit(1);
-    } else {
-      console.error('[School ERP Server Error]:', err);
-    }
-  });
+  // Every route is registered now: let waiting requests through.
+  const server = httpServer;
+  markBootReady();
+  console.log(`[School ERP Server] Online at http://0.0.0.0:${PORT}`);
+  console.log(`[Startup] ready to answer requests ${Date.now() - bootT0} ms after start`);
+  loadRolePermissionsFromDb().catch(() => {});
 
   const cleanupAndExit = () => {
     server.close(() => {

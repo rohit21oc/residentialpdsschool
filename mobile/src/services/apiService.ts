@@ -18,6 +18,9 @@ import { authStorage } from './authStorage';
 import { setFileBaseUrl } from '../utils/branding';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 
+/** Sign-in may be the very first request after the server slept: allow a long first wait and a few retries. */
+const LOGIN_REQUEST_OPTIONS = { timeoutMs: 30000, retries: 3 } as const;
+
 export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.in';
 
 export interface ApiRequestOptions {
@@ -104,6 +107,22 @@ class ApiService {
   private notifyColdStart(isWaking: boolean) {
     this.isColdStarting = isWaking;
     this.coldStartListeners.forEach((l) => l(isWaking));
+  }
+
+  /**
+   * Wakes the school server and waits until it has loaded its data (GET /api/health -> ready).
+   * Called when the app opens, so by the time someone types a password the server is usually awake.
+   * Never throws; gives up quietly after ~60 s.
+   */
+  public async warmUp(maxWaitMs = 60000): Promise<boolean> {
+    const t0 = Date.now();
+    this.notifyColdStart(false);
+    while (Date.now() - t0 < maxWaitMs) {
+      const r = await this.request<any>('/api/health', 'GET', undefined, { timeoutMs: 10000, retries: 0, skipCache: true });
+      if (r.ok && r.data?.ready !== false && r.data?.status !== 'STARTING') return true;
+      await new Promise((res) => setTimeout(res, 2500));
+    }
+    return false;
   }
 
   /**
@@ -199,6 +218,13 @@ class ApiService {
         };
       }
 
+      // The server is awake but still loading its data (cold start) or reconnecting to the database:
+      // wait a moment and ask again instead of showing an error.
+      if (response.status === 503 && retries > 0 && (data?.code === 'SERVER_STARTING' || data?.code === 'DB_UNAVAILABLE')) {
+        await new Promise((r) => setTimeout(r, 3000));
+        return await this.request<T>(endpoint, method, body, { ...options, retries: retries - 1, isRetry: true });
+      }
+
       if (!response.ok) {
         return {
           ok: false,
@@ -290,7 +316,7 @@ class ApiService {
       password,
       loginType: 'STAFF_ADMIN',
       rememberMe,
-    });
+    }, LOGIN_REQUEST_OPTIONS);
 
     if (!res.ok || !res.data?.success) {
       return {
@@ -331,7 +357,7 @@ class ApiService {
       password: cleanDob,
       loginType: 'STUDENT',
       rememberMe,
-    });
+    }, LOGIN_REQUEST_OPTIONS);
 
     if (!res.ok || !res.data?.success) {
       return {
@@ -372,7 +398,7 @@ class ApiService {
       password: cleanDob,
       loginType: 'PARENT',
       rememberMe,
-    });
+    }, LOGIN_REQUEST_OPTIONS);
 
     if (!res.ok || !res.data?.success) {
       return {

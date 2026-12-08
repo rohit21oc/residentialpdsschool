@@ -25,7 +25,7 @@ interface Props {
 const PAGE = 30;
 const STATUS_FILTERS: Array<{ id: string; label: string }> = [
   { id: 'ACTIVE', label: 'Active' },
-  { id: 'INACTIVE', label: 'Inactive' },
+  { id: 'NOT_ACTIVE', label: 'Inactive' }, // every non-active status, like the Inactive counter above
   { id: 'ALL', label: 'All' },
 ];
 
@@ -57,7 +57,13 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
     apiService.getAcademicSessions().then((r) => {
       if (r.ok) setSessions(r.data.map((s) => s.name));
     });
-    apiService.getDashboardSummary().then((r) => r.ok && r.data && setStats(buildAdminDashboardModel(r.data)));
+    apiService.getDashboardSummary().then((r) => {
+      if (!r.ok || !r.data) return;
+      const model = buildAdminDashboardModel(r.data);
+      setStats(model);
+      // Count the same students as the dashboard: current academic session only (the list used to count every session).
+      if (model.session) setSession((cur) => cur || model.session);
+    });
   }, []);
 
   // Debounce the search box so typing does not fire a request per key.

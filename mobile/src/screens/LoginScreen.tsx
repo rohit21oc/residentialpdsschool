@@ -48,8 +48,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
   useEffect(() => {
     const unsubscribe = apiService.subscribeColdStart((waking) => setIsWakingUp(waking));
-    // Wake the free-tier server early so sign-in is quicker; the result is not shown.
-    apiService.request('/api/health', 'GET', undefined, { timeoutMs: 8000, retries: 0 }).catch(() => undefined);
+    // Wake the school server early (and wait until it has loaded its data) so sign-in is quick; the result is not shown.
+    void apiService.warmUp().catch(() => undefined);
     // The school's own campus photo (from the website hero) behind the crest; plain navy if there is none.
     let alive = true;
     apiService.getLoginHeroImage().then((u) => { if (alive) setHeroUri(u); }).catch(() => undefined);
