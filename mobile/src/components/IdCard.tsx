@@ -3,8 +3,12 @@ import { View, Image, Pressable, Animated, Dimensions, StyleSheet, Accessibility
 import { T } from './teacher-home/T';
 import { FONT } from '../theme/teacherHome';
 import { QrCodeView } from './QrCodeView';
-import { resolveFileUrl, SCHOOL_INFO } from '../utils/branding';
+import { resolveFileUrl } from '../utils/branding';
 import { IdCardModel, IdCardRow, NOT_RECORDED } from '../utils/idCardModel';
+
+// The crest is bundled with the app (like the splash, header and drawer), so the ID card shows it even offline, while the
+// school server is waking up, or when the stored logo file cannot be fetched. It used to be loaded from the server only.
+const SCHOOL_CREST = require('../../assets/school-logo.png');
 
 /**
  * Student / staff ID card, same design as the website card (340 x 540 design
@@ -67,7 +71,6 @@ export const IdCard: React.FC<Props> = ({ model, side, onToggle, maxWidth = 380 
     transform: [{ perspective: 1200 }, { rotateY: progress.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] }) }],
   };
 
-  const logoUri = resolveFileUrl(model.logoKey || SCHOOL_INFO.canonicalLogoKey);
   const photoUri = model.photoKey ? resolveFileUrl(model.photoKey) : null;
   const sigUri = model.signatureKey ? resolveFileUrl(model.signatureKey) : null;
   const isBack = side === 'back';
@@ -100,7 +103,7 @@ export const IdCard: React.FC<Props> = ({ model, side, onToggle, maxWidth = 380 
         <View style={st.frontHeader}>
           <View style={st.headerRow}>
             <View style={st.logoRing}>
-              <Image source={{ uri: logoUri }} style={st.logo} resizeMode="contain" accessible={false} />
+              <Image source={SCHOOL_CREST} style={st.logo} resizeMode="contain" accessible={false} />
             </View>
             <View style={{ flex: 1 }}>
               <T style={st.schoolName} numberOfLines={2}>{model.schoolName}</T>
@@ -150,7 +153,7 @@ export const IdCard: React.FC<Props> = ({ model, side, onToggle, maxWidth = 380 
         <View pointerEvents="none" style={[st.backArc, { width: cardW, height: cardW, borderRadius: cardW / 2, top: n(96) - cardW, backgroundColor: NAVY }]} />
         <View style={[st.headerRow, { position: 'absolute', top: n(22), left: n(22), right: n(18) }]}>
           <View style={st.logoRing}>
-            <Image source={{ uri: logoUri }} style={st.logo} resizeMode="contain" accessible={false} />
+            <Image source={SCHOOL_CREST} style={st.logo} resizeMode="contain" accessible={false} />
           </View>
           <T style={st.backSchool} numberOfLines={2}>{model.schoolName}</T>
         </View>
