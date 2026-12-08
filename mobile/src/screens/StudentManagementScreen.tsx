@@ -14,6 +14,7 @@ import { buildAdminDashboardModel, showCount } from '../utils/adminDashboardMode
 import { sectionNames } from '../utils/marksEntryRules';
 import { StudentProfileView } from './StudentProfileView';
 import { FormDownloadButton } from '../components/ui/FormDownloadButton';
+import { STUDENT_STATUS_FILTERS, statusAfterSessionPick } from '../utils/studentListRules';
 
 interface Props {
   user: User;
@@ -23,11 +24,7 @@ interface Props {
 }
 
 const PAGE = 30;
-const STATUS_FILTERS: Array<{ id: string; label: string }> = [
-  { id: 'ACTIVE', label: 'Active' },
-  { id: 'NOT_ACTIVE', label: 'Inactive' }, // every non-active status, like the Inactive counter above
-  { id: 'ALL', label: 'All' },
-];
+const STATUS_FILTERS = STUDENT_STATUS_FILTERS;
 
 export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
   const [query, setQuery] = useState('');
@@ -159,7 +156,18 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
       {sessions.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips}>
           <Chip label="All sessions" active={!session} onPress={() => setSession('')} />
-          {sessions.map((s) => <Chip key={s} label={s} active={session === s} onPress={() => setSession(s)} />)}
+          {sessions.map((s) => (
+            <Chip
+              key={s}
+              label={s}
+              active={session === s}
+              onPress={() => {
+                setSession(s);
+                // Students of an upcoming session are ADMITTED (not ACTIVE yet): do not leave the list on "Active".
+                setStatus((cur) => statusAfterSessionPick(cur, s, stats?.session));
+              }}
+            />
+          ))}
         </ScrollView>
       )}
       {state === 'ready' && <Text style={styles.count}>{total} student{total === 1 ? '' : 's'}</Text>}
@@ -195,7 +203,7 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
                 <Text style={styles.sub} numberOfLines={1}>Adm {item.admissionNumber}{item.rollNumber ? ` • Roll ${item.rollNumber}` : ''}</Text>
-                <Text style={styles.sub} numberOfLines={1}>{[item.className, item.section && `Section ${item.section}`].filter(Boolean).join(' • ')}</Text>
+                <Text style={styles.sub} numberOfLines={1}>{[item.className, item.section && `Section ${item.section}`, String(item.status) === 'ADMITTED' && item.academicSession].filter(Boolean).join(' • ')}</Text>
               </View>
               <View style={{ alignItems: 'flex-end', gap: 4 }}>
                 <Text style={[styles.badge, item.status === 'ACTIVE' ? styles.ok : styles.warn]}>{item.status}</Text>

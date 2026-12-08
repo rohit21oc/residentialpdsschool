@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, View, StyleSheet } from 'react-native';
+import { AppState, Platform, View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
@@ -49,6 +49,13 @@ function RootFrame({ children }: { children: React.ReactNode }) {
 export default function App() {
   // Wake the school server as soon as the app opens (it sleeps when idle on shared hosting).
   useEffect(() => { void apiService.warmUp().catch(() => undefined); }, []);
+  // Coming back to the app after a while: the host may have gone to sleep, so wake it before the person taps Login.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !apiService.isLikelyAwake()) void apiService.warmUp().catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, []);
 
   // Bundled Outfit / Plus Jakarta Sans. If loading fails the app still renders with system fonts.
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
