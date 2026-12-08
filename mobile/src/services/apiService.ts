@@ -104,6 +104,9 @@ class ApiService {
     };
   }
 
+  private lastAwakeAt = 0;
+  private warmUpInFlight: Promise<boolean> | null = null;
+
   private notifyColdStart(isWaking: boolean) {
     this.isColdStarting = isWaking;
     this.coldStartListeners.forEach((l) => l(isWaking));
@@ -115,14 +118,35 @@ class ApiService {
    * Never throws; gives up quietly after ~60 s.
    */
   public async warmUp(maxWaitMs = 60000): Promise<boolean> {
-    const t0 = Date.now();
-    this.notifyColdStart(false);
-    while (Date.now() - t0 < maxWaitMs) {
-      const r = await this.request<any>('/api/health', 'GET', undefined, { timeoutMs: 10000, retries: 0, skipCache: true });
-      if (r.ok && r.data?.ready !== false && r.data?.status !== 'STARTING') return true;
-      await new Promise((res) => setTimeout(res, 2500));
-    }
-    return false;
+    // One warm-up at a time: the launch, the foreground and the login screen all ask for it.
+    if (this.warmUpInFlight) return this.warmUpInFlight;
+    this.warmUpInFlight = (async () => {
+      const t0 = Date.now();
+      this.notifyColdStart(false);
+      while (Date.now() - t0 < maxWaitMs) {
+        // A sleeping host holds the first request until it is up (often 20-40 s): wait for it instead of
+        // aborting at 10 s and starting over.
+        const r = await this.request<any>('/api/health', 'GET', undefined, { timeoutMs: 25000, retries: 0, skipCache: true });
+        if (r.ok && r.data?.ready !== false && r.data?.status !== 'STARTING') {
+          this.lastAwakeAt = Date.now();
+          return true;
+        }
+        await new Promise((res) => setTimeout(res, 2000));
+      }
+      return false;
+    })().finally(() => { this.warmUpInFlight = null; });
+    return this.warmUpInFlight;
+  }
+
+  /** The school server answered recently, so it is awake and a request will not hit a cold start. */
+  public isLikelyAwake(maxAgeMs = 8 * 60 * 1000): boolean {
+    return Date.now() - this.lastAwakeAt < maxAgeMs;
+  }
+
+  /** Wake the server only when it may be asleep (shared hosting sleeps after ~15 min idle). Cheap when already awake. */
+  public async ensureAwake(): Promise<boolean> {
+    if (this.isLikelyAwake()) return true;
+    return this.warmUp();
   }
 
   /**
@@ -191,6 +215,7 @@ class ApiService {
 
         clearTimeout(coldStartTimer);
       this.notifyColdStart(false);
+      if (response.status !== 503) this.lastAwakeAt = Date.now(); // any real answer proves the server is up
 
       // The timeout stays active until the whole body is read: a server that sends headers and then
       // stalls must fail (and retry) instead of leaving the page on its loading spinner forever.
@@ -311,6 +336,8 @@ class ApiService {
       return { success: false, error: 'Please enter your password.' };
     }
 
+    // Wake the host first (no-op when it answered in the last few minutes) so the password is sent once, to a server that is up.
+    await this.ensureAwake();
     const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
       identifier: cleanId,
       password,
@@ -351,6 +378,8 @@ class ApiService {
       return { success: false, error: 'Please enter your Date of Birth in DD-MM-YYYY format (e.g. 14-05-2015).' };
     }
 
+    // Wake the host first (no-op when it answered in the last few minutes) so the password is sent once, to a server that is up.
+    await this.ensureAwake();
     const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
       identifier: cleanAdmission,
       dob: cleanDob,
@@ -392,6 +421,8 @@ class ApiService {
       return { success: false, error: "Please enter your password or child's Date of Birth (DD-MM-YYYY)." };
     }
 
+    // Wake the host first (no-op when it answered in the last few minutes) so the password is sent once, to a server that is up.
+    await this.ensureAwake();
     const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
       identifier: cleanMobile,
       dob: cleanDob,
