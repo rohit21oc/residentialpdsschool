@@ -17140,6 +17140,13 @@ async function startServer() {
       );
     }
 
+    result.sort((a: any, b: any) => {
+      const da = String(a.paymentDate || '').substring(0, 10);
+      const db = String(b.paymentDate || '').substring(0, 10);
+      if (da !== db) return da < db ? 1 : -1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+
     const pageNum = page ? parseInt(page as string, 10) : undefined;
     const limitNum = limit ? parseInt(limit as string, 10) : undefined;
 
@@ -17269,7 +17276,7 @@ async function startServer() {
       studentName: student ? student.name : paymentData.studentName,
       className: student ? student.className : paymentData.className,
       section: student ? student.section : paymentData.section,
-      paymentDate: paymentData.paymentDate || new Date().toISOString().substring(0, 10),
+      paymentDate: normalizePaymentDateServer(paymentData.paymentDate),
       collectedBy: paymentData.collectedBy || auditActor(req).name,
     };
 
@@ -17771,6 +17778,41 @@ async function startServer() {
   function todayIstServer(): string {
     return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   }
+  // Late fee rule: the bill's due date stays the 10th of its month, but the late fee only starts ONE MONTH later.
+  // December bill: due 10 Dec, no fee through 10 Jan, the Rs 50 late fee is added from 11 Jan.
+  // Returns the last day without a late fee (a bill made late keeps its own graceUntil if that is later).
+  function lateFeeFreeUntilServer(ledger: FeeLedgerEntry): string | undefined {
+    const ym = parseYearMonthServer(ledger.feeMonth) || parseYearMonthServer(ledger.monthYear) || parseYearMonthServer(ledger.billingPeriod) || parseYearMonthServer(ledger.feeType);
+    const base = ym
+      ? `${ym.year}-${String(ym.month).padStart(2, '0')}-10`
+      : ledger.dueDate && /^\d{4}-\d{2}-\d{2}/.test(ledger.dueDate) ? ledger.dueDate.substring(0, 10) : '';
+    if (!base) return undefined;
+    let y = Number(base.substring(0, 4));
+    let m = Number(base.substring(5, 7)) + 1;
+    if (m > 12) { m = 1; y += 1; }
+    const oneMonthLater = `${y}-${String(m).padStart(2, '0')}-${base.substring(8, 10)}`;
+    return ledger.graceUntil && ledger.graceUntil > oneMonthLater ? ledger.graceUntil : oneMonthLater;
+  }
+
+  // Saves only what a payment changed (the bills and receipts it touched) to MongoDB, in parallel, and queues the
+  // JSON mirror once. It used to rewrite and re-upsert EVERY bill and receipt of the school on each payment.
+  async function persistFeeChangeServer(changedLedgers: FeeLedgerEntry[], newPayments: FeePayment[]): Promise<void> {
+    persistentStorage.saveJsonDataDeferred('feeLedgers.json', () => feeLedgers);
+    persistentStorage.saveJsonDataDeferred('feePayments.json', () => feePayments);
+    // Both methods log a MongoDB failure themselves and keep the data in memory + JSON, as before.
+    await Promise.all([
+      persistentStorage.saveFeeLedgers(changedLedgers, false, false),
+      persistentStorage.saveFeePayments(newPayments, false),
+    ]);
+  }
+
+  // Payment date: the date sent by the counter if it is a valid YYYY-MM-DD and not in the future, else today (IST).
+  function normalizePaymentDateServer(input?: string | null): string {
+    const today = todayIstServer();
+    const d = String(input || '').substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))) return today;
+    return d > today ? today : d;
+  }
   function addDaysToIsoServer(isoDate: string, days: number): string {
     const [y, mo, d] = isoDate.split('-').map(Number);
     return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().substring(0, 10);
@@ -17830,15 +17872,14 @@ async function startServer() {
 
   // The fee for the month the student joins is paid on admission day, together with the one-time charges.
   // e.g. enrolled 01-11-2026 -> the November 2026 bill is made at admission; the December bill comes on 1 Dec.
-  // Its due date is the admission day (or the enrollment date if that is later), and it never gets a late fee.
+  // Its due date is the 10th of its own month (April bill -> YYYY-04-10) like every other monthly bill; it is
+  // collected at admission and never gets a late fee (the engine skips the enrollment month and earlier).
   function createEnrollmentMonthInvoiceServer(student: Student): FeeLedgerEntry | null {
     const enroll = parseDateComponentsServer(student.feeStartDate || student.enrollmentDate || student.admissionDate);
     if (!enroll) return null;
     if (hasMonthlyFeeBillServer(student.id, enroll.year, enroll.month)) return null;
-    const enrollIso = `${enroll.year}-${String(enroll.month).padStart(2, '0')}-${String(enroll.day).padStart(2, '0')}`;
-    const today = todayIstServer();
     return buildMonthlyFeeLedgerServer(student, enroll.year, enroll.month, {
-      dueDate: enrollIso > today ? enrollIso : today,
+      dueDate: `${enroll.year}-${String(enroll.month).padStart(2, '0')}-10`,
       invoiceNumber: `INV-ENR-${student.admissionNumber || student.id.slice(-6)}`,
       extra: { collectAtAdmission: true },
     });
@@ -18089,9 +18130,9 @@ async function startServer() {
     }
 
     // Late Fee Engine:
-    // The monthly fee is payable from the 1st through the 10th of each applicable month.
-    // Starting on the 11th, if the applicable monthly invoice remains unpaid or has an outstanding balance,
-    // apply a ₹50 late fee per overdue monthly invoice.
+    // The monthly fee is payable from the 1st through the 10th of each applicable month (due date).
+    // The late fee comes one month after that: the day after the 10th of the NEXT month, if the monthly invoice
+    // is still unpaid or has an outstanding balance, a ₹50 late fee is added per invoice.
     // Apply the late fee only once per invoice.
     // When payment is completed, update outstanding balance and overdue status correctly.
     // Do not charge late fees on fully paid invoices.
@@ -18113,6 +18154,13 @@ async function startServer() {
           // Rule: If an invoice belongs to a month on or before the student's enrollment month,
           // (or before the first monthly installment), it must NOT have any late fee / fine attached.
           if (ledgerYM && (ledgerYM.year * 12 + ledgerYM.month <= enrollComp.year * 12 + enrollComp.month)) {
+            // Older enrollment-month bills were saved with the admission day as due date: due date is the 10th.
+            const tenth = `${ledgerYM.year}-${String(ledgerYM.month).padStart(2, '0')}-10`;
+            if (ledger.dueDate !== tenth) {
+              ledger.dueDate = tenth;
+              ledger.updatedAt = new Date().toISOString();
+              hasModifications = true;
+            }
             if (ledger.lateFeeApplied || (Number(ledger.fine) > 0)) {
               ledger.fine = 0;
               ledger.breakdown = (ledger.breakdown || []).filter(
@@ -18141,12 +18189,11 @@ async function startServer() {
         }
       }
 
-      // A bill made late (see graceUntil) is not overdue before its grace date
-      const dueDate = ledger.graceUntil && ledger.dueDate && ledger.graceUntil > ledger.dueDate ? ledger.graceUntil : ledger.dueDate;
+      // The late fee starts one month after the due date (due 10 Dec -> fee from 11 Jan); see lateFeeFreeUntilServer.
+      const dueDate = lateFeeFreeUntilServer(ledger);
       if (!dueDate) continue;
 
-      // Starting on the 11th: overdue
-      // Through the 10th (asOfDateStr <= dueDate): within due window, not overdue!
+      // Through the fee-free date (asOfDateStr <= dueDate): no late fee. The day after: add the late fee once.
       const isPastDue = asOfDateStr > dueDate;
 
       if (!isPastDue) {
@@ -18697,7 +18744,7 @@ async function startServer() {
     let ledgers = feeLedgers.filter((l) => l.studentId === studentId);
 
     if (status && status !== 'ALL') {
-      const todayStr = new Date().toISOString().substring(0, 10);
+      const todayStr = todayIstServer();
       if (status === 'PAID') {
         ledgers = ledgers.filter((l) => (l.pendingAmount ?? 0) <= 0);
       } else if (status === 'PENDING') {
@@ -18740,6 +18787,22 @@ async function startServer() {
       invoiceNumber: l.invoiceNumber ?? l.receiptNumber ?? l.id,
       monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
     }));
+
+    // Newest bill first (December above November ... April), older bills below.
+    // Monthly bills sort by the month they are for; other bills (admission, books, exam...) by when they were made.
+    const sortKeyOf = (l: any): string => {
+      const ym = isMonthlyInvoiceServer(l)
+        ? parseYearMonthServer(l.feeMonth) || parseYearMonthServer(l.monthYear) || parseYearMonthServer(l.billingPeriod)
+        : null;
+      if (ym) return `${ym.year}-${String(ym.month).padStart(2, '0')}-01`;
+      return String(l.createdAt || l.dueDate || '').substring(0, 10);
+    };
+    normalized.sort((a: any, b: any) => {
+      const ka = sortKeyOf(a);
+      const kb = sortKeyOf(b);
+      if (ka !== kb) return ka < kb ? 1 : -1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
 
     const pageNum = page ? parseInt(page as string, 10) : undefined;
     const limitNum = limit ? parseInt(limit as string, 10) : undefined;
@@ -18974,7 +19037,7 @@ async function startServer() {
     const remarks = input.remarks;
     const ledger = feeLedgers[ledgerIdx];
     const receiptNumber = allocateReceiptNumber();
-    const pDate = input.paymentDate || new Date().toISOString().substring(0, 10);
+    const pDate = normalizePaymentDateServer(input.paymentDate);
     const collector = input.collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
 
     const numPaid = Number(input.paidAmount) || 0;
@@ -19065,16 +19128,11 @@ async function startServer() {
     };
     feePayments.unshift(paymentRecord);
 
-    // Atomically persist to MongoDB Atlas
+    // Persist only this bill and this receipt (parallel); the JSON mirror is queued, not written inline.
     try {
-      await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]], false);
-      await persistentStorage.saveFeePayments([paymentRecord], false);
-      persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
-      persistentStorage.saveJsonData('feePayments.json', feePayments);
+      await persistFeeChangeServer([feeLedgers[ledgerIdx]], [paymentRecord]);
     } catch (saveErr) {
       console.error('[FeeCollection] Error saving payment to MongoDB Atlas:', saveErr);
-      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
-      persistentStorage.saveFeePaymentsToDisk(feePayments);
     }
 
     audit(req, 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${actualPaid} from ${ledger.studentName} (${receiptNumber})`, {
@@ -20037,7 +20095,7 @@ async function startServer() {
       const inputAmount = Number(amountPaid ?? paidAmount ?? req.body.amount);
       const actualAmountToPay = !isNaN(inputAmount) && inputAmount > 0 ? Math.min(inputAmount, totalPayable) : totalPayable;
 
-      const pDate = paymentDate || new Date().toISOString().substring(0, 10);
+      const pDate = normalizePaymentDateServer(paymentDate);
       const collector = collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
       const masterReceiptNumber = allocateReceiptNumber();
       const effectiveTxnRef = transactionReference || (paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
@@ -20148,14 +20206,17 @@ async function startServer() {
       // Add to server memory feePayments
       feePayments.unshift(masterPayment);
 
-      // Atomically persist to MongoDB Atlas and disk
+      // Persist only the bills this payment touched plus the new receipt. It used to upsert every bill and every
+      // receipt of the whole school (and write both JSON files) on each "pay full dues".
       try {
-        await persistentStorage.saveFeeLedgers(feeLedgers);
-        await persistentStorage.saveFeePayments(feePayments);
+        const changedLedgers: FeeLedgerEntry[] = [];
+        for (const l of studentLedgers) {
+          const cur = feeLedgers.find((x) => x.id === l.id);
+          if (cur && cur !== l) changedLedgers.push(cur);
+        }
+        await persistFeeChangeServer(changedLedgers.length > 0 ? changedLedgers : updatedLedgers, [masterPayment]);
       } catch (saveErr) {
         console.error('[PayFullDue] MongoDB Atlas save error:', saveErr);
-        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
-        persistentStorage.saveFeePaymentsToDisk(feePayments);
       }
 
       logAudit(

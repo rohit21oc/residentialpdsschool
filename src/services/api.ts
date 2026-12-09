@@ -6944,12 +6944,28 @@ class SchoolApiService {
       if (pIdx !== -1) this.cache.feePayments[pIdx] = paymentObj;
       else this.cache.feePayments = [paymentObj, ...(this.cache.feePayments || [])];
       this.persist();
-      this.getFeeLedgers().catch(() => {});
-      if (data.ledger?.studentId) this.fetchFeePayments({ studentId: data.ledger.studentId }).catch(() => {});
       return { success: true, ledger: data.ledger, payment: paymentObj, receipt: paymentObj };
     } catch {
       return { success: false, error: 'Could not reach the server, so the payment was not recorded. Check the internet connection and try again.' };
     }
+  }
+
+  // Puts the bills and receipts a payment response returned into the cache. The server already sends the final
+  // state, so nothing needs to be downloaded again (it used to re-download every bill of the school).
+  private mergePaymentResultIntoCache(ledgers: FeeLedgerEntry[] = [], payments: FeePayment[] = []): void {
+    if (ledgers.length > 0) {
+      const byId = new Map(ledgers.filter((l) => l && l.id).map((l) => [l.id, l] as const));
+      const current = (this.cache.feeLedgers || []).map((l) => byId.get(l.id) ?? l);
+      const known = new Set(current.map((l) => l.id));
+      for (const l of byId.values()) if (!known.has(l.id)) current.unshift(l);
+      this.cache.feeLedgers = current;
+    }
+    if (payments.length > 0) {
+      const have = new Set((this.cache.feePayments || []).map((p) => p.id));
+      const fresh = payments.filter((p) => p && p.id && !have.has(p.id));
+      if (fresh.length > 0) this.cache.feePayments = [...fresh, ...(this.cache.feePayments || [])];
+    }
+    this.persist();
   }
 
   public async getStudentFeeOverview(studentId: string): Promise<{
@@ -7232,9 +7248,10 @@ class SchoolApiService {
     if (!res.ok || !data) {
       throw new Error(data?.error || data?.message || `Payment was not saved (error ${res.status}). Nothing was recorded.`);
     }
-    await this.getFeeLedgers();
-    await this.syncWithServer({ force: true });
-    await this.fetchFeePayments({ studentId }).catch(() => {});
+    this.mergePaymentResultIntoCache(
+      Array.isArray(data.ledgers) ? data.ledgers : [],
+      [data.payment, data.receipt, ...(Array.isArray(data.receipts) ? data.receipts : [])].filter(Boolean) as FeePayment[]
+    );
     return data;
   }
 

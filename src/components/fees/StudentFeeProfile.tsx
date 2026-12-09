@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -46,6 +46,16 @@ interface StudentFeeProfileProps {
   onBack: () => void;
   onSelectStudent?: (studentId: string) => void;
   settings: SchoolSettings;
+}
+
+// Waits for the user to stop typing before the value is used to call the server.
+function useDebouncedValue<T>(value: T, delayMs = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(t);
+  }, [value, delayMs]);
+  return debounced;
 }
 
 export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
@@ -200,18 +210,14 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   const refreshData = useCallback(async () => {
     try {
       setIsLoadingSummary(true);
-      await api.getFeeLedgers();
-      const updatedAllLedgers = api.getFeeLedgersSync(studentId);
-      setAllLedgers(updatedAllLedgers);
-
-      const updatedPayments = await api.fetchFeePayments({ studentId });
-      setAllPayments(updatedPayments || []);
-
-      // Refresh both tabs with fresh server data
-      await Promise.all([
+      // Only this student's bills and receipts (was: every bill of the whole school), all requests in parallel.
+      const [, updatedPayments] = await Promise.all([
+        api.getFeeLedgers({ studentId }).then(() => setAllLedgers(api.getFeeLedgersSync(studentId))),
+        api.fetchFeePayments({ studentId }),
         fetchLedgersPaginated(ledgerPagination.page, invoiceFilter, ledgerSearch),
         fetchPaymentsPaginated(paymentPagination.page, paymentSearch),
       ]);
+      setAllPayments(updatedPayments || []);
     } catch (e) {
       console.warn('Error refreshing student fee profile:', e);
     } finally {
@@ -219,25 +225,42 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
     }
   }, [studentId, fetchLedgersPaginated, fetchPaymentsPaginated, ledgerPagination.page, invoiceFilter, ledgerSearch, paymentPagination.page, paymentSearch]);
 
-  // Initial load
+  const debouncedLedgerSearch = useDebouncedValue(ledgerSearch);
+  const debouncedPaymentSearch = useDebouncedValue(paymentSearch);
+  const filtersReady = useRef(false);
+
+  // Initial load (the first load already fetches page 1 of both tabs, so the filter effects skip their first run)
   useEffect(() => {
-    refreshData();
+    filtersReady.current = false;
+    refreshData().finally(() => {
+      filtersReady.current = true;
+    });
   }, [studentId]);
 
   // Re-fetch ledger tab when filter or search changes
   useEffect(() => {
-    fetchLedgersPaginated(1, invoiceFilter, ledgerSearch);
-  }, [invoiceFilter, ledgerSearch]);
+    if (!filtersReady.current) return;
+    fetchLedgersPaginated(1, invoiceFilter, debouncedLedgerSearch);
+  }, [invoiceFilter, debouncedLedgerSearch]);
 
   // Re-fetch payments tab when search changes
   useEffect(() => {
-    fetchPaymentsPaginated(1, paymentSearch);
-  }, [paymentSearch]);
+    if (!filtersReady.current) return;
+    fetchPaymentsPaginated(1, debouncedPaymentSearch);
+  }, [debouncedPaymentSearch]);
 
-  // Real-time listener for live fee and payment sync
-  useRealtimeListener(['FEE_LEDGER', 'FEE_PAYMENT', 'STUDENT'], () => {
-    refreshData();
-  });
+  // Real-time listener for live fee and payment sync: several events in a row (a payment sends a few) refresh once
+  const refreshRef = useRef(refreshData);
+  refreshRef.current = refreshData;
+  const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onRealtimeFeeChange = useCallback(() => {
+    if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
+    realtimeTimer.current = setTimeout(() => refreshRef.current(), 400);
+  }, []);
+  useEffect(() => () => {
+    if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
+  }, []);
+  useRealtimeListener(['FEE_LEDGER', 'FEE_PAYMENT', 'STUDENT'], onRealtimeFeeChange);
 
   // Calculate Financial Summaries dynamically from real MongoDB allLedgers
   const financialSummary = useMemo(() => {
@@ -247,7 +270,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
     let overdue = 0;
     let currentMonthDue = 0;
 
-    const todayStr = new Date().toISOString().substring(0, 10);
+    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const currentMonthLabel = new Date().toLocaleDateString('en-US', {
       month: 'long',
       year: 'numeric',
@@ -1051,8 +1074,20 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         initialSelectedLedger={selectedLedgerForPayment}
         initialPayFull={isPayFullMode}
         onPaymentSuccess={(payment, updatedLedger) => {
+          // Show the result at once from the server's response (the api cache already holds the new bills);
+          // the full refresh below runs once, in the background.
           setReceiptToPrint(payment);
-          refreshData();
+          const freshLedgers = api.getFeeLedgersSync(studentId);
+          const byId = new Map(freshLedgers.map((l) => [l.id, l] as const));
+          setAllLedgers(freshLedgers);
+          setLedgerRows((rows) => rows.map((r) => byId.get(r.id) ?? r));
+          setAllPayments((prev) => (prev.some((p) => p.id === payment.id) ? prev : [payment, ...prev]));
+          if (paymentPagination.page === 1 && !paymentSearch.trim()) {
+            setPaymentRows((rows) =>
+              rows.some((p) => p.id === payment.id) ? rows : [payment, ...rows].slice(0, paymentPagination.limit)
+            );
+          }
+          onRealtimeFeeChange();
           setNotification(
             `Payment of ₹${Number(payment.amount).toLocaleString(
               'en-IN'

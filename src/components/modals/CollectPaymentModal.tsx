@@ -18,6 +18,8 @@ interface CollectPaymentModalProps {
 
 type Method = 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE';
 const ALL = 'ALL_FULL_DUE';
+// School date (IST). toISOString() is UTC, so it shows yesterday between 12:00 and 5:30 AM.
+const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 const METHODS: { id: Method; label: string; refLabel: string; refPlaceholder: string }[] = [
   { id: 'CASH', label: 'Cash', refLabel: '', refPlaceholder: '' },
@@ -79,7 +81,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
   const [amountTouched, setAmountTouched] = useState(false);
   const [method, setMethod] = useState<Method>('CASH');
   const [reference, setReference] = useState('');
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().substring(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => todayIst());
   const [collectedBy, setCollectedBy] = useState<string>(() => getStoredUser()?.name || '');
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -96,7 +98,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     setReference('');
     setRemarks('');
     setError(null);
-    setPaymentDate(new Date().toISOString().substring(0, 10));
+    setPaymentDate(todayIst());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialPayFull, initialSelectedLedger?.id]);
 
@@ -441,7 +443,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                     id="cp-date"
                     type="date"
                     required
-                    max={new Date().toISOString().substring(0, 10)}
+                    max={todayIst()}
                     value={paymentDate}
                     onChange={(e) => setPaymentDate(e.target.value)}
                     className={inputCls}
