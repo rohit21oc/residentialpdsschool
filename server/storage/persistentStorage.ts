@@ -153,6 +153,52 @@ class PersistentStorageManager {
     }
   }
 
+  // ---- Deferred, coalesced JSON mirror (used for the big fee files) ---------------------------------------
+  // saveJsonData() pretty-prints and writes the WHOLE array synchronously. For feeLedgers.json / feePayments.json
+  // that froze the server (every user) on each payment. This version writes the latest data once, shortly after the
+  // last change, compact and off the request path; many payments in a row cost one write. It is skipped when MongoDB
+  // is connected in production (the JSON files are not read there, see jsonSeedBlocked) and always flushed on exit.
+  private deferredJson = new Map<string, { get: () => any; timer: ReturnType<typeof setTimeout> | null }>();
+  private deferredJsonExitHooked = false;
+
+  public saveJsonDataDeferred(fileName: string, get: () => any, delayMs = 1500): void {
+    const existing = this.deferredJson.get(fileName);
+    if (existing) {
+      existing.get = get;
+      return; // a write is already queued; it will pick up the latest data
+    }
+    const entry = { get, timer: null as ReturnType<typeof setTimeout> | null };
+    entry.timer = setTimeout(() => this.flushDeferredJson(fileName), delayMs);
+    entry.timer.unref?.();
+    this.deferredJson.set(fileName, entry);
+    if (!this.deferredJsonExitHooked) {
+      this.deferredJsonExitHooked = true;
+      process.once('exit', () => this.flushAllDeferredJson());
+    }
+  }
+
+  private flushDeferredJson(fileName: string): void {
+    const entry = this.deferredJson.get(fileName);
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    this.deferredJson.delete(fileName);
+    if (this.jsonSeedBlocked()) return; // production + MongoDB connected: MongoDB is the store
+    try {
+      const dataDir = path.resolve(process.cwd(), 'data');
+      if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+      const filePath = path.join(dataDir, fileName);
+      const tmp = `${filePath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(entry.get()), 'utf-8');
+      fs.renameSync(tmp, filePath); // never leaves a half-written file behind
+    } catch (e: any) {
+      console.warn(`[PersistentStorage] Notice writing data/${fileName}:`, e?.message);
+    }
+  }
+
+  public flushAllDeferredJson(): void {
+    for (const name of Array.from(this.deferredJson.keys())) this.flushDeferredJson(name);
+  }
+
   public async initialize(): Promise<void> {
     if (this.initialized) return;
 
@@ -1390,7 +1436,7 @@ class PersistentStorageManager {
 
   public async saveFeePayments(payments: FeePayment[], writeLocalCopy = true): Promise<void> {
     if (!Array.isArray(payments) || payments.length === 0) return;
-    if (writeLocalCopy) this.saveJsonData('feePayments.json', payments);
+    if (writeLocalCopy) this.saveJsonDataDeferred('feePayments.json', () => payments);
     if (mongoose.connection.readyState === 1) {
       try {
         const ops = payments.map((p) => {
@@ -1411,7 +1457,6 @@ class PersistentStorageManager {
   }
 
   public saveFeePaymentsToDisk(payments: FeePayment[]): void {
-    this.saveJsonData('feePayments.json', payments);
     this.saveFeePayments(payments).catch((err) => {
       console.error('[PersistentStorage] Error saving fee payments to MongoDB:', err);
     });
@@ -1517,12 +1562,15 @@ class PersistentStorageManager {
     return this.loadJsonData<FeeLedgerEntry[]>('feeLedgers.json', []);
   }
 
-  public async saveFeeLedgers(ledgers: FeeLedgerEntry[], writeLocalCopy = true): Promise<void> {
+  // notifyEngine=false: a payment does not need the late-fee engine to run again (it only depends on dates).
+  public async saveFeeLedgers(ledgers: FeeLedgerEntry[], writeLocalCopy = true, notifyEngine = true): Promise<void> {
     if (!Array.isArray(ledgers) || ledgers.length === 0) return;
-    for (const listener of this.feeLedgersWrittenListeners) {
-      try { listener(); } catch { /* a listener must never break a save */ }
+    if (notifyEngine) {
+      for (const listener of this.feeLedgersWrittenListeners) {
+        try { listener(); } catch { /* a listener must never break a save */ }
+      }
     }
-    if (writeLocalCopy) this.saveJsonData('feeLedgers.json', ledgers);
+    if (writeLocalCopy) this.saveJsonDataDeferred('feeLedgers.json', () => ledgers);
     if (mongoose.connection.readyState === 1) {
       try {
         await this.upsertChangedRecords('feeLedgers', FeeLedgerModel, ledgers);
@@ -1542,7 +1590,7 @@ class PersistentStorageManager {
   }
 
   public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[]): void {
-    // saveFeeLedgers() already writes data/feeLedgers.json (synchronously, before its first await), so no second write here.
+    // saveFeeLedgers() already queues the data/feeLedgers.json write, so no second write here.
     this.saveFeeLedgers(ledgers).catch((err) => {
       console.error('[PersistentStorage] Error saving fee ledgers to MongoDB:', err);
     });
