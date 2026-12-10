@@ -131,16 +131,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const deepLink = (() => {
     try {
       const q = new URLSearchParams(window.location.search);
-      return { classId: q.get('classId') || '', section: q.get('section') || '' };
+      const d = q.get('date') || '';
+      return { classId: q.get('classId') || '', section: q.get('section') || '', date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '' };
     } catch {
-      return { classId: '', section: '' };
+      return { classId: '', section: '', date: '' };
     }
   })();
   const [selectedClassId, setSelectedClassId] = useState<string>(deepLink.classId);
   const [selectedSection, setSelectedSection] = useState<string>(deepLink.section || 'A');
   // Today in India, so it always matches the date the Dashboard checks.
   const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+    deepLink.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
   );
 
   const [refreshTrigger, setRefreshTrigger] = useState(0);

@@ -57,6 +57,9 @@ import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
 import { NOT_CONFIGURED, schoolIdentity } from '../../utils/schoolIdentity';
 
+/** Today's date in India (YYYY-MM-DD). */
+const todayKey = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
 /** School identity from the saved School Settings (kept current by the settings cache). */
 const SID = () => schoolIdentity(api.getSettings());
 
@@ -118,6 +121,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const homeworkList = useMemo(() => api.getHomework(), [syncing, realtimeRevision]);
 
   const [dashboardSummary, setDashboardSummary] = useState<any>(null);
+  // Date shown in the "Student Attendance" card. '' = today (follows the calendar day automatically).
+  const [attDate, setAttDate] = useState<string>('');
+  const [pastAttendance, setPastAttendance] = useState<any>(null);
+  const [pastLoading, setPastLoading] = useState(false);
+  const isPastView = !!attDate && attDate < todayKey();
+  useEffect(() => {
+    if (!isPastView) {
+      setPastAttendance(null);
+      setPastLoading(false);
+      return;
+    }
+    let ok = true;
+    setPastAttendance(null);
+    setPastLoading(true);
+    api.fetchDashboardSummary(settings.currentAcademicSession, attDate)
+      .then((d) => {
+        if (!ok) return;
+        setPastAttendance(d?.attendance || null);
+        setPastLoading(false);
+      })
+      .catch(() => {
+        if (ok) setPastLoading(false);
+      });
+    return () => {
+      ok = false;
+    };
+  }, [attDate, isPastView, realtimeRevision, settings.currentAcademicSession]);
   const [summaryLoadError, setSummaryLoadError] = useState<string | null>(null);
   const [websiteEventsList, setWebsiteEventsList] = useState<any[]>([]);
 
@@ -1372,10 +1402,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (canOpenModule(user, moduleId)) onNavigate(moduleId);
   };
   // Opens the Attendance marking page pre-selected for one class-section.
-  const openClassAttendance = (classId: string, section: string) => {
+  const openClassAttendance = (classId: string, section: string, date?: string) => {
     if (!canOpenModule(user, 'attendance')) return;
-    navigate(`/attendance?classId=${encodeURIComponent(classId)}&section=${encodeURIComponent(section)}`);
+    const dateQ = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? `&date=${date}` : '';
+    navigate(`/attendance?classId=${encodeURIComponent(classId)}&section=${encodeURIComponent(section)}${dateQ}`);
   };
+  // Figures of the card: the selected past day, or today's live summary.
+  const attMetrics: any = isPastView
+    ? pastAttendance || { date: attDate, isMarked: false }
+    : activeMetrics.attendance;
 
   // Genuinely upcoming examinations & school events with valid future dates
   const combinedUpcoming = [
@@ -1641,27 +1676,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-center gap-2">
                 <CalendarCheck className="w-4 h-4 text-emerald-700" />
                 <h2 className="text-sm font-bold text-slate-900 font-heading">
-                  Today's Student Attendance
+                  {isPastView ? 'Student Attendance' : "Today's Student Attendance"}
                 </h2>
               </div>
-              <span className="text-[11px] text-slate-500 font-mono">
-                {activeMetrics.attendance?.date || new Date().toISOString().substring(0, 10)}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {isPastView && (
+                  <button
+                    type="button"
+                    onClick={() => setAttDate('')}
+                    className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                  >
+                    Today
+                  </button>
+                )}
+                <input
+                  type="date"
+                  aria-label="Attendance date"
+                  value={attDate || todayKey()}
+                  max={todayKey()}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setAttDate(!v || v >= todayKey() ? '' : v);
+                  }}
+                  className="text-[11px] text-slate-600 font-mono border border-slate-200 rounded-md px-1.5 py-0.5 bg-white focus:outline-hidden focus:border-emerald-600 cursor-pointer"
+                />
+              </div>
             </div>
 
-            {activeMetrics.attendance?.isMarked ? (
+            {isPastView && pastLoading && !pastAttendance ? (
+              <div className="text-center py-6 text-slate-500 text-xs">Loading attendance for {attDate}…</div>
+            ) : null}
+            {isPastView && pastLoading && !pastAttendance ? null : attMetrics?.isMarked ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-600 font-medium">Recorded Rate</span>
                   <span className="text-xs font-bold text-emerald-700">
-                    {activeMetrics.attendance.percentage}% Present
+                    {attMetrics.percentage}% Present
                   </span>
                 </div>
 
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                   <div
                     className="bg-emerald-600 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${activeMetrics.attendance.percentage || 0}%` }}
+                    style={{ width: `${attMetrics.percentage || 0}%` }}
                   ></div>
                 </div>
 
@@ -1669,41 +1726,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200/60">
                     <span className="block text-[10px] text-emerald-800 font-medium">Present</span>
                     <strong className="text-emerald-900 font-bold text-sm">
-                      {activeMetrics.attendance.present}
+                      {attMetrics.present}
                     </strong>
-                    {activeMetrics.attendance.late > 0 && (
-                      <span className="block text-[10px] text-emerald-700">incl. {activeMetrics.attendance.late} late</span>
+                    {attMetrics.late > 0 && (
+                      <span className="block text-[10px] text-emerald-700">incl. {attMetrics.late} late</span>
                     )}
                   </div>
                   <div className="p-2 rounded-lg bg-rose-50/70 border border-rose-200/60">
                     <span className="block text-[10px] text-rose-800 font-medium">Absent</span>
                     <strong className="text-rose-900 font-bold text-sm">
-                      {activeMetrics.attendance.absent}
+                      {attMetrics.absent}
                     </strong>
                   </div>
                   <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200/60">
                     <span className="block text-[10px] text-amber-800 font-medium">On Leave</span>
                     <strong className="text-amber-900 font-bold text-sm">
-                      {activeMetrics.attendance.leave}
+                      {attMetrics.leave}
                     </strong>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-100 border border-slate-200">
                     <span className="block text-[10px] text-slate-600 font-medium">Not Marked</span>
                     <strong className="text-slate-800 font-bold text-sm">
-                      {activeMetrics.attendance.notMarked}
+                      {attMetrics.notMarked}
                     </strong>
                   </div>
                 </div>
 
                 <p className="text-[11px] text-slate-500 pt-1 leading-relaxed">
-                  {activeMetrics.attendance.totalMarked} students marked on today's roster out of {activeMetrics.attendance.totalActive} active enrolled students.
+                  {attMetrics.totalMarked} students marked on {isPastView ? 'this day\'s' : 'today\'s'} roster out of {attMetrics.totalActive} active enrolled students.
                 </p>
               </div>
             ) : (
               <div className="text-center py-6 text-slate-500 text-xs space-y-2">
-                <p className="font-semibold text-slate-700">Attendance not marked today</p>
+                <p className="font-semibold text-slate-700">{isPastView ? `Attendance not marked on ${attDate}` : 'Attendance not marked today'}</p>
                 <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
-                  Daily classroom attendance has not yet been recorded for {formattedTodayDate}.
+                  Daily classroom attendance has not been recorded for {isPastView ? attDate : formattedTodayDate}.
                 </p>
                 <button
                   onClick={() => goIfAllowed('attendance')}
@@ -1716,6 +1773,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <ClassAttendanceChecklist
               revision={realtimeRevision}
+              date={attDate || undefined}
               canOpen={canOpenModule(user, 'attendance')}
               onOpenClass={openClassAttendance}
             />

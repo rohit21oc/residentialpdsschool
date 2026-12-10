@@ -7917,7 +7917,8 @@ async function startServer() {
     const lateCount = attStatuses.filter((st) => st === 'LATE').length;
     const presentCount = attStatuses.filter((st) => st === 'PRESENT' || st === 'LATE').length;
     const absentCount = attStatuses.filter((st) => st === 'ABSENT').length;
-    const leaveCount = attStatuses.filter((st) => st === 'LEAVE' || st === 'ON_LEAVE').length;
+    // HALF_DAY / EXCUSED are saved by the web register; they are marked students (counted with leave, as in the reports).
+    const leaveCount = attStatuses.filter((st) => st === 'LEAVE' || st === 'ON_LEAVE' || st === 'HALF_DAY' || st === 'EXCUSED').length;
     const markedCount = presentCount + absentCount + leaveCount;
     const isAttMarked = markedCount > 0;
     const attPercentage = isAttMarked ? Math.round((presentCount / markedCount) * 100) : null;
