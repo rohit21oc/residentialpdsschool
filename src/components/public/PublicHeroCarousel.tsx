@@ -20,6 +20,8 @@ interface PublicHeroCarouselProps {
 
 /** Each photo stays 3 seconds, then the next one fades in. */
 const SLIDE_MS = 3000;
+/** Phones get the 9:16 banner; tablets and up get the 16:9 one. Keep in step with the 767px rule in landing.css. */
+const PHONE_QUERY = '(max-width: 767px)';
 
 const getSlideImageUrl = (slide: PublicHeroSlide): string => {
   const s: any = slide;
@@ -58,17 +60,26 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
+  // Slides whose phone image failed to load: they quietly fall back to the desktop image.
+  const [mobileErrors, setMobileErrors] = useState<Record<string, boolean>>({});
   const touchX = useRef<number | null>(null);
 
   const safeIndex = index >= 0 && index < slides.length ? index : 0;
   const go = (d: number) => slides.length > 1 && setIndex((p) => (p + d + slides.length) % slides.length);
 
+  // Warm only the slide on screen and the next one, in the size this device will actually show, so a phone
+  // never downloads every desktop banner (and a laptop never downloads the phone versions).
   useEffect(() => {
-    slides.forEach((s) => {
-      const src = getSlideImageUrl(s);
+    if (!slides.length) return;
+    const phone = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE_QUERY).matches : false;
+    [safeIndex, (safeIndex + 1) % slides.length].forEach((i) => {
+      const s = slides[i];
+      if (!s) return;
+      const mobile = getSlideMobileUrl(s);
+      const src = phone && mobile && !mobileErrors[s.id] ? mobile : getSlideImageUrl(s);
       if (src && !src.startsWith('data:')) new Image().src = src;
     });
-  }, [slides]);
+  }, [slides, safeIndex, mobileErrors]);
 
   useEffect(() => {
     if (paused || slides.length < 2) return;
@@ -112,18 +123,36 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
       <div className="absolute inset-0" aria-hidden="true">
         {slides.map((s, i) => {
           const src = getSlideImageUrl(s);
-          const ok = src && !imageErrors[s.id];
+          const mobileSrc = getSlideMobileUrl(s);
+          const useMobile = Boolean(mobileSrc) && !mobileErrors[s.id];
+          // A slide with only a phone image still shows something everywhere.
+          const fallbackSrc = src || (useMobile ? mobileSrc : '');
+          const ok = fallbackSrc && !imageErrors[s.id];
           return (
-            <div key={s.id} className={`lp-hero__photo ${i === safeIndex ? 'is-on' : ''}`}>
+            <div key={s.id} className={`lp-hero__photo ${i === safeIndex ? 'is-on' : ''} ${useMobile ? 'has-mobile' : ''}`}>
               {ok ? (
                 <picture>
-                  {getSlideMobileUrl(s) ? <source media="(max-width: 639px)" srcSet={getSlideMobileUrl(s)} /> : null}
+                  {useMobile && src ? <source media={PHONE_QUERY} srcSet={mobileSrc} /> : null}
                   <img
-                    src={src}
+                    src={fallbackSrc}
                     alt=""
+                    width={useMobile ? undefined : 1920}
+                    height={useMobile ? undefined : 1080}
                     loading={i === 0 ? 'eager' : 'lazy'}
+                    // The first banner is the page's main image, so it is fetched ahead of other images.
+                    {...(i === 0 ? ({ fetchpriority: 'high' } as any) : {})}
                     decoding="async"
-                    onError={() => setImageErrors((p) => ({ ...p, [s.id]: true }))}
+                    onError={(e) => {
+                      const used = (e.currentTarget as HTMLImageElement).currentSrc || '';
+                      let mobileAbs = mobileSrc;
+                      try { mobileAbs = new URL(mobileSrc, window.location.href).href; } catch { /* keep as is */ }
+                      // The phone image failed: drop it and let the desktop image take over.
+                      if (useMobile && src && used === mobileAbs) {
+                        setMobileErrors((p) => ({ ...p, [s.id]: true }));
+                      } else {
+                        setImageErrors((p) => ({ ...p, [s.id]: true }));
+                      }
+                    }}
                   />
                 </picture>
               ) : null}

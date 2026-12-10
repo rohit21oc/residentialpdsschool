@@ -151,6 +151,10 @@
   transform: scale(1.06);
 }
 .lp-hero__photo.is-on img { animation: lp-settle 9s ease-out forwards; }
+/* A phone banner is already framed for a tall screen, so centre it. The wide banner keeps its right-weighted crop. */
+@media (max-width: 767px) {
+  .lp-hero__photo.has-mobile img { object-position: center center; }
+}
 .lp-hero__shade {
   position: absolute;
   inset: 0;
