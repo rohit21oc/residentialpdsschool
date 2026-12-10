@@ -26982,6 +26982,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       const oldMobile = heroSlides[idx].mobileImageFileKey;
       const newMobile = req.body.mobileImageFileKey;
       await deleteReplacedFile(oldMobile, newMobile);
+      // Admin removed the mobile image: remove the file too (deleteReplacedFile skips empty values).
+      if (newMobile === '' && storageKeyOf(oldMobile)) {
+        await persistentStorage.deleteFile(storageKeyOf(oldMobile)).catch(() => {});
+      }
 
       heroSlides[idx] = {
         ...heroSlides[idx],

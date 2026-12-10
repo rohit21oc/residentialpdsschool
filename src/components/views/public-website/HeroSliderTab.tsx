@@ -40,6 +40,8 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadingType, setUploadingType] = useState<'desktop' | 'mobile' | null>(null);
+  const [ratioWarning, setRatioWarning] = useState<{ desktop: string; mobile: string }>({ desktop: '', mobile: '' });
 
   // Form State
   const [title, setTitle] = useState('');
@@ -72,6 +74,8 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
     setMobileImageFileKey('');
     setIsActive(true);
     setUploadProgress(null);
+    setUploadingType(null);
+    setRatioWarning({ desktop: '', mobile: '' });
     setIsModalOpen(true);
   };
 
@@ -91,18 +95,52 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
     setMobileImageFileKey(slide.mobileImageFileKey || '');
     setIsActive(slide.isActive !== false);
     setUploadProgress(null);
+    setUploadingType(null);
+    setRatioWarning({ desktop: '', mobile: '' });
     setIsModalOpen(true);
+  };
+
+  /** Soft check only: a wrong shape never blocks the upload, the site crops with object-fit: cover. */
+  const checkRatio = (file: File, type: 'desktop' | 'mobile') => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const ratio = img.naturalWidth / img.naturalHeight;
+      const target = type === 'desktop' ? 16 / 9 : 9 / 16;
+      const off = Math.abs(ratio - target) / target > 0.15;
+      setRatioWarning((p) => ({
+        ...p,
+        [type]: off
+          ? `This image is ${img.naturalWidth}x${img.naturalHeight}px. ${type === 'desktop' ? '16:9 (for example 1920x1080)' : '9:16 (for example 1080x1920)'} is recommended; the edges may be cropped.`
+          : '',
+      }));
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
   };
 
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     type: 'desktop' | 'mobile'
   ) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
+    // Lets the admin pick the same file again after removing it.
+    const resetInput = () => {
+      try { input.value = ''; } catch { /* ignore */ }
+    };
     if (!file) return;
+    if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|avif)$/i.test(file.name)) {
+      alert('Please choose an image file (JPG, PNG or WEBP).');
+      resetInput();
+      return;
+    }
 
     try {
+      setUploadingType(type);
       setUploadProgress(10);
+      checkRatio(file, type);
       const result = await fileUploadService.uploadDirectToR2(
         file,
         'public-website/hero',
@@ -119,11 +157,23 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
         setMobileImageFileKey(result.fileKey);
       }
       setUploadProgress(100);
-      setTimeout(() => setUploadProgress(null), 1000);
+      setTimeout(() => {
+        setUploadProgress(null);
+        setUploadingType(null);
+      }, 1000);
     } catch (err: any) {
       alert(`Image upload failed: ${err.message || 'Please check network connection'}`);
       setUploadProgress(null);
+      setUploadingType(null);
+    } finally {
+      resetInput();
     }
+  };
+
+  const removeMobileImage = () => {
+    setMobileImageUrl('');
+    setMobileImageFileKey('');
+    setRatioWarning((p) => ({ ...p, mobile: '' }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -148,8 +198,9 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
         imageUrl: imageUrl || 'https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=1600&auto=format&fit=crop&q=85',
         desktopImage: imageUrl || 'https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=1600&auto=format&fit=crop&q=85',
         desktopImageFileKey: imageFileKey || undefined,
-        mobileImage: mobileImageUrl || undefined,
-        mobileImageFileKey: mobileImageFileKey || undefined,
+        // Empty string (not undefined) so removing the mobile image really clears it on the server.
+        mobileImage: mobileImageUrl.trim(),
+        mobileImageFileKey: mobileImageFileKey || '',
         isActive,
       };
 
@@ -236,6 +287,9 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                   )}
                   <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded text-[10px] font-black bg-slate-950/70 text-amber-300 backdrop-blur-xs">
                     #{idx + 1}
+                  </span>
+                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-950/70 text-white backdrop-blur-xs">
+                    {(slide as any).mobileImageFileKey || (slide as any).mobileImage ? 'Desktop + Mobile' : 'Desktop only'}
                   </span>
                 </div>
 
@@ -362,7 +416,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
               {/* Image Upload Area */}
               <div className="space-y-2">
                 <label className="font-bold text-slate-700 block">
-                  Banner image (desktop)
+                  Desktop Hero Image <span className="font-normal text-slate-500">(16:9, laptops and desktops)</span>
                 </label>
                 <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50">
                   <div className="w-full sm:w-44 h-24 rounded-lg bg-slate-200 overflow-hidden shrink-0 relative flex items-center justify-center border border-slate-200">
@@ -389,9 +443,10 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                       />
                     </label>
                     <p className="text-[11px] text-slate-500">
-                      Recommended resolution: 1920x800px (JPG, PNG, WEBP max 5MB).
+                      Recommended: 1920x1080px, 16:9 (JPG, PNG or WEBP, up to 10 MB).
                     </p>
-                    {uploadProgress !== null && (
+                    {ratioWarning.desktop && <p className="text-[11px] text-amber-700">{ratioWarning.desktop}</p>}
+                    {uploadProgress !== null && uploadingType === 'desktop' && (
                       <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
                         <div
                           className="bg-amber-500 h-full transition-all duration-300"
@@ -414,6 +469,88 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
                     placeholder="https://images.unsplash.com/... or /api/files/content?key=..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {/* Mobile hero image */}
+              <div className="space-y-2">
+                <label className="font-bold text-slate-700 block">
+                  Mobile Hero Image <span className="font-normal text-slate-500">(9:16, phones)</span>{' '}
+                  <span className="font-normal text-slate-500">(optional)</span>
+                </label>
+                <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50">
+                  <div className="w-24 aspect-[9/16] rounded-lg bg-slate-200 overflow-hidden shrink-0 relative flex items-center justify-center border border-slate-200">
+                    {mobileImageUrl && mobileImageUrl.trim() ? (
+                      <img
+                        src={mediaSrc(mobileImageUrl)}
+                        alt="Mobile preview"
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : imageUrl && imageUrl.trim() ? (
+                      <img
+                        src={mediaSrc(imageUrl)}
+                        alt="Desktop image used on phones"
+                        className="w-full h-full object-cover opacity-60"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <ImageIcon className="w-8 h-8 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="space-y-2 flex-1 w-full">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shadow-xs transition">
+                        <UploadCloud className="w-4 h-4 text-amber-400" />
+                        <span>{mobileImageUrl ? 'Replace mobile image' : 'Upload mobile image'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handleFileUpload(e, 'mobile')}
+                        />
+                      </label>
+                      {mobileImageUrl && (
+                        <button
+                          type="button"
+                          onClick={removeMobileImage}
+                          className="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold text-xs"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Recommended: 1080x1920px, 9:16 (JPG, PNG or WEBP, up to 10 MB). Shown on phones only.
+                      {!mobileImageUrl && ' Until one is uploaded, phones show the desktop image.'}
+                    </p>
+                    {ratioWarning.mobile && <p className="text-[11px] text-amber-700">{ratioWarning.mobile}</p>}
+                    {uploadProgress !== null && uploadingType === 'mobile' && (
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-amber-500 h-full transition-all duration-300"
+                          style={{ width: `${uploadProgress}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-1">
+                  <span className="text-[11px] text-slate-500 block mb-1">Or Direct Mobile Image URL:</span>
+                  <input
+                    type="text"
+                    inputMode="url"
+                    spellCheck={false}
+                    value={mobileImageUrl}
+                    onChange={(e) => {
+                      setMobileImageUrl(e.target.value);
+                      // A typed address replaces an uploaded file, so the old file key must not linger.
+                      setMobileImageFileKey('');
+                    }}
+                    placeholder="https://... or /api/files/content?key=..."
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
                   />
                 </div>
