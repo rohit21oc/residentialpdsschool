@@ -46,6 +46,8 @@ import {
   hasPermission,
 } from '../../types';
 import { api } from '../../services/api';
+import { navigate } from '../../services/routerService';
+import { ClassAttendanceChecklist } from '../attendance/ClassAttendanceChecklist';
 import { canOpenModule } from '../Sidebar';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -1369,6 +1371,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const goIfAllowed = (moduleId: string) => {
     if (canOpenModule(user, moduleId)) onNavigate(moduleId);
   };
+  // Opens the Attendance marking page pre-selected for one class-section.
+  const openClassAttendance = (classId: string, section: string) => {
+    if (!canOpenModule(user, 'attendance')) return;
+    navigate(`/attendance?classId=${encodeURIComponent(classId)}&section=${encodeURIComponent(section)}`);
+  };
 
   // Genuinely upcoming examinations & school events with valid future dates
   const combinedUpcoming = [
@@ -1706,6 +1713,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </button>
               </div>
             )}
+
+            <ClassAttendanceChecklist
+              revision={realtimeRevision}
+              canOpen={canOpenModule(user, 'attendance')}
+              onOpenClass={openClassAttendance}
+            />
           </div>
 
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
