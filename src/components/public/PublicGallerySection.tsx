@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { PublicGalleryItem } from '../../types';
 import { api } from '../../services/api';
-import { mediaSrc, visibleInOrder } from '../../utils/publicMedia';
+import { mediaSrc, mediaSrcAtWidth, visibleInOrder } from '../../utils/publicMedia';
 import { schoolIdentity } from '../../utils/schoolIdentity';
 
 /** School identity from saved School Settings (hidden when a value is not saved). */
@@ -108,7 +108,7 @@ export const PublicGallerySection: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {filteredItems.map((item, idx) => {
-              const imgSrc = getGalleryImageSrc(item);
+              const imgSrc = mediaSrcAtWidth(640, item.image, item.imageUrl, (item as any).fileKey);
               const isError = imageErrors[item.id] || !imgSrc || imgSrc.trim() === '';
 
               return (

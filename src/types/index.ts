@@ -1794,6 +1794,9 @@ export interface PublicWebsiteContent {
   academicIntro?: string;
   residentialLife?: string;
   campusIntro?: string;
+  /** Photo beside the "School Overview" text on the home page (About & Vision tab). */
+  aboutImage?: string;
+  aboutImageFileKey?: string;
   updatedAt?: string;
 }
 

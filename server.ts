@@ -27244,11 +27244,26 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   });
 
   app.put('/api/public/content', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+    const previousContent: any = websiteContent || {};
+    const body: any = { ...(req.body || {}) };
+    // The About photo is only an address or a storage key: keep it a short string.
+    for (const f of ['aboutImage', 'aboutImageFileKey']) {
+      if (f in body) body[f] = typeof body[f] === 'string' ? body[f].trim().slice(0, 2048) : '';
+    }
     websiteContent = {
-      ...(websiteContent || {}),
-      ...req.body,
+      ...previousContent,
+      ...body,
       updatedAt: new Date().toISOString(),
     };
+    // Replacing or removing the About photo also removes the old file from storage. Saves that do not
+    // send the photo fields (every other text edit) never touch it.
+    if ('aboutImage' in body || 'aboutImageFileKey' in body) {
+      const oldKey = storageKeyOf(previousContent.aboutImageFileKey || previousContent.aboutImage);
+      const newValue = (websiteContent as any).aboutImageFileKey || (websiteContent as any).aboutImage;
+      if (oldKey && storageKeyOf(newValue) !== oldKey) {
+        await persistentStorage.deleteFile(oldKey).catch(() => {});
+      }
+    }
     await persistentStorage.saveWebsiteContent(websiteContent);
     broadcastRealtimeEvent('WEBSITE', 'UPDATE', websiteContent, { description: 'Updated website content blocks' });
     res.json(websiteContent);
@@ -27744,6 +27759,82 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   app.post('/api/files/stream-upload/:fileKey(*)', handleStreamUpload);
 
   // 8. Stream/Serve File Content directly from Cloudflare R2 or persistent storage
+  // --- Website image resizing (optional: needs the `sharp` package, otherwise originals are served) ---
+  const IMAGE_WIDTHS = [320, 480, 640, 828, 1080, 1280, 1600, 1920];
+  /** Rounds a requested width up to a fixed step so the cache stays small. 0 = no resizing. */
+  function snapImageWidth(raw: unknown): number {
+    const n = Number(Array.isArray(raw) ? raw[0] : raw);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return IMAGE_WIDTHS.find((w) => w >= n) || IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1];
+  }
+  let sharpModule: any | null | undefined; // undefined = not tried yet, null = not available
+  async function loadSharp(): Promise<any | null> {
+    if (sharpModule !== undefined) return sharpModule;
+    try {
+      const mod: any = await import('sharp');
+      sharpModule = mod.default || mod;
+    } catch {
+      sharpModule = null;
+      console.warn('[Images] "sharp" is not installed here: images are served at original size.');
+    }
+    return sharpModule;
+  }
+  const resizedImageCache = new Map<string, { data: Buffer; contentType: string }>();
+  let resizedImageCacheBytes = 0;
+  const RESIZED_CACHE_MAX_BYTES = 40 * 1024 * 1024;
+  const resizeInFlight = new Map<string, Promise<{ data: Buffer; contentType: string } | null>>();
+
+  async function resizeImageCached(
+    key: string,
+    data: Buffer,
+    width: number,
+    acceptsWebp: boolean,
+    sourceType: string
+  ): Promise<{ data: Buffer; contentType: string } | null> {
+    // Small originals are already fine as they are.
+    if (data.length < 60 * 1024) return null;
+    const outType = acceptsWebp ? 'image/webp' : /png/i.test(sourceType) ? 'image/png' : 'image/jpeg';
+    const cacheKey = `${key}|${data.length}|${width}|${outType}`;
+    const hit = resizedImageCache.get(cacheKey);
+    if (hit) {
+      resizedImageCache.delete(cacheKey); // refresh recency
+      resizedImageCache.set(cacheKey, hit);
+      return hit;
+    }
+    const running = resizeInFlight.get(cacheKey);
+    if (running) return running;
+
+    const job = (async () => {
+      const sharp = await loadSharp();
+      if (!sharp) return null;
+      try {
+        let img = sharp(data, { failOn: 'none' }).rotate().resize({ width, withoutEnlargement: true });
+        if (outType === 'image/webp') img = img.webp({ quality: 78 });
+        else if (outType === 'image/png') img = img.png({ compressionLevel: 9 });
+        else img = img.jpeg({ quality: 80, mozjpeg: true });
+        const out: Buffer = await img.toBuffer();
+        // Never make a file bigger.
+        if (out.length >= data.length) return null;
+        const entry = { data: out, contentType: outType };
+        resizedImageCache.set(cacheKey, entry);
+        resizedImageCacheBytes += out.length;
+        while (resizedImageCacheBytes > RESIZED_CACHE_MAX_BYTES && resizedImageCache.size > 1) {
+          const oldest = resizedImageCache.keys().next().value as string;
+          resizedImageCacheBytes -= resizedImageCache.get(oldest)?.data.length || 0;
+          resizedImageCache.delete(oldest);
+        }
+        return entry;
+      } catch (err: any) {
+        console.warn('[Images] Resize failed, serving original:', err?.message);
+        return null;
+      } finally {
+        resizeInFlight.delete(cacheKey);
+      }
+    })();
+    resizeInFlight.set(cacheKey, job);
+    return job;
+  }
+
   app.get('/api/files/content', async (req: Request, res: Response) => {
     try {
       const rawKey = req.query.key as string;
@@ -27767,8 +27858,24 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
 
         const fileName = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'file');
         const safeFilename = fileName.replace(/["\r\n\\]/g, '_');
-        const contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
+        let contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
         const active = !isPdf && filePolicy.isActiveContentType(contentType);
+
+        // Optional size-matched copy for website images: ?w=<width>. A phone asking for a 1920px banner
+        // used to download the original (often a multi-MB PNG); now it gets a small WebP/JPEG. Falls back
+        // to the original file whenever resizing is not possible (no sharp, odd format, any error).
+        let outData: Buffer = file.data;
+        const wantW = snapImageWidth(req.query.w);
+        const resizable = !isPdf && !active && /^image\/(jpeg|png|webp)$/i.test(contentType);
+        if (wantW && resizable) {
+          const acceptsWebp = /image\/webp/i.test(String(req.headers.accept || ''));
+          const resized = await resizeImageCached(cleanKey, file.data, wantW, acceptsWebp, contentType);
+          if (resized) {
+            outData = resized.data;
+            contentType = resized.contentType;
+          }
+          res.setHeader('Vary', 'Accept');
+        }
 
         res.setHeader('Content-Type', contentType);
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -27777,15 +27884,20 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
           res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
         }
         res.setHeader('Content-Disposition', `${active ? 'attachment' : 'inline'}; filename="${safeFilename}"`);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
-        res.setHeader('ETag', `"${Buffer.from(cleanKey).toString('hex').slice(0, 16)}"`);
+        // Uploaded files get a new key every time, so a week in the browser cache is safe; the ETag still
+        // changes if the bytes behind a key ever do.
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.setHeader(
+          'ETag',
+          `"${crypto.createHash('md5').update(`${cleanKey}:${wantW}:${contentType}:${outData.length}`).digest('hex').slice(0, 24)}"`
+        );
 
         // CORS & framing headers to prevent Chrome from blocking inline PDF views
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         res.removeHeader('X-Frame-Options');
 
-        res.send(file.data);
+        res.send(outData);
         return;
       }
 

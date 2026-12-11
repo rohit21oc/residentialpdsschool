@@ -174,6 +174,8 @@ const WebsiteContentSchema = new Schema(
     residentialLife: { type: String },
     hostelOverview: { type: String },
     campusIntro: { type: String },
+    aboutImage: { type: String },
+    aboutImageFileKey: { type: String },
     admissionGuidelines: { type: String },
     contactInfo: { type: Schema.Types.Mixed },
     contactEmail: { type: String },

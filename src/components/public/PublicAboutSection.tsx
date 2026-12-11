@@ -14,12 +14,50 @@ import {
 import { PublicLeadershipProfile } from '../../types';
 import { api } from '../../services/api';
 import { schoolIdentity } from '../../utils/schoolIdentity';
-import { mediaSrc } from '../../utils/publicMedia';
+import { mediaSrc, mediaSrcAtWidth } from '../../utils/publicMedia';
+
+// Remembered between visits so the photo is there on first paint; '' means "use the default campus photo".
+const ABOUT_IMAGE_CACHE_KEY = 'pds_about_image_v1';
+const DEFAULT_ABOUT_IMAGE =
+  'https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?w=800&auto=format&fit=crop&q=80';
+const readCachedAboutImage = (): string | null => {
+  try {
+    const v = localStorage.getItem(ABOUT_IMAGE_CACHE_KEY);
+    return v === null ? null : v;
+  } catch {
+    return null;
+  }
+};
 
 export const PublicAboutSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'vision' | 'leadership'>('overview');
   const [imageError, setImageError] = useState(false);
+  // null = still unknown (shows a grey box instead of flashing the default photo), '' = no custom photo set
+  const [aboutImage, setAboutImage] = useState<string | null>(readCachedAboutImage);
   const [leadershipProfiles, setLeadershipProfiles] = useState<PublicLeadershipProfile[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .getWebsiteContent()
+      .then((content) => {
+        if (!isMounted) return;
+        const src = content ? mediaSrcAtWidth(1080, content.aboutImageFileKey, content.aboutImage) : '';
+        setAboutImage(src);
+        setImageError(false);
+        try {
+          localStorage.setItem(ABOUT_IMAGE_CACHE_KEY, src);
+        } catch {
+          /* private mode: fine */
+        }
+      })
+      .catch(() => {
+        if (isMounted) setAboutImage((prev) => (prev === null ? '' : prev));
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -146,13 +184,23 @@ export const PublicAboutSection: React.FC = () => {
 
             <div className="lg:col-span-5">
               <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-xl bg-white p-2">
-                {!imageError ? (
-                  <img loading="lazy" decoding="async"
-                    src="https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?w=800&auto=format&fit=crop&q=80"
+                {aboutImage === null ? (
+                  <div className="rounded-xl w-full h-80 bg-slate-200 animate-pulse" aria-hidden="true" />
+                ) : !imageError ? (
+                  <img
+                    loading="lazy"
+                    decoding="async"
+                    width={800}
+                    height={320}
+                    src={aboutImage || DEFAULT_ABOUT_IMAGE}
                     alt="School Campus"
                     className="rounded-xl w-full h-80 object-cover"
                     referrerPolicy="no-referrer"
-                    onError={() => setImageError(true)}
+                    onError={() => {
+                      // A custom photo that fails falls back to the default photo once, then to the placeholder.
+                      if (aboutImage) setAboutImage('');
+                      else setImageError(true);
+                    }}
                   />
                 ) : (
                   <div className="rounded-xl w-full h-80 bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-6 text-white text-center">

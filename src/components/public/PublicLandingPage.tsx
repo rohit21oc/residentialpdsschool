@@ -34,7 +34,15 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 }) => {
   const [notices, setNotices] = useState<Notice[]>(() => api.getNotices());
   const [isLoadingNotices, setIsLoadingNotices] = useState<boolean>(false);
-  const [heroSlides, setHeroSlides] = useState<PublicHeroSlide[]>([]);
+  // Last known slides are shown straight away on repeat visits, then replaced by the fresh list.
+  const [heroSlides, setHeroSlides] = useState<PublicHeroSlide[]>(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem('pds_hero_slides_v1') || 'null');
+      return Array.isArray(cached) ? cached : [];
+    } catch {
+      return [];
+    }
+  });
   const [activeSection, setActiveSection] = useState('home');
 
   useEffect(() => {
@@ -64,7 +72,13 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
     api.getHeroSlides().then((slides) => {
       if (isMounted && Array.isArray(slides)) {
-        setHeroSlides(slides);
+        // An empty answer usually means the server could not be reached: keep what is already showing.
+        setHeroSlides((prev) => (slides.length ? slides : prev));
+        try {
+          if (slides.length) localStorage.setItem('pds_hero_slides_v1', JSON.stringify(slides));
+        } catch {
+          /* storage full or private mode: fine */
+        }
       }
     }).catch(() => {});
 
