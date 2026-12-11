@@ -15,6 +15,7 @@
     "lint": "tsc --noEmit",
     "mobile:test": "tsx mobile/test/verify-mobile-auth.ts",
     "mobile:lint": "tsc --project mobile/tsconfig.json --noEmit",
+    "verify:roll-numbers": "tsx scripts/verify-roll-numbers.ts",
     "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
     "verify:parent-accounts": "tsx scripts/verify-parent-accounts.ts",
     "verify:sync-delta": "tsx scripts/verify-sync-delta.ts && tsx scripts/verify-gzip-cache.ts",

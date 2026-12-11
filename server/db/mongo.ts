@@ -327,6 +327,89 @@ class MongoService {
     }
   }
 
+  /**
+   * Roll number support. Students of one class straight from MongoDB (the source of truth), with only the
+   * fields the roll number rules need. Section / session matching is done by the caller.
+   */
+  public async getStudentsForRollNumbers(classId?: string): Promise<any[] | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const filter: Record<string, any> = classId ? { classId } : {};
+      return await this.db
+        .collection('students')
+        .find(filter, {
+          projection: { _id: 0, id: 1, name: 1, admissionNumber: 1, classId: 1, className: 1, section: 1, academicSession: 1, rollNumber: 1, status: 1 },
+        })
+        .toArray();
+    } catch (err) {
+      console.warn('[MongoDB] Error reading students for roll numbers:', err);
+      return null;
+    }
+  }
+
+  /**
+   * Applies a batch of roll number changes. Only `rollNumber` (and `updatedAt`) is written; every other field of the
+   * student is untouched. Each write is guarded by the roll number the plan was built from, so a student whose roll
+   * number changed in the meantime is never overwritten.
+   *
+   * Atomic: runs in one transaction when MongoDB supports it (replica set / Atlas). On a standalone server, where
+   * transactions do not exist, the guarded writes are applied and rolled back (also guarded) if any of them did not match.
+   */
+  public async applyRollNumberChanges(
+    changes: Array<{ studentId: string; from: string; to: string }>
+  ): Promise<{ ok: boolean; applied: number; mode: 'transaction' | 'guarded'; error?: string }> {
+    if (!this.isConnected() || !this.db || !this.client) {
+      return { ok: false, applied: 0, mode: 'guarded', error: 'MongoDB is not connected, so nothing was changed.' };
+    }
+    if (changes.length === 0) return { ok: true, applied: 0, mode: 'guarded' };
+    const collection = this.db.collection('students');
+    const now = new Date();
+    const forward = changes.map((c) => ({
+      updateOne: { filter: { id: c.studentId, rollNumber: c.from }, update: { $set: { rollNumber: c.to, updatedAt: now } } },
+    }));
+    const STALE = 'ROLL_CHANGE_STALE';
+
+    const session = this.client.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const res = await collection.bulkWrite(forward as any, { session, ordered: true });
+        if (res.matchedCount !== changes.length) throw new Error(STALE);
+      });
+      return { ok: true, applied: changes.length, mode: 'transaction' };
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg === STALE) {
+        return { ok: false, applied: 0, mode: 'transaction', error: 'Some students changed while you were reviewing. Nothing was applied; open the preview again.' };
+      }
+      const noTransactions =
+        err?.code === 20 || /Transaction numbers are only allowed|replica set member or mongos|does not support transactions/i.test(msg);
+      if (!noTransactions) {
+        console.warn('[MongoDB] Roll number transaction failed:', err);
+        return { ok: false, applied: 0, mode: 'transaction', error: 'The database could not apply the change. Nothing was applied.' };
+      }
+    } finally {
+      await session.endSession().catch(() => {});
+    }
+
+    // Standalone MongoDB: guarded writes with a guarded rollback.
+    try {
+      const res = await collection.bulkWrite(forward as any, { ordered: true });
+      if (res.matchedCount === changes.length) return { ok: true, applied: changes.length, mode: 'guarded' };
+      const back = changes.map((c) => ({
+        updateOne: { filter: { id: c.studentId, rollNumber: c.to }, update: { $set: { rollNumber: c.from, updatedAt: now } } },
+      }));
+      await collection.bulkWrite(back as any, { ordered: false });
+      return { ok: false, applied: 0, mode: 'guarded', error: 'Some students changed while you were reviewing. Nothing was applied; open the preview again.' };
+    } catch (err) {
+      console.warn('[MongoDB] Roll number update failed:', err);
+      const back = changes.map((c) => ({
+        updateOne: { filter: { id: c.studentId, rollNumber: c.to }, update: { $set: { rollNumber: c.from, updatedAt: now } } },
+      }));
+      await collection.bulkWrite(back as any, { ordered: false }).catch(() => {});
+      return { ok: false, applied: 0, mode: 'guarded', error: 'The database could not apply the change. Everything was rolled back.' };
+    }
+  }
+
   public async saveAllStudents(list: Student[]): Promise<boolean> {
     return this.saveAllCollectionItems('students', list);
   }

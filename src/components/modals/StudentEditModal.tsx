@@ -188,18 +188,24 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
     const targetSection = formData.section || student.section;
     const targetRoll = formData.rollNumber || student.rollNumber;
 
-    const allStudents = api.getStudents();
-    const isDuplicateRoll = allStudents.some(
+    const targetSession = formData.academicSession || student.academicSession;
+    const sessionYear = (v?: string) => (String(v || '').match(/\d{4}/) || [String(v || '').trim()])[0];
+    const occupying = ['ACTIVE', 'SUSPENDED', 'ADMITTED', 'INACTIVE'];
+    const groupMates = api.getStudents().filter(
       (s) =>
         s.id !== student.id &&
+        occupying.includes(String(s.status || 'ACTIVE').toUpperCase()) &&
         s.classId === targetClassId &&
-        s.section === targetSection &&
-        s.rollNumber === targetRoll
+        String(s.section || '').toUpperCase() === String(targetSection || '').toUpperCase() &&
+        sessionYear(s.academicSession) === sessionYear(targetSession)
     );
+    const asNumber = (v: any) => parseInt(String(v ?? '').trim(), 10);
+    const isDuplicateRoll = groupMates.some((s) => asNumber(s.rollNumber) === asNumber(targetRoll));
 
     if (isDuplicateRoll) {
+      const nextFree = groupMates.reduce((m, s) => Math.max(m, asNumber(s.rollNumber) || 0), 0) + 1;
       setValidationError(
-        `Roll Number ${targetRoll} is already allocated to another student in ${formData.className || 'this class'} Section ${targetSection}. Please choose a unique Roll Number.`
+        `Roll Number ${targetRoll} is already allocated to another student in ${formData.className || 'this class'} Section ${targetSection}. Next available Roll Number is ${nextFree}.`
       );
       return;
     }

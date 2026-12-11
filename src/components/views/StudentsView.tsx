@@ -50,6 +50,7 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 import { navigate } from '../../services/routerService';
 import { ParentStudentsView } from '../parent/ParentStudentsView';
 import { PromoteClassModal } from '../modals/PromoteClassModal';
+import { ReorganizeRollNumbersModal } from '../modals/ReorganizeRollNumbersModal';
 import { classSectionOptions } from '../../utils/classSections';
 import { countStudents, sameSession } from '../../utils/academicSession';
 import { StudentStatusBadge, statusBadgeClass } from '../students/StudentStatusBadge';
@@ -324,6 +325,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isPromoteOpen, setIsPromoteOpen] = useState(false);
+  const [isRollReorgOpen, setIsRollReorgOpen] = useState(false);
+  const canReorganizeRolls = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(String(userRole));
 
   // Quick status dropdown menu per row
   const [activeStatusMenuId, setActiveStatusMenuId] = useState<string | null>(null);
@@ -959,6 +962,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             >
               <GraduationCap className="w-4 h-4" />
               <span>Promote Class</span>
+            </button>
+          )}
+          {canReorganizeRolls && (
+            <button
+              type="button"
+              id="btn-reorganize-rolls"
+              onClick={() => setIsRollReorgOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+              title="Admin only: close gaps in roll numbers (preview first)"
+            >
+              <span>Reorganize Roll Numbers</span>
             </button>
           )}
           {canAdmitStudents && !isTeacher && (
@@ -1738,6 +1752,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           currentSession={settings.currentAcademicSession}
           initialClassId={selectedClass !== 'ALL' ? selectedClass : undefined}
           onPromoted={(message) => {
+            loadStudentList();
+            setToastMessage({ type: 'success', text: message });
+          }}
+        />
+      )}
+      {canReorganizeRolls && (
+        <ReorganizeRollNumbersModal
+          isOpen={isRollReorgOpen}
+          onClose={() => setIsRollReorgOpen(false)}
+          classes={classes}
+          currentSession={settings.currentAcademicSession}
+          initialClassId={selectedClass !== 'ALL' ? selectedClass : undefined}
+          onDone={(message) => {
             loadStudentList();
             setToastMessage({ type: 'success', text: message });
           }}

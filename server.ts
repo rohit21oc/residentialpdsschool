@@ -85,6 +85,8 @@ import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { registerHostelWardenRoutes } from './server/routes/hostelWardenRoutes.ts';
 import { registerAuditArchiveRoutes } from './server/routes/auditArchiveRoutes.ts';
 import { registerStudentStatusRoutes, buildStatusActor } from './server/routes/studentStatusRoutes.ts';
+import { registerRollNumberRoutes } from './server/routes/rollNumberRoutes.ts';
+import { nextRollNumber as nextRollInGroup, validateRollNumber, parseRoll } from './server/services/rollNumbers.ts';
 import { registerAttendanceRosterRoutes } from './server/routes/attendanceRosterRoutes.ts';
 import { IdempotencyStore, cleanRequestId } from './server/services/attendanceRoster.ts';
 import { canStudentDo, countByStatus, RELEASING_STATUSES } from './src/utils/studentStatus.ts';
@@ -9300,10 +9302,9 @@ async function startServer() {
     return candidate;
   }
 
-  function allocateNextRollNumber(classId: string, section: string): string {
-    const peers = students.filter((s) => s.classId === classId && String(s.section || '').toUpperCase() === String(section || '').toUpperCase());
-    const maxRoll = peers.reduce((m, s) => Math.max(m, parseInt(String(s.rollNumber || '0'), 10) || 0), 0);
-    return String(maxRoll + 1);
+  // MAX(existing roll number) + 1 inside Class + Section + Academic Session (see server/services/rollNumbers.ts).
+  function allocateNextRollNumber(classId: string, section: string, academicSession?: string): string {
+    return nextRollInGroup(students as any[], { classId, section, academicSession: academicSession || schoolSettings.currentAcademicSession });
   }
 
   // Student status management: statuses, confirmation form rules, approval, status history, session-wise
@@ -9327,6 +9328,19 @@ async function startServer() {
     },
     refreshStudents: () => refreshStudentsFromMongo(15000),
     logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
+    broadcast: (st, description) =>
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', st, { studentId: st.id, classId: st.classId, section: st.section, description }),
+  });
+
+  // Dynamic roll number management: admin reorganize tool, next-number and duplicate checks. Registered before the
+  // generic /api/students/:id routes so /roll-numbers/* match here first.
+  const rollNumbers = registerRollNumberRoutes(app, {
+    requireRole,
+    getStudents: () => students,
+    isDbConnected: () => mongoService.isConnected(),
+    persistStudents: () => persistentStorage.saveStudentsToDisk(students),
+    syncEnrollment: (st, by) => studentStatus.syncEnrollment(st, by),
+    audit: (req, action, entity, entityId, details, extra) => audit(req, action, entity, entityId, details, extra),
     broadcast: (st, description) =>
       broadcastRealtimeEvent('STUDENT', 'UPDATE', st, { studentId: st.id, classId: st.classId, section: st.section, description }),
   });
@@ -9380,10 +9394,11 @@ async function startServer() {
     const regDigits = String(students.length + 1).padStart(4, '0');
     const registrationNumber = `PDS2026${classNumeric}${regDigits}`;
 
-    const enrolledCount = students.filter(
-      (s) => s.classId === targetClassId && s.section === targetSection
-    ).length;
-    const rollNumber = String(enrolledCount + 1);
+    const rollNumber = allocateNextRollNumber(
+      targetClassId,
+      targetSection,
+      String(req.query.academicSession || '') || schoolSettings.currentAcademicSession
+    );
 
     res.json({
       admissionNumber,
@@ -9969,7 +9984,15 @@ async function startServer() {
     // Identifiers are allocated by the server (the admission form only shows a preview).
     const admissionNumber = requestedAdmissionNumber || allocateNextAdmissionNumber();
     const registrationNumber = allocateNextRegistrationNumber(currentClass, studentData.academicSession || schoolSettings.currentAcademicSession);
-    const rollNumber = allocateNextRollNumber(currentClass.id, studentData.section);
+    // Roll number: MAX + 1 inside Class + Section + Session, read from MongoDB while holding the roll lock so two
+    // admissions at the same moment cannot take the same number. The lock is released when the response ends.
+    const rollRelease = await rollNumbers.acquireLock();
+    res.once('close', rollRelease);
+    const rollNumber = await rollNumbers.nextFor({
+      classId: currentClass.id,
+      section: studentData.section,
+      academicSession: studentData.academicSession || schoolSettings.currentAcademicSession,
+    });
     delete studentData.registrationNumber;
     delete studentData.rollNumber;
     studentData.admittedBy = actor?.name || actor?.id;
@@ -10358,13 +10381,20 @@ async function startServer() {
       }
       const key = `${toClass.id}|${section}`;
       if (nextRoll[key] === undefined) {
-        const existingRolls = students
-          .filter((s) => s.status === 'ACTIVE' && (s.classId === toClass.id || s.className === toClass.name) && s.section === section && s.academicSession === session)
-          .map((s) => parseInt(s.rollNumber || '', 10) || 0);
-        nextRoll[key] = (existingRolls.length ? Math.max(...existingRolls) : 0) + 1;
+        nextRoll[key] = parseInt(nextRollInGroup(students as any[], { classId: toClass.id, section, academicSession: session }), 10);
       }
-      // A roll number typed for a single-student promotion is used as it is
-      const rollNumber = picked.length === 1 && customRoll ? String(customRoll).trim() : String(nextRoll[key]++);
+      // A roll number typed for a single-student promotion is used only when it is free in the new class/section/session
+      let rollNumber: string;
+      if (picked.length === 1 && customRoll) {
+        const check = validateRollNumber(students as any[], { classId: toClass.id, section, academicSession: session }, customRoll, student.id);
+        if (!check.ok) {
+          skipped.push({ id: student.id, name: student.name, reason: check.error || 'roll number not available' });
+          continue;
+        }
+        rollNumber = String(parseRoll(customRoll));
+      } else {
+        rollNumber = String(nextRoll[key]++);
+      }
       const from = `${student.className}-${student.section}`;
       const to = `${toClass.name}-${section}`;
 
@@ -10500,7 +10530,16 @@ async function startServer() {
     res.json({ success: true, moved: moved.length, session: current, students: moved });
   });
 
+  // Student edits run one at a time with roll number writes, so a typed roll number cannot clash with a parallel change.
   const handleStudentUpdate = async (req: Request, res: Response) => {
+    const release = await rollNumbers.acquireLock();
+    try {
+      await handleStudentUpdateInner(req, res);
+    } finally {
+      release();
+    }
+  };
+  const handleStudentUpdateInner = async (req: Request, res: Response) => {
     const { id } = req.params;
 
     // Find student in memory by id, admissionNumber, or _id
@@ -10603,6 +10642,36 @@ async function startServer() {
       updates.classId = targetCls.id;
       updates.className = targetCls.name;
       if (secMatch) updates.section = secMatch;
+    }
+    // Roll numbers: never duplicate inside Class + Section + Session, and never changed automatically.
+    {
+      const finalKey = {
+        classId: String(updates.classId ?? existing.classId ?? ''),
+        section: String(updates.section ?? existing.section ?? ''),
+        academicSession: String(updates.academicSession ?? existing.academicSession ?? ''),
+      };
+      const oldKey = { classId: String(existing.classId ?? ''), section: String(existing.section ?? ''), academicSession: String(existing.academicSession ?? '') };
+      const groupMoved = JSON.stringify([finalKey.classId, finalKey.section.toUpperCase(), sessionKey(finalKey.academicSession)]) !==
+        JSON.stringify([oldKey.classId, oldKey.section.toUpperCase(), sessionKey(oldKey.academicSession)]);
+      const typedRoll = updates.rollNumber !== undefined ? String(updates.rollNumber).trim() : String(existing.rollNumber ?? '').trim();
+      const rollEdited = typedRoll !== String(existing.rollNumber ?? '').trim();
+      if (rollEdited || groupMoved) {
+        const check = await rollNumbers.validateFor(finalKey, typedRoll, existing.id);
+        if (!check.ok) {
+          return res.status(409).json({
+            success: false,
+            code: check.code,
+            error: groupMoved && !rollEdited
+              ? `${existing.name} keeps roll number ${typedRoll || '(none)'}, which cannot be used in the new class/section/session. ${check.error || ''} Enter a roll number for the new group.`
+              : check.error,
+            suggestedRollNumber: check.suggestion,
+            conflictStudent: check.conflictStudent,
+          });
+        }
+        updates.rollNumber = String(parseRoll(typedRoll));
+      } else {
+        delete updates.rollNumber; // unchanged: leave the stored value exactly as it is
+      }
     }
     const changed = (field: string) => updates[field] !== undefined && updates[field] !== (existing as any)[field];
     if (changed('status')) {
