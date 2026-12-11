@@ -25,6 +25,7 @@ import {
   type StatusHistoryRecord,
 } from '../../src/utils/studentStatus.ts';
 import { sameSession } from '../../src/utils/academicSession.ts';
+import { nextRollNumber, validateRollNumber } from '../services/rollNumbers.ts';
 import { statusAccessFor } from '../../src/utils/studentStatusAccess.ts';
 
 /**
@@ -409,19 +410,11 @@ export function registerStudentStatusRoutes(app: Express, deps: StudentStatusDep
   // -------------------------------------------------------------------------------------------
 
   function nextRoll(classId: string, section: string, session: string, wanted?: string): string {
-    const peers = deps
-      .getStudents()
-      .filter(
-        (s) =>
-          ['ACTIVE', 'SUSPENDED'].includes(statusOf(s)) &&
-          s.classId === classId &&
-          String(s.section) === String(section) &&
-          sameSession(s.academicSession, session)
-      );
-    const taken = new Set(peers.map((s) => String(s.rollNumber)));
-    if (wanted && !taken.has(wanted)) return wanted;
-    const max = peers.reduce((n, s) => Math.max(n, parseInt(s.rollNumber || '', 10) || 0), 0);
-    return String(max + 1);
+    const key = { classId, section: String(section), academicSession: session };
+    const all = deps.getStudents() as any[];
+    // A typed roll number is used only when it is free in the class/section/session; otherwise MAX + 1.
+    if (wanted && validateRollNumber(all, key, wanted).ok) return String(parseInt(wanted, 10));
+    return nextRollNumber(all, key);
   }
 
   function validateReadmission(student: any, input: any): { errors: string[]; cls?: any } {
