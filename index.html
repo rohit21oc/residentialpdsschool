@@ -9,7 +9,24 @@
     <meta name="theme-color" content="#0B1F4B" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet" />
+    <!-- Fonts load without blocking the first paint (text shows in a system font, then swaps). -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet" /></noscript>
+    <script>
+      // Home page only: ask for the hero banners now, in parallel with the app download, instead of after it.
+      // The app picks this up (same-origin sites only) and falls back to its normal request otherwise.
+      (function () {
+        try {
+          var p = window.location.pathname.replace(/\/+$/, '');
+          if (p === '' || p === '/home' || p === '/website') {
+            window.__earlyHeroSlides = fetch('/api/public/hero-slides', { credentials: 'omit' })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .catch(function () { return null; });
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- Dynamic School Logo Favicon -->
     <link rel="icon" id="dynamic-favicon" type="image/png" href="/api/school-logo/favicon" />
     <link rel="shortcut icon" id="dynamic-shortcut-icon" type="image/png" href="/api/school-logo/favicon" />

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { PublicFacility } from '../../types';
 import { api } from '../../services/api';
-import { mediaSrc, visibleInOrder } from '../../utils/publicMedia';
+import { mediaSrc, mediaSrcAtWidth, visibleInOrder } from '../../utils/publicMedia';
 
 interface PublicFacilitiesSectionProps {
   onOpenEnquiry: () => void;
@@ -105,7 +105,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredFacilities.map((fac) => {
             const Icon = getFacilityIcon(fac);
-            const imgSrc = getFacilityImageSrc(fac);
+            const imgSrc = mediaSrcAtWidth(828, (fac as any).imageFileKey, fac.image, fac.imageUrl);
             const isError = imageErrors[fac.id] || !imgSrc;
 
             return (

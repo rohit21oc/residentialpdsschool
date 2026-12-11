@@ -11,8 +11,12 @@ import {
   Compass,
   Plus,
   Trash2,
+  UploadCloud,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { PublicWebsiteContent } from '../../../types';
+import { fileUploadService } from '../../../services/fileUploadService';
+import { mediaSrc } from '../../../utils/publicMedia';
 
 interface WebsiteContentTabProps {
   content: PublicWebsiteContent;
@@ -26,6 +30,36 @@ export const WebsiteContentTab: React.FC<WebsiteContentTabProps> = ({
   const [formData, setFormData] = useState<PublicWebsiteContent>({ ...content });
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [aboutUploadProgress, setAboutUploadProgress] = useState<number | null>(null);
+
+  const handleAboutImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|avif)$/i.test(file.name)) {
+        alert('Please choose an image file (JPG, PNG or WEBP).');
+        return;
+      }
+      setAboutUploadProgress(10);
+      const result = await fileUploadService.uploadDirectToR2(file, 'public-website/general', (p) =>
+        setAboutUploadProgress(Math.min(95, Math.max(10, p)))
+      );
+      setFormData((prev) => ({ ...prev, aboutImage: result.publicUrl, aboutImageFileKey: result.fileKey }));
+      setAboutUploadProgress(100);
+      setTimeout(() => setAboutUploadProgress(null), 1000);
+    } catch (err: any) {
+      alert(`Image upload failed: ${err.message || 'Please check network connection'}`);
+      setAboutUploadProgress(null);
+    } finally {
+      try { input.value = ''; } catch { /* ignore */ }
+    }
+  };
+
+  const removeAboutImage = () => {
+    // Empty strings (not undefined) so the server really clears the saved photo.
+    setFormData((prev) => ({ ...prev, aboutImage: '', aboutImageFileKey: '' }));
+  };
 
   // Vision points helper
   const [newVisionPoint, setNewVisionPoint] = useState('');
@@ -124,6 +158,56 @@ export const WebsiteContentTab: React.FC<WebsiteContentTabProps> = ({
             placeholder="Comprehensive description of Residential PDS Public School..."
             className="w-full px-3 py-2 rounded-lg border border-slate-200 leading-relaxed focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
           />
+        </div>
+      </div>
+
+      {/* 1b. About section photo */}
+      <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+          <ImageIcon className="w-4 h-4 text-amber-500" />
+          <h4 className="text-sm font-black text-slate-900">School Overview Photo</h4>
+        </div>
+        <div className="flex flex-col sm:flex-row items-center gap-4">
+          <div className="w-full sm:w-56 aspect-[4/3] rounded-xl bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center border border-slate-200">
+            {formData.aboutImage && formData.aboutImage.trim() ? (
+              <img
+                src={mediaSrc(formData.aboutImageFileKey, formData.aboutImage)}
+                alt="School overview preview"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <ImageIcon className="w-8 h-8 text-slate-400" />
+            )}
+          </div>
+          <div className="space-y-2 flex-1 w-full text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer shadow-xs transition">
+                <UploadCloud className="w-4 h-4 text-amber-400" />
+                <span>{formData.aboutImage ? 'Replace photo' : 'Upload photo'}</span>
+                <input type="file" accept="image/*" className="hidden" onChange={handleAboutImageUpload} />
+              </label>
+              {formData.aboutImage && (
+                <button
+                  type="button"
+                  onClick={removeAboutImage}
+                  className="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Shown beside "A Beacon of Academic Distinction" in the School Overview tab on the home page. Recommended:
+              1200x900px (landscape, JPG, PNG or WEBP, up to 10 MB). Click "Save Content Changes" after uploading.
+              {!formData.aboutImage && ' Until a photo is uploaded, the default campus photo is shown.'}
+            </p>
+            {aboutUploadProgress !== null && (
+              <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                <div className="bg-amber-500 h-full transition-all duration-300" style={{ width: `${aboutUploadProgress}%` }} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

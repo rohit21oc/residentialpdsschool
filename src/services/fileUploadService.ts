@@ -174,11 +174,15 @@ class FileUploadService {
     const alreadyCompressed = (file as any).__normalizedPhoto || (file as any).__compressedDocument;
     if (isImage && compressPhoto && !alreadyCompressed && ImageCompressionService.isCompressibleImage(file)) {
       try {
-        file = await ImageCompressionService.compressImage(file, {
-          maxWidth: 1200,
-          maxHeight: 1200,
-          quality: 0.85,
-        });
+        // Website banners and photos are shown full width: keep up to 1920px (a 9:16 phone banner is 1920px tall)
+        // and store them as WebP, so a 3 MB PNG becomes a few hundred KB. Other uploads keep the old 1200px limit.
+        const isWebsiteImage = /^(school\/)?(public-website\/|hero$|gallery$|leadership$)/.test(folder);
+        file = await ImageCompressionService.compressImage(
+          file,
+          isWebsiteImage
+            ? { maxWidth: 1920, maxHeight: 1920, quality: 0.82, format: 'webp' }
+            : { maxWidth: 1200, maxHeight: 1200, quality: 0.85 }
+        );
       } catch (e) {
         console.warn('Image optimization skipped:', e);
       }

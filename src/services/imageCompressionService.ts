@@ -9,6 +9,8 @@ export interface CompressionOptions {
   maxHeight?: number;
   quality?: number;
   maxSizeBytes?: number;
+  /** 'webp' re-encodes JPEG/PNG as WebP when the browser can (about a third of the size). Default keeps the type. */
+  format?: 'keep' | 'webp';
 }
 
 export class ImageCompressionService {
@@ -83,7 +85,8 @@ export class ImageCompressionService {
           ctx.drawImage(img, 0, 0, width, height);
 
           // Convert to blob
-          const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          const keepType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          const outputType = options.format === 'webp' ? 'image/webp' : keepType;
           const quality = options.quality ?? 0.85;
 
           canvas.toBlob(
@@ -93,8 +96,14 @@ export class ImageCompressionService {
                 resolve(file);
                 return;
               }
+              // Browsers that cannot write WebP silently return PNG: then keep the original instead.
+              if (blob.type && blob.type !== outputType) {
+                resolve(file);
+                return;
+              }
 
-              const compressedFile = new File([blob], file.name, {
+              const outName = outputType === 'image/webp' ? file.name.replace(/\.[^./\\]+$/, '') + '.webp' : file.name;
+              const compressedFile = new File([blob], outName, {
                 type: outputType,
                 lastModified: Date.now(),
               });

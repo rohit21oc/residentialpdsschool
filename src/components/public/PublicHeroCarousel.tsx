@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { PublicHeroSlide } from '../../types';
-import { mediaSrc } from '../../utils/publicMedia';
+import { mediaSrcAtWidth } from '../../utils/publicMedia';
 
 /**
  * Landing hero: full-bleed campus photo on navy, a large headline that rises in
@@ -25,12 +25,12 @@ const PHONE_QUERY = '(max-width: 767px)';
 
 const getSlideImageUrl = (slide: PublicHeroSlide): string => {
   const s: any = slide;
-  return mediaSrc(s.desktopImageFileKey, s.desktopImage, s.imageUrl, s.image, s.photo);
+  return mediaSrcAtWidth(1920, s.desktopImageFileKey, s.desktopImage, s.imageUrl, s.image, s.photo);
 };
 /** Phone banner when the admin uploaded one (Hero Slider → mobile image). */
 const getSlideMobileUrl = (slide: PublicHeroSlide): string => {
   const s: any = slide;
-  return mediaSrc(s.mobileImageFileKey, s.mobileImage);
+  return mediaSrcAtWidth(1080, s.mobileImageFileKey, s.mobileImage);
 };
 
 /** Headline split into words so each can rise in turn. */

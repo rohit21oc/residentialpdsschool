@@ -8897,6 +8897,15 @@ class SchoolApiService {
   // --- Hero Slider ---
   async getHeroSlides(all = false): Promise<PublicHeroSlide[]> {
     try {
+      // The home page asks for the slides before the app has loaded (see index.html); use that answer once.
+      const early = !all ? (window as any).__earlyHeroSlides : null;
+      if (early) {
+        (window as any).__earlyHeroSlides = null;
+        if (getApiUrl('/api/public/hero-slides') === '/api/public/hero-slides') {
+          const data = await early;
+          if (Array.isArray(data)) return data;
+        }
+      }
       const res = await fetch(getApiUrl(`/api/public/hero-slides${all ? '?all=true' : ''}`));
       if (res.ok) {
         const data = await res.json();
