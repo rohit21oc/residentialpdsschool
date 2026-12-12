@@ -92,6 +92,9 @@ const StudentSchema = new Schema(
     fatherMobile: { type: String, index: true },
     motherMobile: { type: String, index: true },
     guardianMobile: { type: String, index: true },
+    // Derived (never edited by hand): the 10-digit form of every phone above, so parent login is ONE indexed equality
+    // lookup instead of a regex scan (server/services/parentPhoneLookup.ts). Hidden from normal reads: API responses are unchanged.
+    parentLoginPhones: { type: [String], default: undefined, select: false, index: true },
     parentEmail: { type: String },
     fatherEmail: { type: String },
     motherEmail: { type: String },

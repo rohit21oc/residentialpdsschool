@@ -193,6 +193,7 @@ import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staf
 import { sameSession, inCurrentSession, sessionKey, sessionStartDate } from './src/utils/academicSession.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
+import { normalizeLoginPhone, findStudentsByParentPhone, toStudentRecord, parentPhoneFilter, parentLoginPhonesPipeline } from './server/services/parentPhoneLookup.ts';
 
 // Central in-memory state for customized role permissions
 let customizedRolePermissions: Record<string, PermissionKey[]> = {};
@@ -376,9 +377,8 @@ const DEFAULT_STAFF_PASSWORD_HASH = DEFAULT_USER_PASSWORD ? bcrypt.hashSync(DEFA
 const loginThrottleGuard = createLoginGuard(new LoginThrottle());
 
 export function normalizePhone(p?: string): string {
-  if (!p) return '';
-  const digits = String(p).replace(/\D/g, '');
-  return digits.length > 10 ? digits.slice(-10) : digits;
+  // One definition of the rule, shared with the parent-login lookup and the database backfill.
+  return normalizeLoginPhone(p);
 }
 
 export function parseAndValidateDob(dobStr: string): { valid: boolean; isoDate?: string; displayDate?: string; error?: string } {
@@ -2911,32 +2911,22 @@ async function startServer() {
           })
         : Promise.resolve(null);
 
-      // Fetch fresh linked students directly from MongoDB Atlas (single production source of truth)
+      // Fetch fresh linked students directly from MongoDB Atlas (single production source of truth).
+      // PERF: ONE equality lookup on the normalized, indexed `parentLoginPhones` field. It replaces the old $or of five
+      // exact matches plus five suffix regexes, which could not use an index and read whole indexes on every sign-in.
       if (mongoService.isConnected()) {
         try {
-          const phoneRegex = new RegExp(cleanPhone + '$');
-          const dbStudents = await StudentModel.find({
-            $or: [
-              { parentPhone: cleanPhone },
-              { fatherMobile: cleanPhone },
-              { motherMobile: cleanPhone },
-              { guardianMobile: cleanPhone },
-              { mobile: cleanPhone },
-              { parentPhone: phoneRegex },
-              { fatherMobile: phoneRegex },
-              { motherMobile: phoneRegex },
-              { guardianMobile: phoneRegex },
-              { mobile: phoneRegex },
-            ],
-          }).lean();
-          if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+          const { rows: dbStudents } = await findStudentsByParentPhone(StudentModel, cleanPhone);
+          if (dbStudents.length > 0) {
+            const indexById = new Map<string, number>();
+            students.forEach((s, i) => indexById.set(s.id, i));
             dbStudents.forEach((stu: any) => {
-              const { _id, ...clean } = stu;
-              const idx = students.findIndex((s) => s.id === clean.id);
-              if (idx !== -1) {
+              const clean = toStudentRecord(stu);
+              const idx = indexById.get(clean.id);
+              if (idx !== undefined) {
                 students[idx] = clean as Student;
               } else {
-                students.push(clean as Student);
+                indexById.set(clean.id, students.push(clean as Student) - 1);
               }
             });
           }
@@ -2945,9 +2935,8 @@ async function startServer() {
         }
       }
 
-      // PERF: rebuilding every parent account for every sign-in is wasted work; only do it when this
-      // number has no account yet (it is rebuilt again below if a student is linked but the account is missing).
-      if (!parentAccounts.has(cleanPhone)) syncParentAccounts();
+      // PERF: the old code rebuilt every parent account here on every sign-in, even for a number that matches no student
+      // (a wrong or guessed number). It is rebuilt below, once, only when a student is linked and the account is missing.
 
       // Find all students linked to this parent mobile number
       const linkedStudents = students.filter((s) => {
@@ -2966,22 +2955,31 @@ async function startServer() {
       // Also ensure any student IDs explicitly linked in parentUserDoc are present in linkedStudents
       if (parentUserDoc?.studentIds?.length || parentUserDoc?.linkedStudentIds?.length) {
         const docStudentIds: string[] = [...(parentUserDoc.studentIds || []), ...(parentUserDoc.linkedStudentIds || [])];
+        const studentById = new Map<string, Student>();
+        students.forEach((st) => studentById.set(st.id, st));
+        const notInMemory: string[] = [];
         for (const sid of docStudentIds) {
-          if (!linkedStudents.some((st) => st.id === sid)) {
-            const existingSt = students.find((st) => st.id === sid);
-            if (existingSt) {
-              linkedStudents.push(existingSt);
-            } else if (mongoService.isConnected()) {
-              try {
-                const dbStu = await StudentModel.findOne({ id: sid }).lean();
-                if (dbStu) {
-                  const { _id, ...clean } = dbStu as any;
-                  students.push(clean as Student);
-                  linkedStudents.push(clean as Student);
-                }
-              } catch (_) {}
+          if (linkedStudents.some((st) => st.id === sid)) continue;
+          const existingSt = studentById.get(sid);
+          if (existingSt) linkedStudents.push(existingSt);
+          else if (!notInMemory.includes(sid)) notInMemory.push(sid);
+        }
+        // PERF: the ids that are not in memory used to be fetched one query each; now they are fetched together.
+        if (notInMemory.length > 0 && mongoService.isConnected()) {
+          try {
+            const dbStus = await StudentModel.find({ id: { $in: notInMemory } }).lean();
+            const fetched = new Map<string, Student>();
+            for (const dbStu of dbStus as any[]) {
+              const clean = toStudentRecord(dbStu) as unknown as Student;
+              students.push(clean);
+              fetched.set(clean.id, clean);
             }
-          }
+            // Keep the order the ids were listed in, as before.
+            for (const sid of notInMemory) {
+              const got = fetched.get(sid);
+              if (got && !linkedStudents.some((st) => st.id === sid)) linkedStudents.push(got);
+            }
+          } catch (_) {}
         }
       }
 
@@ -3705,12 +3703,8 @@ async function startServer() {
               childQuery.push({ id: { $in: linkedIds } });
             }
             if (user.phone) {
-              const cleanP = normalizePhone(user.phone);
-              childQuery.push({ parentPhone: cleanP });
-              childQuery.push({ fatherMobile: cleanP });
-              childQuery.push({ motherMobile: cleanP });
-              childQuery.push({ guardianMobile: cleanP });
-              childQuery.push({ mobile: cleanP });
+              // PERF: one indexed equality on the normalized phones instead of five separate field matches.
+              childQuery.push(parentPhoneFilter(normalizePhone(user.phone)));
             }
             if (childQuery.length > 0) {
               const dbChildren = await StudentModel.find({ $or: childQuery }).lean();
@@ -4430,6 +4424,8 @@ async function startServer() {
                 },
               }
             );
+            // parentPhone changed: refresh the derived parent-login phones of these students (the old number stops matching).
+            await StudentModel.collection.updateMany({ id: { $in: session.linkedStudentIds } }, parentLoginPhonesPipeline() as any);
           }
         }
 
@@ -20457,7 +20453,10 @@ async function startServer() {
   }
 
   // Audit query indexes: create-only, in the background, never drops anything (server/db/queryIndexes.ts).
-  void persistentStorage.ensureQueryIndexes().catch((err: any) => console.warn('[Indexes] query index setup failed:', err?.message));
+  void persistentStorage
+    .ensureQueryIndexes()
+    .then(() => persistentStorage.ensureParentLoginPhones())
+    .catch((err: any) => console.warn('[Indexes] query index setup failed:', err?.message));
 
   const findOrder = (orderId: string): PaymentOrderRecord | undefined => paymentOrders.find((o) => o.orderId === orderId);
 

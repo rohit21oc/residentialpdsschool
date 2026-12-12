@@ -1,6 +1,7 @@
 import { MongoClient, Db, Collection, Binary, ObjectId } from 'mongodb';
 import { ensureUserUsernameIndex } from './userIndexes.ts';
 import { NATIVE_STARTUP_INDEXES } from './queryIndexes.ts';
+import { withParentLoginPhones, touchesParentPhone, parentLoginPhonesPipeline, toStudentRecord } from '../services/parentPhoneLookup.ts';
 import type { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
 
 export interface MongoConnectionStatus {
@@ -233,10 +234,8 @@ class MongoService {
     try {
       const collection: Collection<Student> = this.db.collection('students');
       const docs = await collection.find(filter).toArray();
-      return docs.map((doc: any) => {
-        const { _id, ...clean } = doc;
-        return clean as Student;
-      });
+      // toStudentRecord also drops the derived parentLoginPhones field, so students look exactly as before.
+      return docs.map((doc: any) => toStudentRecord(doc) as unknown as Student);
     } catch (err) {
       console.warn('[MongoDB] Error querying students:', err);
       return null;
@@ -255,8 +254,7 @@ class MongoService {
         $or: conditions
       } as any);
       if (doc) {
-        const { _id, ...clean } = doc as any;
-        return clean as Student;
+        return toStudentRecord(doc as any) as unknown as Student;
       }
       return null;
     } catch (err) {
@@ -272,7 +270,7 @@ class MongoService {
       const { _id, ...cleanStudent } = student as any;
       const res = await collection.updateOne(
         { id: student.id },
-        { $set: cleanStudent },
+        { $set: withParentLoginPhones(cleanStudent) },
         { upsert: true }
       );
       return res.acknowledged;
@@ -287,15 +285,23 @@ class MongoService {
     try {
       const collection = this.db.collection('students');
       const { _id, ...cleanUpdates } = updates as any;
-      let res = await collection.updateOne({ id }, { $set: cleanUpdates });
+      let matchedFilter: any = { id };
+      let res = await collection.updateOne(matchedFilter, { $set: cleanUpdates });
       if (res.matchedCount === 0) {
-        res = await collection.updateOne({ admissionNumber: id }, { $set: cleanUpdates });
+        matchedFilter = { admissionNumber: id };
+        res = await collection.updateOne(matchedFilter, { $set: cleanUpdates });
       }
       if (res.matchedCount === 0 && ObjectId.isValid(id) && id.length === 24) {
-        res = await collection.updateOne({ _id: new ObjectId(id) }, { $set: cleanUpdates });
+        matchedFilter = { _id: new ObjectId(id) };
+        res = await collection.updateOne(matchedFilter, { $set: cleanUpdates });
       }
       if (res.matchedCount === 0) {
-        await collection.updateOne({ id }, { $set: { ...cleanUpdates, id } }, { upsert: true });
+        matchedFilter = { id };
+        await collection.updateOne(matchedFilter, { $set: { ...cleanUpdates, id } }, { upsert: true });
+      }
+      // A patch that touches a phone field refreshes the derived parent-login phones from what the document now holds.
+      if (touchesParentPhone(cleanUpdates)) {
+        await collection.updateOne(matchedFilter, parentLoginPhonesPipeline() as any);
       }
       return true;
     } catch (err) {
@@ -725,7 +731,7 @@ class MongoService {
         return {
           updateOne: {
             filter,
-            update: { $set: item },
+            update: { $set: collectionName === 'students' ? withParentLoginPhones(item) : item },
             upsert: true,
           },
         };
