@@ -29,6 +29,7 @@ process.on('unhandledRejection', (reason, promise) => {
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import { isDeepStrictEqual } from 'node:util';
 mongoose.set('bufferCommands', false);
 mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
@@ -263,6 +264,11 @@ let transportRoutes: TransportRoute[] = [];
 let notices: Notice[] = [];
 let studyMaterials: StudyMaterial[] = [];
 let auditLogs: AuditLog[] = [];
+/**
+ * With MongoDB, only the newest audit entries are kept in memory (the audit screen and the monthly archive query
+ * MongoDB directly). Without MongoDB the JSON file is the store and nothing is trimmed.
+ */
+const AUDIT_MEMORY_WINDOW = Math.max(200, Number(process.env.AUDIT_MEMORY_WINDOW) || 2000);
 let facilities: any[] = [];
 let gallery: any[] = [];
 let admissionEnquiries: any[] = [];
@@ -1421,6 +1427,8 @@ function logAudit(userName: string, role: string, action: string, entity: string
     metadata: buildMetadata(action, entity, extra),
   };
   auditLogs.unshift(newLog);
+  // Memory holds a recent window only; MongoDB keeps every entry (nothing is deleted here).
+  if (auditLogs.length > AUDIT_MEMORY_WINDOW && mongoose.connection.readyState === 1) auditLogs.length = AUDIT_MEMORY_WINDOW;
   // Preserving immutable audit records: historical records are never truncated
   persistentStorage.saveAuditLogsToDisk([newLog]);
   broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: details });
@@ -1817,7 +1825,7 @@ async function startServer() {
       persistentStorage.loadRoutes(),
       persistentStorage.loadNotices(),
       persistentStorage.loadStudyMaterials(),
-      persistentStorage.loadAuditLogs(),
+      persistentStorage.loadAuditLogs(AUDIT_MEMORY_WINDOW),
       persistentStorage.loadFacilities(),
       persistentStorage.loadGallery(),
       persistentStorage.loadAdmissionEnquiries(),
@@ -1829,6 +1837,12 @@ async function startServer() {
       persistentStorage.loadParentAccounts(),
     ]);
 
+    // What MongoDB held at startup (null when the data came from the JSON fallback, which must still be saved to seed
+    // an empty database). Used below to skip saves that would write back exactly what is already stored.
+    const bootJson = (key: string, rows: unknown): string | null =>
+      persistentStorage.wasLoadedFromMongo(key) ? JSON.stringify(rows) : null;
+    const unchangedSinceLoad = (loaded: string | null, rows: unknown): boolean => loaded !== null && JSON.stringify(rows) === loaded;
+    const studentsLoadedJson = bootJson('students', loadedStudents || []);
     students = (loadedStudents || []).map((s: Student) => {
       const enrollmentDate = s.enrollmentDate || s.admissionDate || '2026-04-01';
       const feeStartDate = s.feeStartDate || enrollmentDate;
@@ -1889,6 +1903,9 @@ async function startServer() {
     hostels = loadedHostels || [];
     hostelRooms = loadedHostelRooms || [];
     hostelAllocations = loadedHostelAllocations || [];
+    const hostelsLoadedJson = bootJson('hostels', hostels);
+    const hostelRoomsLoadedJson = bootJson('hostelRooms', hostelRooms);
+    const hostelAllocationsLoadedJson = bootJson('hostelAllocations', hostelAllocations);
     transportVehicles = loadedVehicles || [];
     transportRoutes = loadedRoutes || [];
     notices = loadedNotices || [];
@@ -1999,10 +2016,11 @@ async function startServer() {
       }
     }
 
-    persistentStorage.saveHostelsToDisk(hostels);
-    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-    persistentStorage.saveStudentsToDisk(students);
-    persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+    // Only write back what the startup normalisation / reconciliation above actually changed.
+    if (!unchangedSinceLoad(hostelsLoadedJson, hostels)) persistentStorage.saveHostelsToDisk(hostels);
+    if (!unchangedSinceLoad(hostelRoomsLoadedJson, hostelRooms)) persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    if (!unchangedSinceLoad(studentsLoadedJson, students)) persistentStorage.saveStudentsToDisk(students);
+    if (!unchangedSinceLoad(hostelAllocationsLoadedJson, hostelAllocations)) persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
 
     // reconcileAdminWithUserModel() above already loaded the admins fresh from MongoDB (after any fix-ups);
     // the earlier snapshot in savedAdmins is only used when that did not happen (no database).
@@ -26610,6 +26628,21 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       }
 
       // Backward-compatible fallback for legacy unpaginated calls (e.g. test-sync-endpoints or syncAuditLogs)
+      // Memory holds the newest AUDIT_MEMORY_WINDOW entries when MongoDB is the store. If that window is full and the
+      // request needs more than it can answer (a filter, or a bigger limit), MongoDB answers instead, so the result
+      // is the same as scanning the whole log.
+      {
+        const hasFilter = (entity && entity !== 'ALL') || (action && action !== 'ALL') || (role && role !== 'ALL') || !!search;
+        const windowFull = mongoose.connection.readyState === 1 && auditLogs.length >= AUDIT_MEMORY_WINDOW;
+        const wanted = limit ? Math.min(Number(limit), 2000) : 500;
+        if (windowFull && (hasFilter || wanted > auditLogs.length)) {
+          const rows = await persistentStorage.queryAuditLogs(
+            { entity: entity ? String(entity) : undefined, action: action ? String(action) : undefined, role: role ? String(role) : undefined, search: search ? String(search) : undefined },
+            wanted,
+          );
+          return res.json(rows.map(publicAuditLog));
+        }
+      }
       let result = [...auditLogs];
       if (entity && entity !== 'ALL') result = result.filter((l) => l.entity === entity);
       if (action && action !== 'ALL') result = result.filter((l) => l.action === action);
