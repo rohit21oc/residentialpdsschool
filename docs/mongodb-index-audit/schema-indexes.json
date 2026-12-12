@@ -1,0 +1,2308 @@
+[
+ {
+  "model": "AdmissionEnquiry",
+  "collection": "admission_enquiries",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "referenceNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "Attendance",
+  "collection": "attendance",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "section": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1,
+     "section": 1,
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1,
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "updatedAt": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "AuditLog",
+  "collection": "audit_logs",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "timestamp": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "userId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "userName": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "userRole": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "role": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "action": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "entity": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "entityId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "timestamp": -1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "entity": 1,
+     "action": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "userId": 1,
+     "timestamp": -1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "Class",
+  "collection": "classes",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "name": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "numericOrder": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "ClassFeeConfig",
+  "collection": "fee_configurations",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "Exam",
+  "collection": "exams",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "name": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admitCardStatus": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "resultsStatus": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "ExamMark",
+  "collection": "exam_marks",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "examId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "subjectId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "examId": 1,
+     "studentId": 1,
+     "subjectId": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "Facility",
+  "collection": "facilities",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "FeeLedger",
+  "collection": "fee_ledgers",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "feeMonth": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "receiptNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "invoiceNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1,
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "FeePayment",
+  "collection": "fee_payments",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "receiptNumber": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "paymentMode": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "paymentDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1,
+     "paymentDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "receiptNumber": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "FeeStructure",
+  "collection": "fee_structures",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "FileMetadata",
+  "collection": "file_metadata",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "fileKey": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "storageProvider": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "folder": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "uploadedBy": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "GalleryItem",
+  "collection": "gallery",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "category": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "HeroSlide",
+  "collection": "hero_slides",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "Holiday",
+  "collection": "holidays",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "date": 1,
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "Homework",
+  "collection": "homework",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "section": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "subjectId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "dueDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1,
+     "section": 1,
+     "archived": 1,
+     "assignedDate": -1,
+     "_id": -1
+    },
+    "opts": {
+     "name": "hw_scope_assigned"
+    }
+   },
+   {
+    "keys": {
+     "archived": 1,
+     "assignedDate": -1,
+     "_id": -1
+    },
+    "opts": {
+     "name": "hw_archived_assigned"
+    }
+   },
+   {
+    "keys": {
+     "archived": 1,
+     "dueDate": 1
+    },
+    "opts": {
+     "name": "hw_archived_due"
+    }
+   }
+  ]
+ },
+ {
+  "model": "Hostel",
+  "collection": "hostels",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "name": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "HostelAlert",
+  "collection": "hostel_alerts",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "hostelId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "HostelAllocation",
+  "collection": "hostel_allocations",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "hostelId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "roomId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "roomId": 1,
+     "bedNumber": 1,
+     "status": 1
+    },
+    "opts": {
+     "unique": true,
+     "partialFilterExpression": {
+      "status": "ACTIVE"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "model": "HostelAttendance",
+  "collection": "hostel_attendance",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "hostelId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1,
+     "date": 1,
+     "session": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "HostelMessMenu",
+  "collection": "hostel_mess_menus",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "hostelId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "hostelId": 1,
+     "date": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "HostelRoom",
+  "collection": "hostel_rooms",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "hostelId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "roomNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "hostelId": 1,
+     "roomNumber": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "HostelWeeklyMenu",
+  "collection": "hostel_weekly_menus",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "hostelId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "hostelId": 1,
+     "weekday": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "LeadershipProfile",
+  "collection": "leadership",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "Notice",
+  "collection": "notices",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "title": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "noticeType": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "category": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "targetAudience": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "targetPhone": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "publishDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "publishedDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "expiryDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "priority": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "isPublic": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "isSeen": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "smsLogId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1,
+     "publishDate": -1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "targetAudience": 1,
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "noticeType": 1,
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "expiryDate": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "ParentMessage",
+  "collection": "parent_messages",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "threadId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "staffId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "createdAt": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "threadId": 1,
+     "createdAt": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "PaymentOrder",
+  "collection": "payment_orders",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "gateway": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "orderId": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "paymentId": 1
+    },
+    "opts": {
+     "unique": true,
+     "partialFilterExpression": {
+      "paymentId": {
+       "$type": "string"
+      }
+     },
+     "name": "uniq_settled_payment"
+    }
+   },
+   {
+    "keys": {
+     "status": 1,
+     "createdAt": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "PaymentWebhookEvent",
+  "collection": "payment_webhook_events",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "eventId": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "orderId": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "PushDevice",
+  "collection": "push_devices",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "key": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "userId": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "RolePermission",
+  "collection": "role_permissions",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "role": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "SchoolSettings",
+  "collection": "school_settings",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "singleSchool": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "SmsLog",
+  "collection": "sms_logs",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "sentAt": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "seen": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "portalNoticeId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "triggerType": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "recipientPhone": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "recipientRole": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "providerMessageId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "idempotencyKey": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "idempotencyKey": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "sentAt": -1,
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "recipientPhone": 1,
+     "date": -1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "triggerType": 1,
+     "date": -1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1,
+     "triggerType": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "Staff",
+  "collection": "staff",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "employeeId": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "name": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "email": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "phone": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "role": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "systemRole": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "portalRole": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StaffAttendance",
+  "collection": "staff_attendance",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "date": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "staffId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "employeeId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "staffId": 1,
+     "date": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StaffLeave",
+  "collection": "staff_leaves",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "staffId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "employeeId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StaffPayroll",
+  "collection": "staff_payroll",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "staffId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "employeeId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "month": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "payrollMonth": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "year": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "paymentStatus": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "staffId": 1,
+     "payrollMonth": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "employeeId": 1,
+     "payrollMonth": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "Student",
+  "collection": "students",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "registrationNumber": 1
+    },
+    "opts": {
+     "unique": true,
+     "sparse": true
+    }
+   },
+   {
+    "keys": {
+     "rollNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "name": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "aadhaarNumber": 1
+    },
+    "opts": {
+     "sparse": true
+    }
+   },
+   {
+    "keys": {
+     "mobile": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "email": 1
+    },
+    "opts": {
+     "sparse": true
+    }
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "section": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "parentPhone": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1,
+     "section": 1,
+     "rollNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1,
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StudentEnrollment",
+  "collection": "student_enrollments",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1,
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StudentLeave",
+  "collection": "student_leaves",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StudentStatusHistory",
+  "collection": "student_status_history",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "admissionNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "newStatus": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "effectiveDate": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "timestamp": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "enrollmentId": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StudentStatusRequest",
+  "collection": "student_status_requests",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "state": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "requestedAt": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "StudyMaterial",
+  "collection": "study_materials",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "title": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "subjectId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "Subject",
+  "collection": "subjects",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "name": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "code": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "type": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classIds": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "TimetablePeriod",
+  "collection": "timetable_periods",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "periodNumber": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "TimetableSlot",
+  "collection": "timetable",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "classId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "section": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "dayOfWeek": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "day": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "periodNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "teacherId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "classId": 1,
+     "section": 1,
+     "dayOfWeek": 1,
+     "periodNumber": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "teacherId": 1,
+     "dayOfWeek": 1,
+     "periodNumber": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "TransportRoute",
+  "collection": "transport_routes",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "routeName": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "TransportSlab",
+  "collection": "transport_slabs",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "academicSession": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "TransportVehicle",
+  "collection": "transport_vehicles",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "vehicleNumber": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "User",
+  "collection": "users",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   },
+   {
+    "keys": {
+     "username": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "email": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "phone": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "role": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "employeeId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "studentId": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "status": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "userType": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "email": 1,
+     "userType": 1
+    },
+    "opts": {}
+   },
+   {
+    "keys": {
+     "phone": 1,
+     "userType": 1
+    },
+    "opts": {}
+   }
+  ]
+ },
+ {
+  "model": "WebsiteContent",
+  "collection": "website_content",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "singleRecord": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ },
+ {
+  "model": "WebsiteEvent",
+  "collection": "website_events",
+  "autoIndexOpt": null,
+  "indexes": [
+   {
+    "keys": {
+     "id": 1
+    },
+    "opts": {
+     "unique": true
+    }
+   }
+  ]
+ }
+]
