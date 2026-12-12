@@ -9,6 +9,7 @@
     "admin:check": "node scripts/reset-admin-password.mjs",
     "admin:reset": "node scripts/reset-admin-password.mjs --confirm",
     "verify:staff-security": "tsx scripts/verify-staff-data-security.ts",
+    "verify:startup-memory": "node scripts/verify-startup-memory.mjs",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --define:import.meta.env={} --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "seed:master": "tsx scripts/seed-school-master-data.ts",

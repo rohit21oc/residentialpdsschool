@@ -471,7 +471,10 @@ class PersistentStorageManager {
       try {
         const docs = await StudentModel.find().lean();
         if (docs && docs.length > 0) {
-          return this.deduplicateById(docs.map((d) => this.cleanDoc<Student>(d)));
+          const rows = this.deduplicateById(docs.map((d) => this.cleanDoc<Student>(d)));
+          this.primeSnapshot('students', rows);
+          this.loadedFromMongo.add('students');
+          return rows;
         }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice querying students from MongoDB:', err?.message);
@@ -485,6 +488,27 @@ class PersistentStorageManager {
   // Remember the last version of each record that MongoDB accepted and only send the records that differ.
   // The snapshot is dropped whenever MongoDB is not connected, so the next save after a reconnect re-syncs everything.
   private persistedRecordSnapshots = new Map<string, Map<string, string>>();
+
+  /**
+   * Collections whose in-memory copy at startup really came from MongoDB (not from the data/ JSON fallback).
+   * Startup uses it to skip re-saving data that is identical to what MongoDB already holds, while a database that
+   * is still empty keeps being seeded from the fallback exactly as before.
+   */
+  private loadedFromMongo = new Set<string>();
+  public wasLoadedFromMongo(key: string): boolean {
+    return this.loadedFromMongo.has(key);
+  }
+
+  /** Remember what MongoDB already has for each record, so the first save after a restart only sends real changes. */
+  private primeSnapshot(collectionKey: string, rows: any[]): void {
+    const snapshot = new Map<string, string>();
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const { _id, ...clean } = row as any;
+      if (clean.id !== undefined) snapshot.set(clean.id, JSON.stringify(clean));
+    }
+    this.persistedRecordSnapshots.set(collectionKey, snapshot);
+  }
 
   private async upsertChangedRecords(collectionKey: string, model: any, rows: any[]): Promise<number> {
     let snapshot = this.persistedRecordSnapshots.get(collectionKey);
@@ -651,6 +675,7 @@ class PersistentStorageManager {
       try {
         const docs = await StaffModel.find().lean();
         if (docs && docs.length > 0) {
+          this.loadedFromMongo.add('staff');
           return docs.map((d) => {
             const item = this.cleanDoc<TeacherStaff>(d);
             if (item.designation && /head of department|\bhod\b/i.test(item.designation)) {
@@ -1041,9 +1066,13 @@ class PersistentStorageManager {
   public async loadAttendance(): Promise<AttendanceRecord[]> {
     if (mongoose.connection.readyState === 1) {
       try {
-        const docs = await AttendanceModel.find().lean();
-        if (docs && docs.length > 0) {
-          return docs.map((d) => this.cleanDoc<AttendanceRecord>(d));
+        // Streamed in batches with _id / __v dropped by MongoDB itself (what cleanDoc did): the old code held the
+        // whole raw result AND a cleaned copy of it in memory at the same time, which dominated the startup peak.
+        const rows: AttendanceRecord[] = [];
+        const cursor = AttendanceModel.find().select('-_id -__v').lean().cursor({ batchSize: 5000 });
+        for await (const d of cursor) rows.push(d as unknown as AttendanceRecord);
+        if (rows.length > 0) {
+          return rows;
         }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice querying attendance from MongoDB:', err?.message);
@@ -1554,7 +1583,10 @@ class PersistentStorageManager {
       try {
         const docs = await FeeLedgerModel.find().lean();
         if (docs && docs.length > 0) {
-          return this.deduplicateById(docs.map((d) => this.cleanDoc<FeeLedgerEntry>(d)));
+          const rows = this.deduplicateById(docs.map((d) => this.cleanDoc<FeeLedgerEntry>(d)));
+          this.primeSnapshot('feeLedgers', rows);
+          this.loadedFromMongo.add('feeLedgers');
+          return rows;
         }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice querying fee ledgers from MongoDB:', err?.message);
@@ -1908,6 +1940,7 @@ class PersistentStorageManager {
       try {
         const docs = await HostelModel.find().lean();
         if (docs && docs.length > 0) {
+          this.loadedFromMongo.add('hostels');
           return docs.map((d) => this.cleanDoc<Hostel>(d));
         }
       } catch (err: any) {
@@ -1951,6 +1984,7 @@ class PersistentStorageManager {
       try {
         const docs = await HostelRoomModel.find().lean();
         if (docs && docs.length > 0) {
+          this.loadedFromMongo.add('hostelRooms');
           return docs.map((d) => this.cleanDoc<HostelRoom>(d));
         }
       } catch (err: any) {
@@ -2027,6 +2061,7 @@ class PersistentStorageManager {
       try {
         const docs = await HostelAllocationModel.find().lean();
         if (docs && docs.length > 0) {
+          this.loadedFromMongo.add('hostelAllocations');
           return docs.map((d) => this.cleanDoc<HostelAllocation>(d));
         }
       } catch (err: any) {
@@ -2252,10 +2287,17 @@ class PersistentStorageManager {
     };
   }
 
-  public async loadAuditLogs(): Promise<AuditLog[]> {
+  /**
+   * `recentLimit`: with MongoDB, load only the newest N entries. The audit screen and the monthly archive read
+   * MongoDB directly (paginated / by month), so the full history never needs to sit in memory; without MongoDB
+   * the JSON file is the store and everything is returned as before.
+   */
+  public async loadAuditLogs(recentLimit?: number): Promise<AuditLog[]> {
     if (mongoose.connection.readyState === 1) {
       try {
-        const docs = await AuditLogModel.find().sort({ timestamp: -1 }).lean();
+        let query = AuditLogModel.find().sort({ timestamp: -1 });
+        if (recentLimit && recentLimit > 0) query = query.limit(recentLimit);
+        const docs = await query.lean();
         if (docs && docs.length > 0) {
           return docs.map((d) => this.cleanAuditLog(d));
         }
@@ -2265,6 +2307,57 @@ class PersistentStorageManager {
     }
     const diskLogs = this.loadJsonData<AuditLog[]>('auditLogs.json', []);
     return diskLogs.map((l) => this.cleanAuditLog(l));
+  }
+
+  /** MongoDB filter for the audit log list (shared by the paginated list and the legacy unpaginated one). */
+  private buildAuditMongoFilter(options: {
+    search?: string;
+    entity?: string;
+    action?: string;
+    role?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  }): any {
+    const filter: any = {};
+    if (options.entity && options.entity !== 'ALL') {
+      filter.entity = options.entity;
+    }
+    if (options.action && options.action !== 'ALL') {
+      filter.action = options.action;
+    }
+    if (options.role && options.role !== 'ALL') {
+      filter.$or = [{ role: options.role }, { userRole: options.role }];
+    }
+    if (options.dateFrom) {
+      filter.timestamp = { ...(filter.timestamp || {}), $gte: options.dateFrom };
+    }
+    if (options.dateTo) {
+      filter.timestamp = { ...(filter.timestamp || {}), $lte: options.dateTo + ' 23:59:59' };
+    }
+    if (options.search && options.search.trim()) {
+      const searchRegex = new RegExp(options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const searchClause = [
+        { userName: searchRegex },
+        { action: searchRegex },
+        { entity: searchRegex },
+        { details: searchRegex },
+        { ipAddress: searchRegex },
+      ];
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, { $or: searchClause }];
+        delete filter.$or;
+      } else {
+        filter.$or = searchClause;
+      }
+    }
+    return filter;
+  }
+
+  /** Newest-first audit entries matching the filters, straight from MongoDB (no pagination wrapper). */
+  public async queryAuditLogs(options: { search?: string; entity?: string; action?: string; role?: string }, limit: number): Promise<AuditLog[]> {
+    if (mongoose.connection.readyState !== 1) return [];
+    const docs = await AuditLogModel.find(this.buildAuditMongoFilter(options)).sort({ timestamp: -1 }).limit(Math.max(1, limit)).lean();
+    return (docs || []).map((d) => this.cleanAuditLog(d));
   }
 
   public async getAuditLogsPaginated(options: {
@@ -2298,38 +2391,7 @@ class PersistentStorageManager {
 
     if (mongoose.connection.readyState === 1) {
       try {
-        const filter: any = {};
-        if (options.entity && options.entity !== 'ALL') {
-          filter.entity = options.entity;
-        }
-        if (options.action && options.action !== 'ALL') {
-          filter.action = options.action;
-        }
-        if (options.role && options.role !== 'ALL') {
-          filter.$or = [{ role: options.role }, { userRole: options.role }];
-        }
-        if (options.dateFrom) {
-          filter.timestamp = { ...(filter.timestamp || {}), $gte: options.dateFrom };
-        }
-        if (options.dateTo) {
-          filter.timestamp = { ...(filter.timestamp || {}), $lte: options.dateTo + ' 23:59:59' };
-        }
-        if (options.search && options.search.trim()) {
-          const searchRegex = new RegExp(options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-          const searchClause = [
-            { userName: searchRegex },
-            { action: searchRegex },
-            { entity: searchRegex },
-            { details: searchRegex },
-            { ipAddress: searchRegex },
-          ];
-          if (filter.$or) {
-            filter.$and = [{ $or: filter.$or }, { $or: searchClause }];
-            delete filter.$or;
-          } else {
-            filter.$or = searchClause;
-          }
-        }
+        const filter = this.buildAuditMongoFilter(options);
 
         const total = await AuditLogModel.countDocuments(filter);
         const docs = await AuditLogModel.find(filter)
