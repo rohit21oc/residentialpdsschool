@@ -62,6 +62,8 @@ const PaymentWebhookEventSchema = new Schema(
   },
   { collection: 'payment_webhook_events', strict: false }
 );
+// The webhook log is read newest-first (limit 20000).
+PaymentWebhookEventSchema.index({ receivedAt: -1 });
 
 export const PaymentOrderModel: mongoose.Model<any> =
   mongoose.models.PaymentOrder || mongoose.model('PaymentOrder', PaymentOrderSchema);

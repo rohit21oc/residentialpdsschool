@@ -20438,6 +20438,9 @@ async function startServer() {
     console.error('[PhonePe] could not load payment orders:', err?.message);
   }
 
+  // Audit query indexes: create-only, in the background, never drops anything (server/db/queryIndexes.ts).
+  void persistentStorage.ensureQueryIndexes().catch((err: any) => console.warn('[Indexes] query index setup failed:', err?.message));
+
   const findOrder = (orderId: string): PaymentOrderRecord | undefined => paymentOrders.find((o) => o.orderId === orderId);
 
   /** Stores one order record in memory, the JSON file and MongoDB. */

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { ensureQueryIndexes as ensureQueryIndexesRoutine } from '../db/queryIndexes.ts';
 import path from 'path';
 import mongoose from 'mongoose';
 
@@ -3224,6 +3225,27 @@ class PersistentStorageManager {
    * Built without touching existing data: if old duplicates already exist, the index is skipped and logged for
    * the accounts office instead of anything being deleted. Old receipts keep their own fields untouched.
    */
+  /**
+   * Builds the missing query indexes from the MongoDB index audit. Create-only: it never drops or rebuilds an index and
+   * skips any key that is already indexed (see server/db/queryIndexes.ts). Runs through the Mongoose connection, so the
+   * indexes land in the same database the app reads and writes.
+   */
+  public async ensureQueryIndexes(): Promise<void> {
+    if (!this.isReady()) return;
+    const models: Record<string, any> = {
+      users: UserModel,
+      students: StudentModel,
+      audit_logs: AuditLogModel,
+      attendance: AttendanceModel,
+    };
+    try {
+      const r = await ensureQueryIndexesRoutine((name) => models[name]?.collection);
+      console.log(`[PersistentStorage] Query indexes: ${r.created.length} created, ${r.skipped.length} already covered, ${r.failed.length} failed.`);
+    } catch (err: any) {
+      console.warn(`[PersistentStorage] Query index setup skipped: ${err?.message}`);
+    }
+  }
+
   public async ensureOnlinePaymentIndexes(): Promise<void> {
     if (!this.isReady()) return;
     const attempt = async (label: string, fn: () => Promise<unknown>) => {

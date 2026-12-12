@@ -108,7 +108,7 @@ const NoticeSchema = new Schema(
 NoticeSchema.index({ status: 1, publishDate: -1 });
 NoticeSchema.index({ targetAudience: 1, status: 1 });
 NoticeSchema.index({ noticeType: 1, status: 1 });
-NoticeSchema.index({ expiryDate: 1 });
+// expiryDate is already indexed on the field above.
 
 export const NoticeModel: mongoose.Model<any> =
   mongoose.models.Notice || mongoose.model('Notice', NoticeSchema);

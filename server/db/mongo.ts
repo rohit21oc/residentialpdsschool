@@ -1,5 +1,6 @@
 import { MongoClient, Db, Collection, Binary, ObjectId } from 'mongodb';
 import { ensureUserUsernameIndex } from './userIndexes.ts';
+import { NATIVE_STARTUP_INDEXES } from './queryIndexes.ts';
 import type { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
 
 export interface MongoConnectionStatus {
@@ -168,9 +169,8 @@ class MongoService {
 
       // Ensure single-school database indexes in the background without blocking connection
       Promise.all([
-        this.db.collection('students').createIndex({ id: 1 }, { unique: true, sparse: true }),
-        this.db.collection('students').createIndex({ admissionNumber: 1 }, { unique: true, sparse: true }),
-        this.db.collection('students').createIndex({ classId: 1, section: 1, rollNumber: 1 }),
+        // Same indexes as before (server/db/queryIndexes.ts keeps the list so tests can compare it with the schemas).
+        ...NATIVE_STARTUP_INDEXES.filter((i) => i.collection === 'students').map((i) => this.db!.collection(i.collection).createIndex(i.keys, i.options || {})),
         // Partial unique index: users without a username no longer collide as `username: null` (E11000).
         ensureUserUsernameIndex(this.db).then((r) => {
           if (r.action === 'duplicates-found') {
@@ -179,14 +179,7 @@ class MongoService {
             console.log(`[MongoDB] users.username index ${r.action} (unique for set usernames, ignores users without one)`);
           }
         }),
-        this.db.collection('users').createIndex({ email: 1 }),
-        this.db.collection('users').createIndex({ role: 1 }),
-        this.db.collection('file_metadata').createIndex({ fileKey: 1 }, { unique: true }),
-        this.db.collection('file_metadata').createIndex({ folder: 1 }),
-        this.db.collection('file_metadata').createIndex({ 'associatedEntity.id': 1 }),
-        this.db.collection('study_materials').createIndex({ id: 1 }, { unique: true }),
-        this.db.collection('study_materials').createIndex({ fileKey: 1 }),
-        this.db.collection('file_binaries').createIndex({ fileKey: 1 }, { unique: true }),
+        ...NATIVE_STARTUP_INDEXES.filter((i) => i.collection !== 'students').map((i) => this.db!.collection(i.collection).createIndex(i.keys, i.options || {})),
       ]).catch((idxErr: any) => {
         console.warn('[MongoDB] Non-critical index setup note:', idxErr?.message);
       });
