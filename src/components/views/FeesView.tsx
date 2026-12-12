@@ -11,6 +11,7 @@ import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
 import { MonthlyFeeLedgerPanel } from '../fees/MonthlyFeeLedgerPanel';
 import { StudentFeeProfile } from '../fees/StudentFeeProfile';
 import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
+import { PaymentsDashboard } from '../fees/PaymentsDashboard';
 import { ParentFeesView } from '../parent/ParentFeesView';
 import { classLabel, formatDate, inr, ledgerDue, methodLabel } from '../fees/feeFormat';
 import { buildDues, buildFeeScope } from '../../utils/feeOutstanding';
@@ -181,7 +182,21 @@ const StaffFeesView: React.FC<FeesViewProps> = ({ settings, initialTab, onTabCha
       {activeTab === 'CONFIG' && <ClassFeeConfigPanel />}
 
       {activeTab === 'TRANSACTIONS' && (
-        <PaymentsTable payments={payments} students={students} onOpenStudent={openStudent} onPrint={setReceipt} />
+        <PaymentsDashboard
+          classes={classes}
+          onOpenStudent={openStudent}
+          onViewReceipt={async (receiptNumber) => {
+            const local = payments.find((p) => p.receiptNumber === receiptNumber);
+            if (local) return setReceipt(local);
+            try {
+              const [found] = await api.fetchFeePayments({ receiptNumber });
+              if (found) setReceipt(found);
+              else setNotice(`Receipt ${receiptNumber} could not be found.`);
+            } catch {
+              setNotice(`Could not open receipt ${receiptNumber}. Please try again.`);
+            }
+          }}
+        />
       )}
 
       {activeTab === 'DEFAULTERS' && (
