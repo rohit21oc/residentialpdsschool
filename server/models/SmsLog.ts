@@ -78,7 +78,7 @@ const SmsLogSchema = new Schema(
 );
 
 // High performance compound indexes for analytics, logs, and duplicate checks
-SmsLogSchema.index({ idempotencyKey: 1 }, { unique: true });
+// idempotencyKey is already declared unique on the field above.
 SmsLogSchema.index({ sentAt: -1, status: 1 });
 SmsLogSchema.index({ recipientPhone: 1, date: -1 });
 SmsLogSchema.index({ triggerType: 1, date: -1 });

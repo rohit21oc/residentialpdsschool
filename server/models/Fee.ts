@@ -116,7 +116,7 @@ const FeePaymentSchema = new Schema(
 );
 
 FeePaymentSchema.index({ studentId: 1, paymentDate: 1 });
-FeePaymentSchema.index({ receiptNumber: 1 });
+// receiptNumber is already declared unique on the field above; a second plain declaration conflicted with it.
 
 const FeeLedgerSchema = new Schema(
   {

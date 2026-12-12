@@ -3,7 +3,7 @@ import mongoose, { Schema } from 'mongoose';
 const AuditLogSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
-    timestamp: { type: String, required: true, index: true },
+    timestamp: { type: String, required: true }, // indexed below as { timestamp: -1 } (one index serves both sort directions)
     userId: { type: String, index: true },
     userName: { type: String, required: true, index: true },
     userRole: { type: String, index: true },

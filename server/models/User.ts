@@ -79,7 +79,8 @@ export interface UserDoc extends Document {
 const UserSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
-    username: { type: String, lowercase: true, trim: true, index: true },
+    // Partial unique, exactly what server/db/userIndexes.ts builds (users without a username are not indexed).
+    username: { type: String, lowercase: true, trim: true, index: { unique: true, partialFilterExpression: { username: { $type: 'string' } } } },
     name: { type: String, required: true, trim: true },
     email: { type: String, lowercase: true, trim: true, index: true },
     phone: { type: String, trim: true, index: true },
@@ -170,8 +171,8 @@ const UserSchema = new Schema(
     loginEnabled: { type: Boolean, default: true },
     failedLoginAttempts: { type: Number, default: 0 },
     lockoutUntil: { type: Date },
-    passwordResetToken: { type: String },
-    passwordResetTokenHash: { type: String },
+    passwordResetToken: { type: String, index: true, sparse: true },
+    passwordResetTokenHash: { type: String, index: true, sparse: true },
     passwordResetExpires: { type: Date },
     lastLoginAt: { type: Date },
     userType: {

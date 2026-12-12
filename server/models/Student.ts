@@ -27,9 +27,10 @@ const AttachedDocumentSchema = new Schema(
 
 const StudentSchema = new Schema(
   {
-    id: { type: String, required: true, unique: true, index: true },
+    // unique + sparse: the same options the startup builder in server/db/mongo.ts uses (the schema used to say plain unique).
+    id: { type: String, required: true, unique: true, sparse: true, index: true },
     schoolId: { type: String },
-    admissionNumber: { type: String, required: true, unique: true, index: true, trim: true },
+    admissionNumber: { type: String, required: true, unique: true, sparse: true, index: true, trim: true },
     registrationNumber: { type: String, unique: true, sparse: true, index: true, trim: true },
     rollNumber: { type: String, required: true, index: true },
     name: { type: String, required: true, trim: true, index: true },
@@ -87,9 +88,10 @@ const StudentSchema = new Schema(
     motherName: { type: String },
     guardianName: { type: String },
     parentPhone: { type: String, required: true, index: true },
-    fatherMobile: { type: String },
-    motherMobile: { type: String },
-    guardianMobile: { type: String },
+    // Parent login looks students up by any of these phones in one $or, so each one needs its own index.
+    fatherMobile: { type: String, index: true },
+    motherMobile: { type: String, index: true },
+    guardianMobile: { type: String, index: true },
     parentEmail: { type: String },
     fatherEmail: { type: String },
     motherEmail: { type: String },
@@ -154,8 +156,8 @@ const StudentSchema = new Schema(
     lastLoginAt: { type: String },
     failedLoginAttempts: { type: Number, default: 0 },
     lockoutUntil: { type: Number },
-    passwordResetToken: { type: String },
-    passwordResetTokenHash: { type: String },
+    passwordResetToken: { type: String, index: true, sparse: true },
+    passwordResetTokenHash: { type: String, index: true, sparse: true },
     passwordResetExpires: { type: Number },
     // Fee Profile
     feeProfile: { type: Schema.Types.Mixed },
