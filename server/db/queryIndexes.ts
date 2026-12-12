@@ -67,6 +67,8 @@ export const QUERY_INDEXES: IndexSpec[] = [
   { collection: 'students', keys: { fatherMobile: 1 }, auditRef: '6.2', why: 'parent login $or branch (no index existed)' },
   { collection: 'students', keys: { motherMobile: 1 }, auditRef: '6.2', why: 'parent login $or branch (no index existed)' },
   { collection: 'students', keys: { guardianMobile: 1 }, auditRef: '6.2', why: 'parent login $or branch (no index existed)' },
+  // 6.2 (follow-up) parent login now asks ONE question: students.find({ parentLoginPhones: <10 digits> })
+  { collection: 'students', keys: { parentLoginPhones: 1 }, auditRef: '6.2', why: 'parent login: normalized phone equality (replaces the $or + suffix-regex search)' },
   // 6.3 student login / forgot password
   { collection: 'students', keys: { email: 1 }, sparse: true, auditRef: '6.3', why: 'student login / forgot-password lookup' },
   // 6.4 audit page and archive

@@ -44,6 +44,7 @@ import { sanitizeMongoUri, mongoService } from '../db/mongo.ts';
 import { planParentUpserts, describeBulkErrors, ParentSaveResult } from './parentAccountSync.ts';
 import { OFFICIAL_GRADING_SYSTEM } from '../../src/utils/grading.ts';
 import { r2StorageService } from './R2StorageService.ts';
+import { withParentLoginPhones, backfillParentLoginPhones } from '../services/parentPhoneLookup.ts';
 import {
   SchoolSettingsModel,
   UserModel,
@@ -510,7 +511,7 @@ class PersistentStorageManager {
     this.persistedRecordSnapshots.set(collectionKey, snapshot);
   }
 
-  private async upsertChangedRecords(collectionKey: string, model: any, rows: any[]): Promise<number> {
+  private async upsertChangedRecords(collectionKey: string, model: any, rows: any[], decorate?: (row: any) => any): Promise<number> {
     let snapshot = this.persistedRecordSnapshots.get(collectionKey);
     if (!snapshot) {
       snapshot = new Map<string, string>();
@@ -522,7 +523,8 @@ class PersistentStorageManager {
       const { _id, ...clean } = row as any;
       const json = JSON.stringify(clean);
       if (snapshot.get(clean.id) === json) continue;
-      ops.push({ updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } });
+      // `decorate` adds derived fields to what is written; the snapshot above still compares the source row.
+      ops.push({ updateOne: { filter: { id: clean.id }, update: { $set: decorate ? decorate(clean) : clean }, upsert: true } });
       sent.push([clean.id, json]);
     }
     if (ops.length === 0) return 0;
@@ -536,7 +538,7 @@ class PersistentStorageManager {
     this.saveJsonData('students.json', students);
     if (mongoose.connection.readyState === 1) {
       try {
-        await this.upsertChangedRecords('students', StudentModel, students);
+        await this.upsertChangedRecords('students', StudentModel, students, withParentLoginPhones);
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving students to MongoDB:', err?.message);
       }
@@ -567,7 +569,7 @@ class PersistentStorageManager {
 
     if (mongoose.connection.readyState === 1) {
       try {
-        await StudentModel.updateOne({ id: clean.id }, { $set: clean }, { upsert: true }).maxTimeMS(5000);
+        await StudentModel.updateOne({ id: clean.id }, { $set: withParentLoginPhones(clean) }, { upsert: true }).maxTimeMS(5000);
       } catch (err: any) {
         console.warn('[PersistentStorage] saveStudent notice:', err?.message);
       }
@@ -3306,6 +3308,16 @@ class PersistentStorageManager {
     } catch (err: any) {
       console.warn(`[PersistentStorage] Query index setup skipped: ${err?.message}`);
     }
+  }
+
+  /**
+   * Fills `students.parentLoginPhones` (the normalized phones parent login looks up) on documents that do not have it yet.
+   * One additive server-side update that sets only that field; see server/services/parentPhoneLookup.ts. Run after
+   * ensureQueryIndexes(), so the new index exists before the field is filled.
+   */
+  public async ensureParentLoginPhones(): Promise<void> {
+    if (!this.isReady()) return;
+    await backfillParentLoginPhones(StudentModel.collection as any);
   }
 
   public async ensureOnlinePaymentIndexes(): Promise<void> {

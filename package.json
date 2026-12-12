@@ -19,6 +19,7 @@
     "verify:roll-numbers": "tsx scripts/verify-roll-numbers.ts",
     "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
     "verify:parent-accounts": "tsx scripts/verify-parent-accounts.ts",
+    "verify:parent-login-perf": "tsx scripts/verify-parent-login-performance.ts",
     "verify:sync-delta": "tsx scripts/verify-sync-delta.ts && tsx scripts/verify-gzip-cache.ts",
     "verify:web-login-sync": "tsx scripts/verify-web-login-sync.ts",
     "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
