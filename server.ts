@@ -117,6 +117,8 @@ import { newParentPasswordHash } from './server/services/parentCredentials.ts';
 import * as phonepeService from './server/services/phonepeService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import { buildFeeReceiptPdf, feeReceiptFileName } from './server/services/feeReceiptPdf.ts';
+import * as paymentsDash from './server/services/paymentsDashboard.ts';
+import * as paymentsExport from './server/services/paymentsExport.ts';
 import { MIN_ONLINE_PAYMENT_PAISE, allocatePayment, billPendingPaise, openBillsOldestFirst, toPaise, toRupees, totalPendingPaise } from './server/services/feeSettlement.ts';
 import {
   KeyedMutex,
@@ -17241,6 +17243,66 @@ async function startServer() {
     }
 
     return respondShaped(req, res, 'feePayments', result, { dateField: 'paymentDate', timeFields: ['updatedAt', 'createdAt'] });
+  });
+
+  // ── Payments dashboard (Fees & Accounts → Payments). Staff only; every figure is aggregated from MongoDB. ──
+  const paymentsDashGuard = (perm: 'fees.view' | 'fees.export') => [
+    requirePermission(perm),
+    (req: Request, res: Response, next: any) => {
+      const role = String(((req as any).currentUser as User)?.role || '');
+      // Parents/students hold fees.view for their own bills only; this dashboard shows the whole school.
+      if (role === 'PARENT' || role === 'STUDENT') return res.status(403).json({ success: false, error: 'Forbidden: staff only.' });
+      if (mongoose.connection.readyState !== 1) return res.status(503).json({ success: false, error: 'Database is not connected. Payment analytics are read from MongoDB.' });
+      next();
+    },
+  ];
+  const paymentsDashFilters = (req: Request) => {
+    const active = (schoolSettings.academicSessions || []).find((x: any) => x.name === schoolSettings.currentAcademicSession);
+    return paymentsDash.parseFilters(req.query as any, active as any);
+  };
+  const paymentsDashFail = (res: Response, err: any, what: string) => {
+    if (err instanceof RangeError) return res.status(400).json({ success: false, error: err.message });
+    console.error(`[PaymentsDashboard] ${what} failed:`, err?.message);
+    return res.status(500).json({ success: false, error: `Could not load ${what}.` });
+  };
+
+  app.get('/api/fees/payments-dashboard/overview', ...paymentsDashGuard('fees.view'), async (req: Request, res: Response) => {
+    try {
+      const f = paymentsDashFilters(req);
+      const g = ['daily', 'weekly', 'monthly'].includes(String(req.query.granularity)) ? (req.query.granularity as any) : 'daily';
+      const [summary, analytics] = await Promise.all([paymentsDash.getSummary(f), paymentsDash.getAnalytics(f, g)]);
+      res.json({ success: true, timezone: 'Asia/Kolkata', range: f.range, summary, ...analytics });
+    } catch (err) { paymentsDashFail(res, err, 'payment analytics'); }
+  });
+
+  app.get('/api/fees/payments-dashboard/transactions', ...paymentsDashGuard('fees.view'), async (req: Request, res: Response) => {
+    try {
+      const f = paymentsDashFilters(req);
+      const out = await paymentsDash.getTransactions(f, Number(req.query.page) || 1, Number(req.query.limit) || 20);
+      res.json({ success: true, range: f.range, ...out });
+    } catch (err) { paymentsDashFail(res, err, 'transactions'); }
+  });
+
+  app.get('/api/fees/payments-dashboard/filter-options', ...paymentsDashGuard('fees.view'), async (_req: Request, res: Response) => {
+    try { res.json({ success: true, ...(await paymentsDash.getFilterOptions()) }); } catch (err) { paymentsDashFail(res, err, 'filter options'); }
+  });
+
+  app.get('/api/fees/payments-dashboard/report', ...paymentsDashGuard('fees.export'), async (req: Request, res: Response) => {
+    try {
+      const type = String(req.query.type || 'date-wise') as paymentsDash.ReportType;
+      const format = String(req.query.format || 'csv').toLowerCase() as paymentsExport.ExportFormat;
+      if (!paymentsDash.REPORT_TYPES.includes(type)) return res.status(400).json({ success: false, error: 'Unknown report type.' });
+      if (!paymentsExport.EXPORT_FORMATS.includes(format)) return res.status(400).json({ success: false, error: 'Unknown export format.' });
+      const f = paymentsDashFilters(req);
+      const table = await paymentsDash.buildReport(type, f);
+      const who = auditActor(req);
+      const body = format === 'csv' ? paymentsExport.toCsv(table) : format === 'xlsx' ? paymentsExport.toXlsx(table) : paymentsExport.toPdf(table, { name: schoolSettings.schoolName, address: schoolSettings.schoolAddress }, who.name);
+      audit(req, 'FEE_PAYMENTS_EXPORTED', 'FeePayment', `${type}:${f.range.from}..${f.range.to}`, `Exported ${type} payments report (${format.toUpperCase()}, ${table.rows.length} rows) for ${f.range.from} to ${f.range.to}`);
+      res.setHeader('Content-Type', paymentsExport.CONTENT_TYPES[format]);
+      res.setHeader('Content-Disposition', `attachment; filename="payments-${type}-${f.range.from}_to_${f.range.to}.${format}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(body);
+    } catch (err) { paymentsDashFail(res, err, 'report'); }
   });
 
   app.get('/api/fees/student/:studentId', requireAuth, (req: Request, res: Response) => {

@@ -60,7 +60,8 @@
     "verify:fee-engine-perf": "tsx scripts/verify-fee-engine-perf.ts",
     "verify:browser-perf": "tsx scripts/verify-browser-perf.ts",
     "verify:fee-delete": "node scripts/verify-fee-delete-api.mjs",
-    "verify:student-status": "tsx scripts/verify-student-status.ts"
+    "verify:student-status": "tsx scripts/verify-student-status.ts",
+    "verify:payments-dashboard": "tsx scripts/verify-payments-dashboard.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",
