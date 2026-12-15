@@ -7894,8 +7894,24 @@ async function startServer() {
       .filter((c) => (c.status || 'ACTIVE') === 'ACTIVE' && (c as any).isActive !== false)
       .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
 
+    // PERF: students counted once per class id / class name / both (a student matching by id AND name counts once),
+    // instead of one full scan of all students per class.
+    const activeCountByClassId = new Map<string, number>();
+    const activeCountByClassName = new Map<string, number>();
+    const activeCountByBoth = new Map<string, number>();
+    for (const s of activeStudents) {
+      if (s.classId) activeCountByClassId.set(s.classId, (activeCountByClassId.get(s.classId) || 0) + 1);
+      if (s.className) activeCountByClassName.set(s.className, (activeCountByClassName.get(s.className) || 0) + 1);
+      if (s.classId && s.className) {
+        const k = `${s.classId}\u0001${s.className}`;
+        activeCountByBoth.set(k, (activeCountByBoth.get(k) || 0) + 1);
+      }
+    }
     const classDistribution = activeClasses.map((c) => {
-      const studentCount = activeStudents.filter((s) => s.classId === c.id || s.className === c.name).length;
+      const studentCount =
+        (activeCountByClassId.get(c.id) || 0) +
+        (activeCountByClassName.get(c.name) || 0) -
+        (activeCountByBoth.get(`${c.id}\u0001${c.name}`) || 0);
       return {
         id: c.id,
         name: c.name,
@@ -8006,9 +8022,12 @@ async function startServer() {
     // Unique recent transactions deduplicated by receipt number
     const seenReceipts = new Set<string>();
     const recentPaymentsList: any[] = [];
-    const sortedPayments = [...feePayments].sort(
-      (a: any, b: any) => new Date(b.createdAt || b.paymentDate).getTime() - new Date(a.createdAt || a.paymentDate).getTime()
-    );
+    // PERF: the timestamp is parsed once per payment (it used to be parsed twice per comparison). Same comparator
+    // on the same numbers and a stable sort, so the order is identical.
+    const sortedPayments = feePayments
+      .map((p: any) => ({ p, t: new Date(p.createdAt || p.paymentDate).getTime() }))
+      .sort((a, b) => b.t - a.t)
+      .map((x) => x.p);
     for (const p of sortedPayments) {
       const rKey = (p.receiptNumber || p.id || '').trim();
       if (!rKey || seenReceipts.has(rKey)) continue;
@@ -8091,6 +8110,7 @@ async function startServer() {
     const activeVehicles = transportVehicles.filter((v) => v.status === 'ACTIVE').length;
     const activeRoutes = transportRoutes.filter((r) => r.status === 'ACTIVE').length;
 
+    const hostellerCount = countHostellers(activeStudents);
     return {
       academicSession: currentSession,
       todayDate,
@@ -8141,8 +8161,8 @@ async function startServer() {
         // Separate counts per status for the current session (Active, Suspended, Withdrawn, Inactive, Graduated, Transferred).
         statusCounts: countByStatus(students.filter((s) => inCurrentSession(s, currentSession)), todayIstServer()),
         // Hostellers = students holding a bed (same rule as the Hostel section).
-        hostel: countHostellers(activeStudents),
-        dayScholars: activeStudents.length - countHostellers(activeStudents),
+        hostel: hostellerCount,
+        dayScholars: activeStudents.length - hostellerCount,
         // Class -> section counts of ACTIVE students (matches classDistribution).
         classSections: activeClasses.map((c) => {
           const inClass = activeStudents.filter((s) => s.classId === c.id || s.className === c.name);
@@ -8613,10 +8633,20 @@ async function startServer() {
       const activeStudentIds = new Set(filteredStudents.map((s) => s.id));
       const relevantAttendance = attendance.filter((a) => reportRules.inPeriod(a.date, period) && activeStudentIds.has(a.studentId));
 
+      // PERF: one pass over the (large) attendance list instead of three filters; also groups the rows by student
+      // once, so the class-wise table below does not re-scan the whole list for every class section.
       const totalAttendanceMarked = relevantAttendance.length;
-      const totalPresent = relevantAttendance.filter((a) => a.status === 'PRESENT').length;
-      const totalAbsent = relevantAttendance.filter((a) => a.status === 'ABSENT').length;
-      const totalLeave = relevantAttendance.filter((a) => a.status === 'LEAVE' || a.status === 'HALF_DAY').length;
+      let totalPresent = 0;
+      let totalAbsent = 0;
+      let totalLeave = 0;
+      const attRowsByStudent = new Map<string, any[]>();
+      for (const a of relevantAttendance) {
+        if (a.status === 'PRESENT') totalPresent++;
+        else if (a.status === 'ABSENT') totalAbsent++;
+        else if (a.status === 'LEAVE' || a.status === 'HALF_DAY') totalLeave++;
+        const rows = attRowsByStudent.get(a.studentId);
+        if (rows) rows.push(a); else attRowsByStudent.set(a.studentId, [a]);
+      }
       const overallAttendancePercentage = totalAttendanceMarked > 0
         ? Math.round((totalPresent / totalAttendanceMarked) * 1000) / 10
         : 0;
@@ -8689,11 +8719,23 @@ async function startServer() {
           if (filterSection && sec !== filterSection.toUpperCase()) continue;
           const clsSecStudents = filteredStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
           const secIds = new Set(clsSecStudents.map((s) => s.id));
-          const clsSecAtt = relevantAttendance.filter((a) => secIds.has(a.studentId));
-          const pres = clsSecAtt.filter((a) => a.status === 'PRESENT').length;
-          const abs = clsSecAtt.filter((a) => a.status === 'ABSENT').length;
-          const lev = clsSecAtt.filter((a) => a.status === 'LEAVE' || a.status === 'HALF_DAY').length;
-          const avgPct = clsSecAtt.length > 0 ? Math.round((pres / clsSecAtt.length) * 1000) / 10 : 0;
+          let secRows = 0;
+          let pres = 0;
+          let abs = 0;
+          let lev = 0;
+          const secDates = new Set<string>();
+          for (const sid of secIds) {
+            const rows = attRowsByStudent.get(sid);
+            if (!rows) continue;
+            for (const a of rows) {
+              secRows++;
+              if (a.status === 'PRESENT') pres++;
+              else if (a.status === 'ABSENT') abs++;
+              else if (a.status === 'LEAVE' || a.status === 'HALF_DAY') lev++;
+              secDates.add(a.date);
+            }
+          }
+          const avgPct = secRows > 0 ? Math.round((pres / secRows) * 1000) / 10 : 0;
 
           let b75 = 0;
           let b60 = 0;
@@ -8711,7 +8753,7 @@ async function startServer() {
             className: cls.name,
             section: sec,
             totalStudents: clsSecStudents.length,
-            workingDays: clsSecAtt.length > 0 ? Array.from(new Set(clsSecAtt.map((a) => a.date))).length : 0,
+            workingDays: secRows > 0 ? secDates.size : 0,
             present: pres,
             absent: abs,
             leave: lev,
@@ -9375,8 +9417,10 @@ async function startServer() {
 
     // Class-wise counts
     const classCounts: Record<string, number> = {};
+    const studentsPerClassId = new Map<string, number>();
+    for (const s of students) studentsPerClassId.set(s.classId, (studentsPerClassId.get(s.classId) || 0) + 1);
     classes.forEach((c) => {
-      classCounts[c.name] = students.filter((s) => s.classId === c.id).length;
+      classCounts[c.name] = studentsPerClassId.get(c.id) || 0;
     });
 
     // Section-wise counts
@@ -9674,8 +9718,20 @@ async function startServer() {
         }
       }
 
+      // PERF: the class/section rule depends only on the student's class id, class name and section, so it is worked
+      // out once per distinct combination instead of once per student (each call rebuilds the teacher's assignments).
+      const teacherAuthMemo = new Map<string, boolean>();
+      const isAuthorizedMemo = (s: Student): boolean => {
+        const key = `${s.classId || ''}\u0001${s.className || ''}\u0001${s.section || ''}`;
+        let ok = teacherAuthMemo.get(key);
+        if (ok === undefined) {
+          ok = isTeacherAuthorizedForStudent(currentTeacher, s);
+          teacherAuthMemo.set(key, ok);
+        }
+        return ok;
+      };
       result = result.filter((s) => {
-        if (!isTeacherAuthorizedForStudent(currentTeacher, s)) return false;
+        if (!isAuthorizedMemo(s)) return false;
         if (subjectId && subjectId !== 'ALL') {
           return isTeacherAuthorizedForSubject(currentTeacher, s.classId || s.className, s.section || 'A', subjectId as string);
         }

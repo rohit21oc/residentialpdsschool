@@ -8,6 +8,7 @@
     "migrate": "tsx scripts/migrate-json-to-mongodb.ts",
     "admin:check": "node scripts/reset-admin-password.mjs",
     "admin:reset": "node scripts/reset-admin-password.mjs --confirm",
+    "bench:api": "node scripts/bench-backend-api.mjs",
     "verify:staff-security": "tsx scripts/verify-staff-data-security.ts",
     "verify:startup-memory": "node scripts/verify-startup-memory.mjs",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --define:import.meta.env={} --sourcemap --outfile=dist/server.cjs",
