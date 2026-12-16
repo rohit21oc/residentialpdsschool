@@ -14,6 +14,7 @@ import {
   SubjectItem,
 } from '../types';
 import { SingleFlightCache } from '../utils/requestCache';
+import { fetchAllPages } from '../utils/pagedFetch';
 import { authStorage } from './authStorage';
 import { setFileBaseUrl } from '../utils/branding';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
@@ -565,14 +566,8 @@ class ApiService {
     status?: string;
     academicSession?: string;
   }): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
-    const out: Student[] = [];
-    for (let page = 1; page <= 30; page++) {
-      const r = await this.getStudentsPage({ ...params, page, limit: 100 });
-      if (!r.ok) return { ok: false, status: r.status, data: out, error: r.error };
-      out.push(...r.data);
-      if (page >= r.totalPages) break;
-    }
-    return { ok: true, status: 200, data: out };
+    // Page 1 first (it reports the page count), then the remaining pages together instead of one by one.
+    return fetchAllPages<Student>((page) => this.getStudentsPage({ ...params, page, limit: 100 }), 30);
   }
 
   public async getStaffList(limit = 20): Promise<{ ok: boolean; data: Staff[]; error?: string; status: number }> {
@@ -775,7 +770,8 @@ class ApiService {
   }
 
   public async getClasses(): Promise<{ ok: boolean; data: ClassItem[]; error?: string; status: number }> {
-    const res = await this.request<any>('/api/classes');
+    // Class lists change rarely; 60 s keeps filter pickers from re-asking on every screen.
+    const res = await this.request<any>('/api/classes', 'GET', undefined, { cacheTtlMs: 60000 });
     let list: ClassItem[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) {
@@ -892,6 +888,8 @@ class ApiService {
     opts: { quick?: boolean } = {}
   ): Promise<{ ok: boolean; success: boolean; status: number; duplicate?: boolean; records?: any[]; error?: string }> {
     const res = await this.request<any>('/api/attendance', 'POST', payload, opts.quick ? { retries: 0, timeoutMs: 20000 } : {});
+    // The dashboard shows today's attendance, so a saved register must not be hidden behind the 20 s dashboard cache.
+    if (res.ok) this.clearCache('/api/dashboard');
     return {
       ok: res.ok,
       success: res.ok && (res.data?.success !== false),
@@ -1124,8 +1122,13 @@ class ApiService {
     };
   }
 
-  public async getDashboardSummary(): Promise<{ ok: boolean; data: any; error?: string }> {
-    const res = await this.request<any>('/api/dashboard/summary');
+  /**
+   * Cached for 20 s per signed-in user so the dashboard and the student list do not both ask for it when opened
+   * together. `fresh` (pull-to-refresh, or right after a change) always asks the server. Student status changes
+   * already clear '/api/dashboard'.
+   */
+  public async getDashboardSummary(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; data: any; error?: string }> {
+    const res = await this.request<any>('/api/dashboard/summary', 'GET', undefined, { cacheTtlMs: 20000, skipCache: !!o.fresh });
     return {
       ok: res.ok,
       data: res.ok ? res.data : null,

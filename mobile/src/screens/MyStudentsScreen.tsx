@@ -39,6 +39,51 @@ const initialsOf = (name?: string) =>
  * authorized-assignments response, and student lists come from the server's
  * section-scoped query. The server returns 403 for any other section.
  */
+/**
+ * One student row. Memoised: expanding a row (or typing in the search box) redraws only the rows whose own student
+ * or expanded state changed, not the whole list.
+ */
+const StudentRow = React.memo(function StudentRow({ item, expanded, onToggle }: { item: Student; expanded: boolean; onToggle: (id: string) => void }) {
+  const photoSource = item.photo || item.photoFileKey;
+  const photoUrl = photoSource ? resolveFileUrl(photoSource) : '';
+    return (
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => onToggle(item.id)}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.name}, ${item.className} ${item.section}`}
+      >
+        {photoUrl ? (
+          <Image source={{ uri: photoUrl }} style={styles.photo} resizeMethod="resize" accessibilityLabel={`Photo of ${item.name}`} />
+        ) : (
+          <View style={[styles.photo, styles.photoFallback]}>
+            <Text style={styles.photoInitials}>{initialsOf(item.name)}</Text>
+          </View>
+        )}
+        <View style={styles.rowText}>
+          <Text style={styles.name} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <Text style={styles.meta} numberOfLines={1}>
+            {[item.className && `${item.className}-${item.section}`, item.rollNumber && `Roll ${item.rollNumber}`, item.admissionNumber]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+          {expanded && (
+            <View style={styles.details}>
+              <DetailLine label="Father" value={item.fatherName} />
+              <DetailLine label="Parent phone" value={item.parentPhone || item.fatherMobile} />
+              <DetailLine label="Gender" value={item.gender} />
+              <DetailLine label="Status" value={item.status} />
+            </View>
+          )}
+        </View>
+        <Text style={styles.chevron}>{expanded ? '▴' : '▾'}</Text>
+      </TouchableOpacity>
+    );
+});
+
 export const MyStudentsScreen: React.FC<MyStudentsScreenProps> = ({
   user,
   onBack,
@@ -142,47 +187,11 @@ export const MyStudentsScreen: React.FC<MyStudentsScreenProps> = ({
     );
   }, [students, query]);
 
-  const renderStudent = ({ item }: { item: Student }) => {
-    const expanded = expandedId === item.id;
-    const photoSource = item.photo || item.photoFileKey;
-    const photoUrl = photoSource ? resolveFileUrl(photoSource) : '';
-    return (
-      <TouchableOpacity
-        style={styles.row}
-        onPress={() => setExpandedId(expanded ? null : item.id)}
-        activeOpacity={0.75}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.name}, ${item.className} ${item.section}`}
-      >
-        {photoUrl ? (
-          <Image source={{ uri: photoUrl }} style={styles.photo} accessibilityLabel={`Photo of ${item.name}`} />
-        ) : (
-          <View style={[styles.photo, styles.photoFallback]}>
-            <Text style={styles.photoInitials}>{initialsOf(item.name)}</Text>
-          </View>
-        )}
-        <View style={styles.rowText}>
-          <Text style={styles.name} numberOfLines={1}>
-            {item.name}
-          </Text>
-          <Text style={styles.meta} numberOfLines={1}>
-            {[item.className && `${item.className}-${item.section}`, item.rollNumber && `Roll ${item.rollNumber}`, item.admissionNumber]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-          {expanded && (
-            <View style={styles.details}>
-              <DetailLine label="Father" value={item.fatherName} />
-              <DetailLine label="Parent phone" value={item.parentPhone || item.fatherMobile} />
-              <DetailLine label="Gender" value={item.gender} />
-              <DetailLine label="Status" value={item.status} />
-            </View>
-          )}
-        </View>
-        <Text style={styles.chevron}>{expanded ? '▴' : '▾'}</Text>
-      </TouchableOpacity>
-    );
-  };
+  const onToggleRow = useCallback((id: string) => setExpandedId((cur) => (cur === id ? null : id)), []);
+  const renderStudent = useCallback(
+    ({ item }: { item: Student }) => <StudentRow item={item} expanded={expandedId === item.id} onToggle={onToggleRow} />,
+    [expandedId, onToggleRow]
+  );
 
   const chips = [{ key: ALL_KEY, label: 'All my sections' }, ...sections.map((s) => ({ key: s.key, label: `${s.className}-${s.section}` }))];
 
@@ -251,6 +260,10 @@ export const MyStudentsScreen: React.FC<MyStudentsScreenProps> = ({
               data={visibleStudents}
               keyExtractor={(item) => item.id}
               renderItem={renderStudent}
+              initialNumToRender={12}
+              maxToRenderPerBatch={10}
+              windowSize={7}
+              removeClippedSubviews
               contentContainerStyle={styles.listContent}
               refreshControl={
                 <RefreshControl

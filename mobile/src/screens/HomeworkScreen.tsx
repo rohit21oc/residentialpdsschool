@@ -76,6 +76,68 @@ const Chip: React.FC<{ label: string; active: boolean; onPress: () => void; disa
   </TouchableOpacity>
 );
 
+type ShownHomework = HomeworkItem & { status: keyof typeof STATUS_UI };
+
+/**
+ * One homework card. Memoised so typing in the homework form (same screen) does not redraw every card in the list;
+ * a card is redrawn only when its own homework changes.
+ */
+const HomeworkCard = React.memo(function HomeworkCard({
+  h,
+  canWrite,
+  onEdit,
+  onDelete,
+  onAttach,
+}: {
+  h: ShownHomework;
+  canWrite: boolean;
+  onEdit: (h: HomeworkItem) => void;
+  onDelete: (h: HomeworkItem) => void;
+  onAttach: (key?: string) => void;
+}) {
+  const ui = STATUS_UI[h.status];
+  return (
+    <View style={[styles.card, { borderLeftColor: ui.edge }]}>
+      <Text style={styles.subject} numberOfLines={1}>
+        {h.subjectName} · {h.className} {h.section}
+      </Text>
+      <Text style={styles.title} numberOfLines={2}>{h.title}</Text>
+      {!!h.instructions && <Text style={styles.body} numberOfLines={2}>{h.instructions}</Text>}
+      <View style={styles.cardBottom}>
+        <Text style={[styles.meta, h.status === 'DUE_TODAY' && { color: BRAND_COLORS.warning, fontWeight: '700' }]}>
+          {h.status === 'DUE_TODAY' ? 'Due today' : `Due ${formatDisplayDate(h.dueDate)}`}
+        </Text>
+        <View style={[styles.pill, { backgroundColor: ui.bg }]}>
+          <Text style={[styles.pillText, { color: ui.fg }]}>{ui.label}</Text>
+        </View>
+      </View>
+      {!!h.attachmentName && (
+        <TouchableOpacity
+          onPress={() => onAttach(h.attachmentFileKey)}
+          disabled={!h.attachmentFileKey}
+          accessibilityRole="button"
+          accessibilityLabel={`Open attachment ${h.attachmentName}`}
+          style={styles.attachRow}
+        >
+          <Text style={[styles.attachText, !h.attachmentFileKey && { color: BRAND_COLORS.textMuted }]} numberOfLines={1}>
+            📎 {h.attachmentName}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {canWrite && h.canManage && (
+        <View style={styles.actionRow}>
+          <TouchableOpacity style={styles.smallBtn} onPress={() => onEdit(h)} accessibilityRole="button" accessibilityLabel={`Edit ${h.title}`}>
+            <Text style={styles.secondaryBtnText}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.smallBtn, styles.dangerBtn]} onPress={() => onDelete(h)} accessibilityRole="button" accessibilityLabel={`Delete ${h.title}`}>
+            <Text style={[styles.secondaryBtnText, { color: BRAND_COLORS.error }]}>Delete</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+});
+
 export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
   const canWrite = canAssignHomework(user.role);
   const today = todayInIndia();
@@ -262,6 +324,14 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
     Linking.openURL(resolveFileUrl(key)).catch(() => setNotice({ type: 'error', text: 'Could not open the attachment.' }));
   };
 
+  // Stable handlers for the memoised cards. They always call the newest version of the functions above, so a card
+  // never acts on an old tab/search state, but their identity does not change when the form is typed into.
+  const cardHandlers = useRef({ openEdit, confirmDelete, openAttachment });
+  cardHandlers.current = { openEdit, confirmDelete, openAttachment };
+  const onEditCard = useCallback((h: HomeworkItem) => cardHandlers.current.openEdit(h), []);
+  const onDeleteCard = useCallback((h: HomeworkItem) => cardHandlers.current.confirmDelete(h), []);
+  const onAttachCard = useCallback((key?: string) => cardHandlers.current.openAttachment(key), []);
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <SchoolHeader
@@ -377,49 +447,9 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
           </View>
         ) : (
           <>
-            {shown.map((h) => {
-              const ui = STATUS_UI[h.status];
-              return (
-                <View key={h.id} style={[styles.card, { borderLeftColor: ui.edge }]}>
-                  <Text style={styles.subject} numberOfLines={1}>
-                    {h.subjectName} · {h.className} {h.section}
-                  </Text>
-                  <Text style={styles.title} numberOfLines={2}>{h.title}</Text>
-                  {!!h.instructions && <Text style={styles.body} numberOfLines={2}>{h.instructions}</Text>}
-                  <View style={styles.cardBottom}>
-                    <Text style={[styles.meta, h.status === 'DUE_TODAY' && { color: BRAND_COLORS.warning, fontWeight: '700' }]}>
-                      {h.status === 'DUE_TODAY' ? 'Due today' : `Due ${formatDisplayDate(h.dueDate)}`}
-                    </Text>
-                    <View style={[styles.pill, { backgroundColor: ui.bg }]}>
-                      <Text style={[styles.pillText, { color: ui.fg }]}>{ui.label}</Text>
-                    </View>
-                  </View>
-                  {!!h.attachmentName && (
-                    <TouchableOpacity
-                      onPress={() => openAttachment(h.attachmentFileKey)}
-                      disabled={!h.attachmentFileKey}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open attachment ${h.attachmentName}`}
-                      style={styles.attachRow}
-                    >
-                      <Text style={[styles.attachText, !h.attachmentFileKey && { color: BRAND_COLORS.textMuted }]} numberOfLines={1}>
-                        📎 {h.attachmentName}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                  {canWrite && h.canManage && (
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity style={styles.smallBtn} onPress={() => openEdit(h)} accessibilityRole="button" accessibilityLabel={`Edit ${h.title}`}>
-                        <Text style={styles.secondaryBtnText}>Edit</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={[styles.smallBtn, styles.dangerBtn]} onPress={() => confirmDelete(h)} accessibilityRole="button" accessibilityLabel={`Delete ${h.title}`}>
-                        <Text style={[styles.secondaryBtnText, { color: BRAND_COLORS.error }]}>Delete</Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </View>
-              );
-            })}
+            {shown.map((h) => (
+              <HomeworkCard key={h.id} h={h} canWrite={canWrite} onEdit={onEditCard} onDelete={onDeleteCard} onAttach={onAttachCard} />
+            ))}
             <View style={styles.footerRow}>
               <Text style={styles.muted}>Showing {shown.length} of {total}</Text>
               {hasMore && (

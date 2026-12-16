@@ -76,8 +76,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const loadDashboardData = async () => {
     setLoadingSchedule(true);
     try {
-      // 1. Fetch today's timetable slots
-      const timetableRes = await apiService.getTimetables({});
+      // Today's timetable and the notice count are independent, so they are requested together.
+      const [timetableRes, noticesRes] = await Promise.all([apiService.getTimetables({}), apiService.getNotices()]);
       if (timetableRes.ok && Array.isArray(timetableRes.data)) {
         const slotsForToday = timetableRes.data.filter(
           (t) => (t.dayOfWeek || '').trim().toLowerCase() === dayName.toLowerCase()
@@ -85,8 +85,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         setTodaySlots(slotsForToday.sort((a, b) => (a.periodNumber || 0) - (b.periodNumber || 0)));
       }
 
-      // 2. Fetch notices count for notification indicator
-      const noticesRes = await apiService.getNotices();
       if (noticesRes.ok && Array.isArray(noticesRes.data)) {
         setUnreadNoticesCount(noticesRes.data.length);
       }
