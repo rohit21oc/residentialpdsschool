@@ -160,16 +160,17 @@ class PersistentStorageManager {
   // that froze the server (every user) on each payment. This version writes the latest data once, shortly after the
   // last change, compact and off the request path; many payments in a row cost one write. It is skipped when MongoDB
   // is connected in production (the JSON files are not read there, see jsonSeedBlocked) and always flushed on exit.
-  private deferredJson = new Map<string, { get: () => any; timer: ReturnType<typeof setTimeout> | null }>();
+  private deferredJson = new Map<string, { get: () => any; timer: ReturnType<typeof setTimeout> | null; pretty: boolean }>();
   private deferredJsonExitHooked = false;
 
-  public saveJsonDataDeferred(fileName: string, get: () => any, delayMs = 1500): void {
+  /** `pretty` keeps the 2-space indented format of saveJsonData (for files that are also tracked in git as dev seeds). */
+  public saveJsonDataDeferred(fileName: string, get: () => any, delayMs = 1500, pretty = false): void {
     const existing = this.deferredJson.get(fileName);
     if (existing) {
       existing.get = get;
       return; // a write is already queued; it will pick up the latest data
     }
-    const entry = { get, timer: null as ReturnType<typeof setTimeout> | null };
+    const entry = { get, timer: null as ReturnType<typeof setTimeout> | null, pretty };
     entry.timer = setTimeout(() => this.flushDeferredJson(fileName), delayMs);
     entry.timer.unref?.();
     this.deferredJson.set(fileName, entry);
@@ -190,7 +191,7 @@ class PersistentStorageManager {
       if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
       const filePath = path.join(dataDir, fileName);
       const tmp = `${filePath}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(entry.get()), 'utf-8');
+      fs.writeFileSync(tmp, entry.pretty ? JSON.stringify(entry.get(), null, 2) : JSON.stringify(entry.get()), 'utf-8');
       fs.renameSync(tmp, filePath); // never leaves a half-written file behind
     } catch (e: any) {
       console.warn(`[PersistentStorage] Notice writing data/${fileName}:`, e?.message);
@@ -535,7 +536,9 @@ class PersistentStorageManager {
 
   public async saveStudents(students: Student[]): Promise<void> {
     if (!Array.isArray(students) || students.length === 0) return;
-    this.saveJsonData('students.json', students);
+    // PERF: this used to pretty-print and write the whole student list synchronously on EVERY save (~35 ms of blocked
+    // server per edit at 1,000 students, even in production where the file is never read). Now one deferred write.
+    this.saveJsonDataDeferred('students.json', () => students, 1500, true);
     if (mongoose.connection.readyState === 1) {
       try {
         await this.upsertChangedRecords('students', StudentModel, students, withParentLoginPhones);

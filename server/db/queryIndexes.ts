@@ -76,6 +76,11 @@ export const QUERY_INDEXES: IndexSpec[] = [
   { collection: 'audit_logs', keys: { entity: 1, action: 1 }, auditRef: '6.4', why: 'audit page entity/action filter' },
   // 6.5 attendance background sync every 15 s
   { collection: 'attendance', keys: { updatedAt: 1 }, auditRef: '6.5', why: 'find({ updatedAt: { $gt } }).sort(updatedAt)' },
+  // 6.8 attendance save looks each student's record up by { studentId, date }, and the register by class / section / date.
+  // Both are declared in the Mongoose schema, but autoIndex is off, so a database not built by an older release never
+  // had them: with 150k attendance rows every save scanned the whole collection once per student (see the audit report).
+  { collection: 'attendance', keys: { studentId: 1, date: 1 }, auditRef: '6.8', why: 'attendance save: per-student lookup by student and day (was a full scan)' },
+  { collection: 'attendance', keys: { classId: 1, section: 1, date: 1 }, auditRef: '6.8', why: 'class register read and the clean-up before a save' },
   // 6.7 password reset (rare path, sparse so they cost almost nothing)
   { collection: 'users', keys: { passwordResetToken: 1 }, sparse: true, auditRef: '6.7', why: 'password reset $or' },
   { collection: 'users', keys: { passwordResetTokenHash: 1 }, sparse: true, auditRef: '6.7', why: 'password reset $or' },

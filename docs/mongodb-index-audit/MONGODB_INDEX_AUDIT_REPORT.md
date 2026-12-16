@@ -107,6 +107,7 @@ These are recommendations based on query shapes. Whether the **declared** ones a
 5. `attendance`: `{updatedAt}` (the 15 s sync) and `{id}` unique.
 6. `payment_webhook_events`: `{receivedAt:-1}` (sorted with limit 20000; not declared).
 7. `users` and `students`: `passwordResetToken(Hash)`: low priority, rare path.
+8. `attendance`: `{studentId,date}` and `{classId,section,date}` (verified with the MongoDB profiler in the final performance audit: saving a class register ran one `{studentId,date}` lookup per student as a **full collection scan**: 439 scans, 25 s of database time on 150,000 rows). Both are declared in the schema, but `autoIndex` is off, so a database not built by an older release never had them. They are now in the create-if-missing list (skipped when an equivalent index exists). `audit_logs` `{id}` showed the same scan (47 scans, 4 s on 60,000 rows) but stays out of the list on purpose: it is declared **unique**, which needs the duplicate check first (item 4).
 
 ## 7. Safe recommendations (nothing below was executed)
 

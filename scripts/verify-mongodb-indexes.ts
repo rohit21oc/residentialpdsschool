@@ -76,7 +76,7 @@ for (const spec of QUERY_INDEXES) {
   const decl = find(spec.collection, spec.keys)[0];
   check(`${label}: declared in the schema`, !!decl);
   check(`${label}: plain index (no unique/partial/ttl), sparse flag matches schema`, !!decl && !decl.opts.unique && !decl.opts.partialFilterExpression && !decl.opts.expireAfterSeconds && !!decl.opts.sparse === !!spec.sparse);
-  check(`${label}: audit reference ${spec.auditRef} exists in the report`, /^6\.[1-7]$/.test(spec.auditRef) && new RegExp(`^\\s*${spec.auditRef.slice(2)}\\.\\s`, 'm').test(report.slice(report.indexOf('## 6.'), report.indexOf('## 7.'))));
+  check(`${label}: audit reference ${spec.auditRef} exists in the report`, /^6\.[1-8]$/.test(spec.auditRef) && new RegExp(`^\\s*${spec.auditRef.slice(2)}\\.\\s`, 'm').test(report.slice(report.indexOf('## 6.'), report.indexOf('## 7.'))));
 }
 check('payment_webhook_events.receivedAt:-1 declared (audit 6.6)', find('payment_webhook_events', { receivedAt: -1 }).length === 1);
 for (const f of ['fatherMobile', 'motherMobile', 'guardianMobile']) check(`students.${f} declared (audit 6.2)`, find('students', { [f]: 1 } as IndexKey).length === 1);
@@ -125,7 +125,8 @@ const quiet = { log: () => {}, warn: () => {} };
   col.createIndex = async () => { throw new Error('boom'); };
   const warnings: string[] = [];
   const s = await ensureQueryIndexes((n) => (n === 'attendance' ? col : undefined), { log: () => {}, warn: (m: string) => warnings.push(m) } as any);
-  check('runner: a failing createIndex is logged and skipped', s.failed.length === 1 && warnings.length === 1 && calls.length === 0);
+  const attendanceSpecs = QUERY_INDEXES.filter((x) => x.collection === 'attendance').length;
+  check('runner: a failing createIndex is logged and skipped', s.failed.length === attendanceSpecs && warnings.length === attendanceSpecs && calls.length === 0);
   const broken = mkCol([id]); broken.col.indexes = async () => { throw new Error('network down'); };
   const s2 = await ensureQueryIndexes((n) => (n === 'attendance' ? broken.col : undefined), quiet);
   check('runner: if existing indexes cannot be read, nothing is created', s2.created.length === 0 && broken.calls.length === 0);
