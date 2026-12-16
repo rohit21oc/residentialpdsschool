@@ -78,7 +78,7 @@ export const AdminDashboardScreen: React.FC<Props> = ({ user, onLogout, onOpenMe
     if (!isRefresh) setLoading(true);
     setError(null);
     try {
-      const res = await apiService.getDashboardSummary();
+      const res = await apiService.getDashboardSummary({ fresh: isRefresh });
       if (res.ok && res.data) setModel(buildAdminDashboardModel(res.data));
       else setError(res.error || 'Could not load the dashboard.');
     } catch {

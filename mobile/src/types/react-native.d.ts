@@ -166,6 +166,14 @@ declare module 'react-native' {
     keyboardShouldPersistTaps?: "always" | "never" | "handled";
     inverted?: boolean;
     style?: StyleProp<ViewStyle>;
+    initialNumToRender?: number;
+    maxToRenderPerBatch?: number;
+    windowSize?: number;
+    updateCellsBatchingPeriod?: number;
+    removeClippedSubviews?: boolean;
+    onEndReached?: () => void;
+    onEndReachedThreshold?: number;
+    extraData?: unknown;
   }
   export const FlatList: <T>(props: FlatListProps<T>) => React.ReactElement;
 
@@ -231,6 +239,9 @@ declare module 'react-native' {
     source: ImageSourcePropType | number;
     style?: StyleProp<ImageStyle>;
     resizeMode?: 'cover' | 'contain' | 'stretch' | 'repeat' | 'center';
+    /** Android: 'resize' decodes the photo at the size it is drawn, instead of full size (large memory saving for lists). */
+    resizeMethod?: 'auto' | 'resize' | 'scale';
+    fadeDuration?: number;
     accessibilityLabel?: string;
 
     accessible?: boolean;

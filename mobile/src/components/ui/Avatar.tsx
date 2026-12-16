@@ -12,7 +12,7 @@ export const Avatar: React.FC<Props> = ({ name, photo, size = 44 }) => {
   const initials = (name || '?').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '?';
   const box = { width: size, height: size, borderRadius: size / 2 };
   return uri ? (
-    <Image source={{ uri }} style={[styles.img, box]} onError={() => setFailed(true)} accessibilityLabel={name ? `Photo of ${name}` : 'Photo'} />
+    <Image source={{ uri }} style={[styles.img, box]} resizeMethod="resize" onError={() => setFailed(true)} accessibilityLabel={name ? `Photo of ${name}` : 'Photo'} />
   ) : (
     <View style={[styles.fallback, box]}>
       <Text style={[styles.initials, { fontSize: Math.round(size * 0.36) }]}>{initials}</Text>

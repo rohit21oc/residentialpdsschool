@@ -38,17 +38,29 @@ export const ReportsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpe
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  // The report is the heaviest request in the app. It is first asked for once the active session is known; before,
+  // it ran twice on opening (no session, then again when the session arrived).
+  const [sessionReady, setSessionReady] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const [ss, cl] = await Promise.all([apiService.getAcademicSessions(), apiService.getClasses()]);
-      if (ss.ok) {
-        setSessions(ss.data);
-        const active = ss.data.find((x) => String(x.status || '').toUpperCase() === 'ACTIVE');
-        if (active) setSession((cur) => cur || active.name);
+      try {
+        const [ss, cl] = await Promise.all([apiService.getAcademicSessions(), apiService.getClasses()]);
+        if (ss.ok) {
+          setSessions(ss.data);
+          const active = ss.data.find((x) => String(x.status || '').toUpperCase() === 'ACTIVE');
+          if (active) setSession((cur) => cur || active.name);
+        }
+        if (cl.ok) setClasses(classOptions(cl.data));
+      } catch {
+        /* filters stay empty; the report still loads */
+      } finally {
+        setSessionReady(true);
       }
-      if (cl.ok) setClasses(classOptions(cl.data));
     })();
+    // Never hold the report back for long on a slow network.
+    const cap = setTimeout(() => setSessionReady(true), 4000);
+    return () => clearTimeout(cap);
   }, []);
 
   const load = useCallback(async () => {
@@ -64,9 +76,10 @@ export const ReportsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpe
   }, [session, preset, classId, section]);
 
   useEffect(() => {
+    if (!sessionReady) return;
     setLoading(true);
     void load();
-  }, [load]);
+  }, [load, sessionReady]);
 
   const cls = classes.find((c) => c.id === classId);
   const view = useMemo(() => (data ? tabView(tab, data) : null), [tab, data]);

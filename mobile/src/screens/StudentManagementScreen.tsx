@@ -26,6 +26,27 @@ interface Props {
 const PAGE = 30;
 const STATUS_FILTERS = STUDENT_STATUS_FILTERS;
 
+/**
+ * One student row. Memoised: typing in the search box or changing a filter redraws the screen, but a row is only
+ * redrawn when its own student changes (the list is rebuilt from the server, so unchanged students keep their object).
+ */
+const StudentRow = React.memo(function StudentRow({ item, onOpen }: { item: Student; onOpen: (s: Student) => void }) {
+  return (
+    <TouchableOpacity style={styles.row} onPress={() => onOpen(item)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`Open ${item.name}`}>
+      <Avatar name={item.name} photo={item.photo || item.photoFileKey} size={46} />
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+        <Text style={styles.sub} numberOfLines={1}>Adm {item.admissionNumber}{item.rollNumber ? ` • Roll ${item.rollNumber}` : ''}</Text>
+        <Text style={styles.sub} numberOfLines={1}>{[item.className, item.section && `Section ${item.section}`, String(item.status) === 'ADMITTED' && item.academicSession].filter(Boolean).join(' • ')}</Text>
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 4 }}>
+        <Text style={[styles.badge, item.status === 'ACTIVE' ? styles.ok : styles.warn]}>{item.status}</Text>
+        <Text style={styles.sub}>{isHostelResident(item) ? 'Hostel' : 'Day scholar'}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -47,6 +68,9 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
   const [stats, setStats] = useState<ReturnType<typeof buildAdminDashboardModel> | null>(null);
   const [selected, setSelected] = useState<Student | null>(null);
   const seq = useRef(0);
+  // The list is first asked for once the current session is known (the dashboard summary tells us). Without this the
+  // list was requested twice on opening: once for every session, then again as soon as the session arrived.
+  const [sessionReady, setSessionReady] = useState(false);
 
   // Filters data
   useEffect(() => {
@@ -54,13 +78,20 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
     apiService.getAcademicSessions().then((r) => {
       if (r.ok) setSessions(r.data.map((s) => s.name));
     });
-    apiService.getDashboardSummary().then((r) => {
-      if (!r.ok || !r.data) return;
-      const model = buildAdminDashboardModel(r.data);
-      setStats(model);
-      // Count the same students as the dashboard: current academic session only (the list used to count every session).
-      if (model.session) setSession((cur) => cur || model.session);
-    });
+    apiService
+      .getDashboardSummary()
+      .then((r) => {
+        if (!r.ok || !r.data) return;
+        const model = buildAdminDashboardModel(r.data);
+        setStats(model);
+        // Count the same students as the dashboard: current academic session only (the list used to count every session).
+        if (model.session) setSession((cur) => cur || model.session);
+      })
+      .catch(() => undefined)
+      .then(() => setSessionReady(true));
+    // Never hold the list back for long: on a slow network it loads without the session, as before.
+    const cap = setTimeout(() => setSessionReady(true), 4000);
+    return () => clearTimeout(cap);
   }, []);
 
   // Debounce the search box so typing does not fire a request per key.
@@ -100,8 +131,15 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
   );
 
   useEffect(() => {
+    if (!sessionReady) return;
     void load(1, 'replace');
-  }, [load]);
+  }, [load, sessionReady]);
+
+  const openStudent = useCallback((s: Student) => setSelected(s), []);
+  const renderStudent = useCallback(
+    ({ item }: { item: Student }) => <StudentRow item={item} onOpen={openStudent} />,
+    [openStudent]
+  );
 
   const selectedClass = classes.find((c) => c.id === classId);
 
@@ -112,7 +150,7 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
         student={selected}
         onBack={() => setSelected(null)}
         onOpenMenu={onOpenMenu}
-        onChanged={() => { void load(1, 'refresh'); apiService.getDashboardSummary().then((r) => r.ok && r.data && setStats(buildAdminDashboardModel(r.data))); }}
+        onChanged={() => { void load(1, 'refresh'); apiService.getDashboardSummary({ fresh: true }).then((r) => r.ok && r.data && setStats(buildAdminDashboardModel(r.data))); }}
       />
     );
   }
@@ -197,20 +235,11 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
               </TouchableOpacity>
             ) : null
           }
-          renderItem={({ item }: { item: Student }) => (
-            <TouchableOpacity style={styles.row} onPress={() => setSelected(item)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`Open ${item.name}`}>
-              <Avatar name={item.name} photo={item.photo || item.photoFileKey} size={46} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-                <Text style={styles.sub} numberOfLines={1}>Adm {item.admissionNumber}{item.rollNumber ? ` • Roll ${item.rollNumber}` : ''}</Text>
-                <Text style={styles.sub} numberOfLines={1}>{[item.className, item.section && `Section ${item.section}`, String(item.status) === 'ADMITTED' && item.academicSession].filter(Boolean).join(' • ')}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                <Text style={[styles.badge, item.status === 'ACTIVE' ? styles.ok : styles.warn]}>{item.status}</Text>
-                <Text style={styles.sub}>{isHostelResident(item) ? 'Hostel' : 'Day scholar'}</Text>
-              </View>
-            </TouchableOpacity>
-          )}
+          renderItem={renderStudent}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews
         />
       )}
     </SafeAreaView>
