@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { lazyNamed, SectionSpinner } from '../../utils/lazyComponent';
 import {
   AlertCircle,
   CalendarCheck,
@@ -59,14 +60,16 @@ import { getLogoBase64Async } from '../../utils/receiptPdfExporter';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
-import { ParentAttendanceView } from '../parent/ParentAttendanceView';
-import { IdCardScanModal } from '../attendance/IdCardScanModal';
 import { StudentCalendarPicker } from '../attendance/StudentCalendarPicker';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { canMarkStaffAttendance, isStaffInactive } from '../../constants/staffRoles';
 import { isWeekOff, workingDaySet } from '../../utils/workingDays';
 
 /** Current time in India as "hh:mm AM" (the format the register uses). */
+
+// Heavy, on-demand screens and dialogs: downloaded the first time they are opened.
+const ParentAttendanceView = lazyNamed(() => import('../parent/ParentAttendanceView'), 'ParentAttendanceView', <SectionSpinner />);
+const IdCardScanModal = lazyNamed(() => import('../attendance/IdCardScanModal'), 'IdCardScanModal');
 const indiaTimeNow = (): string =>
   new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
 import type { IdCardKind, ScanResult } from '../../services/idCardQrService';
@@ -110,6 +113,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   // Same roles the server accepts for scan-to-mark (it re-checks every scan).
   const canScanStudents = isTeacher || isAdmin || activeUser.role === 'ACADEMIC_COORDINATOR';
   const [scanKind, setScanKind] = useState<IdCardKind | null>(null);
+  const scanModalMounted = useRef(false);
+  if (scanKind !== null) scanModalMounted.current = true;
 
   const [activeTab, setActiveTab] = useState<AttendanceTab>('DAILY');
 
@@ -1088,12 +1093,15 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
         </div>
       </div>
 
-      <IdCardScanModal
-        open={scanKind !== null}
-        kind={scanKind || 'STUDENT'}
-        onClose={() => setScanKind(null)}
-        onMarked={handleScanMarked}
-      />
+      {/* The scanner (and its QR library) downloads the first time someone scans, then stays mounted as before. */}
+      {scanModalMounted.current && (
+        <IdCardScanModal
+          open={scanKind !== null}
+          kind={scanKind || 'STUDENT'}
+          onClose={() => setScanKind(null)}
+          onMarked={handleScanMarked}
+        />
+      )}
 
       {/* Alert Notice */}
       {alertMessage && (
@@ -1362,6 +1370,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                           <td className="p-3 text-center">
                             {photoUrl ? (
                               <img
+                                loading="lazy"
+                                decoding="async"
                                 src={photoUrl}
                                 alt={st.name}
                                 className="w-8 h-8 rounded-full object-cover border border-slate-200 mx-auto"

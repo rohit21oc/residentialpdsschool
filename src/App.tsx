@@ -1,36 +1,39 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { ArrowLeft, LayoutDashboard, ShieldAlert } from 'lucide-react';
 import { Navbar } from './components/Navbar';
-import { Sidebar, NAV_ITEMS } from './components/Sidebar';
-const DashboardView = lazy(() => import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView })));
-const WardenDeskView = lazy(() => import('./components/views/WardenDeskView').then((m) => ({ default: m.WardenDeskView })));
-const StudentsView = lazy(() => import('./components/views/StudentsView').then((m) => ({ default: m.StudentsView })));
-const TeachersView = lazy(() => import('./components/views/TeachersView').then((m) => ({ default: m.TeachersView })));
-const StaffSalaryView = lazy(() => import('./components/views/StaffSalaryView').then((m) => ({ default: m.StaffSalaryView })));
-const AcademicsView = lazy(() => import('./components/views/AcademicsView').then((m) => ({ default: m.AcademicsView })));
-const TimetableView = lazy(() => import('./components/views/TimetableView').then((m) => ({ default: m.TimetableView })));
+import { Sidebar, NAV_ITEMS, canOpenModule } from './components/Sidebar';
+import { VIEW_LOADERS, prefetchLikelyViews, type ViewKey } from './utils/viewChunks';
+
+const MODULE_TO_VIEW_KEY: Record<string, ViewKey> = { students: 'students', attendance: 'attendance', fees: 'fees', homework: 'homework', reports: 'reports' };
+const DashboardView = lazy(() => VIEW_LOADERS.dashboard().then((m) => ({ default: m.DashboardView })));
+const WardenDeskView = lazy(() => VIEW_LOADERS.wardenDesk().then((m) => ({ default: m.WardenDeskView })));
+const StudentsView = lazy(() => VIEW_LOADERS.students().then((m) => ({ default: m.StudentsView })));
+const TeachersView = lazy(() => VIEW_LOADERS.teachers().then((m) => ({ default: m.TeachersView })));
+const StaffSalaryView = lazy(() => VIEW_LOADERS.staffSalary().then((m) => ({ default: m.StaffSalaryView })));
+const AcademicsView = lazy(() => VIEW_LOADERS.academics().then((m) => ({ default: m.AcademicsView })));
+const TimetableView = lazy(() => VIEW_LOADERS.timetable().then((m) => ({ default: m.TimetableView })));
 const ParentTimetableView = lazy(() => import('./components/parent/ParentTimetableView').then((m) => ({ default: m.ParentTimetableView })));
 const ParentHomeworkView = lazy(() => import('./components/parent/ParentHomeworkView').then((m) => ({ default: m.ParentHomeworkView })));
-const HomeworkView = lazy(() => import('./components/views/HomeworkView').then((m) => ({ default: m.HomeworkView })));
-const AttendanceView = lazy(() => import('./components/views/AttendanceView').then((m) => ({ default: m.AttendanceView })));
-const FeesView = lazy(() => import('./components/views/FeesView').then((m) => ({ default: m.FeesView })));
-const ExamsView = lazy(() => import('./components/views/ExamsView').then((m) => ({ default: m.ExamsView })));
-const DocumentsView = lazy(() => import('./components/views/DocumentsView').then((m) => ({ default: m.DocumentsView })));
-const HostelView = lazy(() => import('./components/views/HostelView').then((m) => ({ default: m.HostelView })));
-const TransportView = lazy(() => import('./components/views/TransportView').then((m) => ({ default: m.TransportView })));
-const CommunicationView = lazy(() => import('./components/views/CommunicationView').then((m) => ({ default: m.CommunicationView })));
-const MessagesView = lazy(() => import('./components/views/MessagesView').then((m) => ({ default: m.MessagesView })));
-const ReportsView = lazy(() => import('./components/views/ReportsView').then((m) => ({ default: m.ReportsView })));
-const AuditLogsView = lazy(() => import('./components/views/AuditLogsView').then((m) => ({ default: m.AuditLogsView })));
-const SettingsView = lazy(() => import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const HomeworkView = lazy(() => VIEW_LOADERS.homework().then((m) => ({ default: m.HomeworkView })));
+const AttendanceView = lazy(() => VIEW_LOADERS.attendance().then((m) => ({ default: m.AttendanceView })));
+const FeesView = lazy(() => VIEW_LOADERS.fees().then((m) => ({ default: m.FeesView })));
+const ExamsView = lazy(() => VIEW_LOADERS.exams().then((m) => ({ default: m.ExamsView })));
+const DocumentsView = lazy(() => VIEW_LOADERS.documents().then((m) => ({ default: m.DocumentsView })));
+const HostelView = lazy(() => VIEW_LOADERS.hostel().then((m) => ({ default: m.HostelView })));
+const TransportView = lazy(() => VIEW_LOADERS.transport().then((m) => ({ default: m.TransportView })));
+const CommunicationView = lazy(() => VIEW_LOADERS.communication().then((m) => ({ default: m.CommunicationView })));
+const MessagesView = lazy(() => VIEW_LOADERS.messages().then((m) => ({ default: m.MessagesView })));
+const ReportsView = lazy(() => VIEW_LOADERS.reports().then((m) => ({ default: m.ReportsView })));
+const AuditLogsView = lazy(() => VIEW_LOADERS.auditLogs().then((m) => ({ default: m.AuditLogsView })));
+const SettingsView = lazy(() => VIEW_LOADERS.settings().then((m) => ({ default: m.SettingsView })));
 const ApiDocsView = lazy(() => import('./components/views/ApiDocsView').then((m) => ({ default: m.ApiDocsView })));
-const PublicWebsiteManagementView = lazy(() => import('./components/views/PublicWebsiteManagementView').then((m) => ({ default: m.PublicWebsiteManagementView })));
-import { LoginView } from './components/auth/LoginView';
-import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
-import { PublicLandingPage } from './components/public/PublicLandingPage';
-import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
-import { PublicAllNoticesPage } from './components/public/PublicAllNoticesPage';
-import { MyProfileModal } from './components/modals/MyProfileModal';
+const PublicWebsiteManagementView = lazy(() => VIEW_LOADERS.publicWebsiteManagement().then((m) => ({ default: m.PublicWebsiteManagementView })));
+const LoginView = lazy(() => VIEW_LOADERS.login().then((m) => ({ default: m.LoginView })));
+const ResetPasswordPage = lazy(() => VIEW_LOADERS.resetPassword().then((m) => ({ default: m.ResetPasswordPage })));
+const PublicLandingPage = lazy(() => VIEW_LOADERS.publicLanding().then((m) => ({ default: m.PublicLandingPage })));
+const PublicResultCheckPage = lazy(() => VIEW_LOADERS.publicResults().then((m) => ({ default: m.PublicResultCheckPage })));
+const PublicAllNoticesPage = lazy(() => VIEW_LOADERS.publicNotices().then((m) => ({ default: m.PublicAllNoticesPage })));
+const MyProfileModal = lazy(() => VIEW_LOADERS.myProfileModal().then((m) => ({ default: m.MyProfileModal })));
 const MyProfilePageView = lazy(() => import('./components/views/MyProfilePageView').then((m) => ({ default: m.MyProfilePageView })));
 import { api } from './services/api';
 import { authService } from './services/authService';
@@ -43,10 +46,10 @@ import {
   ParsedRoute,
 } from './services/routerService';
 import { SchoolSettings, User, hasPermission } from './types';
-import { PublicLegalPage } from './components/public/PublicLegalPage';
+const PublicLegalPage = lazy(() => VIEW_LOADERS.publicLegal().then((m) => ({ default: m.PublicLegalPage })));
 import { applySeoToDocument, pageSeo } from './utils/seo';
 import { applySchoolFavicon } from './utils/favicon';
-const UserRolePermissionsView = lazy(() => import('./components/views/UserRolePermissionsView').then((m) => ({ default: m.UserRolePermissionsView })));
+const UserRolePermissionsView = lazy(() => VIEW_LOADERS.permissions().then((m) => ({ default: m.UserRolePermissionsView })));
 
 const VALID_MODULES = new Set([
   'dashboard',
@@ -79,11 +82,22 @@ const VALID_MODULES = new Set([
   'student-admission',
 ]);
 
+/** Shown for the instant a page's code is still downloading (the same spinner the ERP workspace uses). */
+const PageFallback: React.FC = () => (
+  <div className="flex min-h-dvh items-center justify-center bg-white" role="status" aria-live="polite">
+    <div className="w-8 h-8 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" />
+    <span className="sr-only">Loading…</span>
+  </div>
+);
+
 export default function App() {
   const [settings, setSettings] = useState<SchoolSettings>(() => api.getSettings());
   const [currentUser, setCurrentUser] = useState<User | null>(() => authService.getStoredUser());
   const [currentRoute, setCurrentRoute] = useState<ParsedRoute>(() => parseCurrentRoute());
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  // The profile modal's code is fetched the first time it opens; after that it stays mounted as it always did.
+  const profileModalMounted = useRef(false);
+  if (isProfileModalOpen) profileModalMounted.current = true;
   const [openForgotInLogin, setOpenForgotInLogin] = useState<boolean>(() => {
     return currentRoute.queryParams.get('forgot') === 'true';
   });
@@ -286,45 +300,61 @@ export default function App() {
     navigate('/login');
   };
 
+  // Once signed in, quietly warm the busiest screens this user may open, so the first click feels instant.
+  // Uses the sidebar's own access rule (canOpenModule) and skips data-saver / 2G connections.
+  const effectiveUserId = effectiveUser?.id;
+  useEffect(() => {
+    if (!effectiveUser) return;
+    const likely = ['students', 'attendance', 'fees', 'homework', 'reports'].filter((id) => canOpenModule(effectiveUser, id));
+    prefetchLikelyViews(likely.map((id) => MODULE_TO_VIEW_KEY[id]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveUserId]);
+
   // 1. Password Reset Page (/reset-password?token=...)
   if (currentRoute.view === 'reset-password' || currentRoute.resetToken) {
     return (
-      <ResetPasswordPage
-        token={currentRoute.resetToken || ''}
-        settings={settings}
-        onGoToLogin={() => {
-          setOpenForgotInLogin(false);
-          navigate('/login');
-        }}
-        onRequestNewLink={() => {
-          setOpenForgotInLogin(true);
-          navigate('/login?forgot=true');
-        }}
-      />
+      <Suspense fallback={<PageFallback />}>
+        <ResetPasswordPage
+          token={currentRoute.resetToken || ''}
+          settings={settings}
+          onGoToLogin={() => {
+            setOpenForgotInLogin(false);
+            navigate('/login');
+          }}
+          onRequestNewLink={() => {
+            setOpenForgotInLogin(true);
+            navigate('/login?forgot=true');
+          }}
+        />
+      </Suspense>
     );
   }
 
   // 2. Public Results Check Page (/results)
   if (currentRoute.view === 'results') {
     return (
-      <PublicResultCheckPage
-        settings={settings}
-        onBackToHome={() => navigate(currentUser ? '/dashboard' : '/')}
-        onGoToLogin={() => navigate('/login')}
-      />
+      <Suspense fallback={<PageFallback />}>
+        <PublicResultCheckPage
+          settings={settings}
+          onBackToHome={() => navigate(currentUser ? '/dashboard' : '/')}
+          onGoToLogin={() => navigate('/login')}
+        />
+      </Suspense>
     );
   }
 
   // 2.5. Dedicated Public Notices Page (/notices, /all-notices)
   if (currentRoute.view === 'notices') {
     return (
-      <PublicAllNoticesPage
-        settings={settings}
-        onBackToHome={() => navigate('/')}
-        onGoToLogin={() => navigate(currentUser ? '/dashboard' : '/login')}
-        onGoToResults={() => navigate('/results')}
-        effectiveUser={effectiveUser}
-      />
+      <Suspense fallback={<PageFallback />}>
+        <PublicAllNoticesPage
+          settings={settings}
+          onBackToHome={() => navigate('/')}
+          onGoToLogin={() => navigate(currentUser ? '/dashboard' : '/login')}
+          onGoToResults={() => navigate('/results')}
+          effectiveUser={effectiveUser}
+        />
+      </Suspense>
     );
   }
 
@@ -336,46 +366,50 @@ export default function App() {
       : 'staff';
 
     return (
-      <LoginView
-        settings={settings}
-        initialTab={initialTab}
-        initialForgotMode={openForgotInLogin}
-        onOpenResetToken={(token) => {
-          navigate(`/reset-password?token=${encodeURIComponent(token)}`);
-        }}
-        onLoginSuccess={(user) => {
-          setOpenForgotInLogin(false);
-          setCurrentUser(user);
+      <Suspense fallback={<PageFallback />}>
+        <LoginView
+          settings={settings}
+          initialTab={initialTab}
+          initialForgotMode={openForgotInLogin}
+          onOpenResetToken={(token) => {
+            navigate(`/reset-password?token=${encodeURIComponent(token)}`);
+          }}
+          onLoginSuccess={(user) => {
+            setOpenForgotInLogin(false);
+            setCurrentUser(user);
 
-          // If there was a redirect query parameter, navigate back to requested path
-          const redirectParam = currentRoute.queryParams.get('redirect');
-          if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('/login')) {
-            navigate(redirectParam);
-          } else {
-            navigate('/dashboard');
-          }
+            // If there was a redirect query parameter, navigate back to requested path
+            const redirectParam = currentRoute.queryParams.get('redirect');
+            if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('/login')) {
+              navigate(redirectParam);
+            } else {
+              navigate('/dashboard');
+            }
 
-          api.syncWithServer().then(({ settings: syncedSettings }) => {
-            setSettings(syncedSettings);
-          }).catch(() => {});
-        }}
-        onBackToWebsite={() => {
-          setOpenForgotInLogin(false);
-          navigate('/');
-        }}
-      />
+            api.syncWithServer().then(({ settings: syncedSettings }) => {
+              setSettings(syncedSettings);
+            }).catch(() => {});
+          }}
+          onBackToWebsite={() => {
+            setOpenForgotInLogin(false);
+            navigate('/');
+          }}
+        />
+      </Suspense>
     );
   }
 
   // 2.6. Legal pages (/privacy-policy, /cookie-policy)
   if (currentRoute.view === 'privacy' || currentRoute.view === 'cookies') {
     return (
-      <PublicLegalPage
-        doc={currentRoute.view === 'cookies' ? 'cookies' : 'privacy'}
-        settings={settings}
-        onBackToHome={() => navigate('/')}
-        onNavigate={(path) => navigate(path)}
-      />
+      <Suspense fallback={<PageFallback />}>
+        <PublicLegalPage
+          doc={currentRoute.view === 'cookies' ? 'cookies' : 'privacy'}
+          settings={settings}
+          onBackToHome={() => navigate('/')}
+          onNavigate={(path) => navigate(path)}
+        />
+      </Suspense>
     );
   }
 
@@ -400,11 +434,13 @@ export default function App() {
             </button>
           </div>
         )}
-        <PublicLandingPage
-          settings={settings}
-          onGoToLogin={() => navigate(currentUser ? '/dashboard' : '/login')}
-          onGoToResults={() => navigate('/results')}
-        />
+        <Suspense fallback={<PageFallback />}>
+          <PublicLandingPage
+            settings={settings}
+            onGoToLogin={() => navigate(currentUser ? '/dashboard' : '/login')}
+            onGoToResults={() => navigate('/results')}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -661,14 +697,18 @@ export default function App() {
         </main>
       </div>
 
-      {/* Profile & Security Modal */}
-      <MyProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        user={effectiveUser}
-        settings={settings}
-        onUpdateUser={(updated) => setCurrentUser(updated)}
-      />
+      {/* Profile & Security Modal: its code downloads on first open and stays mounted afterwards. */}
+      {profileModalMounted.current && (
+        <Suspense fallback={null}>
+          <MyProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          user={effectiveUser}
+          settings={settings}
+          onUpdateUser={(updated) => setCurrentUser(updated)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

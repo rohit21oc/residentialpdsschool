@@ -271,7 +271,7 @@ const SummaryCard: React.FC<{ label: string; value: string; tone?: 'danger' }> =
 const Avatar: React.FC<{ name: string; url: string }> = ({ name, url }) => {
   const [failed, setFailed] = useState(false);
   if (url && !failed) {
-    return <img src={url} alt="" onError={() => setFailed(true)} referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />;
+    return <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0" />;
   }
   return (
     <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-semibold shrink-0">

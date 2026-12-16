@@ -1,20 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { lazyNamed, preloadWhenIdle, SectionSpinner } from '../../utils/lazyComponent';
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Loader2, Plus, Printer, Search } from 'lucide-react';
 import { studentDueBill } from '../../utils/receiptPdfExporter';
 import { Pager, loadPageSize, savePageSize } from '../common/Pager';
 import { FeeLedgerEntry, FeePayment, SchoolSettings, Student, UserRole, User } from '../../types';
 import { api } from '../../services/api';
-import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
-import { CollectPaymentModal } from '../modals/CollectPaymentModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
-import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
-import { MonthlyFeeLedgerPanel } from '../fees/MonthlyFeeLedgerPanel';
-import { StudentFeeProfile } from '../fees/StudentFeeProfile';
 import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
-import { PaymentsDashboard } from '../fees/PaymentsDashboard';
-import { ParentFeesView } from '../parent/ParentFeesView';
 import { classLabel, formatDate, inr, ledgerDue, methodLabel } from '../fees/feeFormat';
 import { buildDues, buildFeeScope } from '../../utils/feeOutstanding';
+
+// Heavy, on-demand screens and dialogs: downloaded the first time they are opened.
+// Tab panels are fetched in the background once Fees is up, so switching tabs stays instant.
+
+// Heavy, on-demand screens and dialogs: downloaded the first time they are opened.
+const ClassFeeConfigPanel = lazyNamed(() => import('../fees/ClassFeeConfigPanel'), 'ClassFeeConfigPanel', <SectionSpinner />);
+const MonthlyFeeLedgerPanel = lazyNamed(() => import('../fees/MonthlyFeeLedgerPanel'), 'MonthlyFeeLedgerPanel', <SectionSpinner />);
+const PrintableReceiptModal = lazyNamed(() => import('../modals/PrintableReceiptModal'), 'PrintableReceiptModal');
+const CollectPaymentModal = lazyNamed(() => import('../modals/CollectPaymentModal'), 'CollectPaymentModal');
+const StudentFeeProfile = lazyNamed(() => import('../fees/StudentFeeProfile'), 'StudentFeeProfile', <SectionSpinner />);
+const PaymentsDashboard = lazyNamed(() => import('../fees/PaymentsDashboard'), 'PaymentsDashboard', <SectionSpinner />);
+const ParentFeesView = lazyNamed(() => import('../parent/ParentFeesView'), 'ParentFeesView', <SectionSpinner />);
+preloadWhenIdle(PaymentsDashboard, CollectPaymentModal, MonthlyFeeLedgerPanel, ClassFeeConfigPanel);
 
 type FeesTab = 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS';
 

@@ -1,6 +1,7 @@
 import { statusBadgeClass } from '../students/StudentStatusBadge';
 import { STATUS_LABELS, countByStatus } from '../../utils/studentStatus';
 import React, { useState, useEffect, useMemo } from 'react';
+import { lazyNamed, SectionSpinner } from '../../utils/lazyComponent';
 import {
   AlertCircle,
   AlertTriangle,
@@ -52,12 +53,14 @@ import { canOpenModule } from '../Sidebar';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
-import { TeacherDashboardView } from '../teachers/TeacherDashboardView';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
 import { NOT_CONFIGURED, schoolIdentity } from '../../utils/schoolIdentity';
 
 /** Today's date in India (YYYY-MM-DD). */
+
+// Heavy, on-demand screens and dialogs: downloaded the first time they are opened.
+const TeacherDashboardView = lazyNamed(() => import('../teachers/TeacherDashboardView'), 'TeacherDashboardView', <SectionSpinner />);
 const todayKey = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 /** School identity from the saved School Settings (kept current by the settings cache). */
@@ -539,6 +542,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="w-10 h-10 rounded-xl overflow-hidden bg-blue-900 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs">
                           {st.photo && fileUploadService.getFileUrl(st.photo) ? (
                             <img
+                              loading="lazy"
+                              decoding="async"
                               src={fileUploadService.getFileUrl(st.photo)}
                               alt={st.name}
                               className="w-full h-full object-cover"
