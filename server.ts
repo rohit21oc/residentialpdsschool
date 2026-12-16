@@ -17725,7 +17725,19 @@ async function startServer() {
     september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12,
   };
 
+  // PERF: pure function called for every student on every fee-engine pass (all with the same few date strings), so
+  // the parsed result is cached (a copy is returned, callers may modify it). Same output as parsing each time.
+  const dateComponentsCache = new Map<string, { year: number; month: number; day: number } | null>();
   function parseDateComponentsServer(str?: string | null): { year: number; month: number; day: number } | null {
+    if (!str || typeof str !== 'string') return null;
+    const hit = dateComponentsCache.get(str);
+    if (hit !== undefined) return hit ? { ...hit } : null;
+    const parsed = parseDateComponentsServerUncached(str);
+    if (dateComponentsCache.size >= 2000) dateComponentsCache.clear();
+    dateComponentsCache.set(str, parsed ? { ...parsed } : null);
+    return parsed;
+  }
+  function parseDateComponentsServerUncached(str?: string | null): { year: number; month: number; day: number } | null {
     if (!str || typeof str !== 'string') return null;
     const s = str.trim();
     if (!s) return null;
