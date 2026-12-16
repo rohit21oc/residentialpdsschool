@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { User, UserRole, PermissionKey, hasPermission } from '../types';
 import { fileUploadService } from '../services/fileUploadService';
+import { prefetchModule } from '../utils/viewChunks';
 
 export interface NavItem {
   id: string;
@@ -327,6 +328,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             key={item.id}
             id={`sidebar-link-${item.id}`}
             onClick={() => handleModuleClick(item.id)}
+            onMouseEnter={() => prefetchModule(item.id)}
+            onFocus={() => prefetchModule(item.id)}
+            onTouchStart={() => prefetchModule(item.id)}
             title={collapsed ? displayLabel : undefined}
             className={`w-full flex items-center ${
               collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'

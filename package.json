@@ -28,6 +28,8 @@
     "verify:engagement": "tsx scripts/verify-engagement-rules.ts && tsx scripts/verify-parent-chat-contacts.ts",
     "verify:password-security": "node scripts/verify-password-security.mjs",
     "verify:report-rules": "tsx scripts/verify-report-rules.ts",
+    "verify:frontend-performance": "tsx scripts/verify-frontend-performance.ts",
+    "measure:bundle": "node scripts/measure-bundle.mjs",
     "verify:reports-api": "node scripts/verify-reports-api.mjs",
     "verify:origin-policy": "tsx scripts/verify-origin-policy.ts",
     "verify:file-policy": "tsx scripts/verify-file-policy.ts",

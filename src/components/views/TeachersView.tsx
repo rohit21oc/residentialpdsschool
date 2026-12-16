@@ -903,6 +903,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                         <div className="w-10 h-10 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs mx-auto flex items-center justify-center">
                           {(staff.photo || staff.photoFileKey) && fileUploadService.getFileUrl(staff.photo || staff.photoFileKey) ? (
                             <img
+                              loading="lazy"
+                              decoding="async"
                               src={fileUploadService.getFileUrl(staff.photo || staff.photoFileKey)}
                               alt={staff.name}
                               referrerPolicy="no-referrer"

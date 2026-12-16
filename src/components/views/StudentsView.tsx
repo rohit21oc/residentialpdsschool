@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useDeferredValue, useEffect } from 'react';
+import { lazyNamed, preloadWhenIdle, useEverOpened, SectionSpinner } from '../../utils/lazyComponent';
 import {
   Download,
   Eye,
@@ -36,28 +37,33 @@ import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus,
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { hasPermission } from '../../utils/rbac';
-import { StudentAdmissionView } from './StudentAdmissionView';
-import { StudentAdmissionModal } from '../modals/StudentAdmissionModal';
-import { StudentEditModal } from '../modals/StudentEditModal';
-import { StudentProfileView } from './StudentProfileView';
-import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
-import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
-import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
-import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLetterModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { downloadBlankForm } from '../../utils/blankFormsPdf';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { navigate } from '../../services/routerService';
-import { ParentStudentsView } from '../parent/ParentStudentsView';
-import { PromoteClassModal } from '../modals/PromoteClassModal';
-import { ReorganizeRollNumbersModal } from '../modals/ReorganizeRollNumbersModal';
 import { classSectionOptions } from '../../utils/classSections';
 import { countStudents, sameSession } from '../../utils/academicSession';
 import { StudentStatusBadge, statusBadgeClass } from '../students/StudentStatusBadge';
-import { StudentStatusChangeModal, type StatusChangeResult } from '../students/StudentStatusChangeModal';
-import { StatusRequestsModal } from '../students/StatusRequestsModal';
+import type { StatusChangeResult } from '../students/StudentStatusChangeModal';
 import { ALLOWED_TRANSITIONS, STATUS_LABELS, countByStatus, normalizeStatus, statusOf } from '../../utils/studentStatus';
 import { statusAccessFor } from '../../utils/studentStatusAccess';
+
+// Heavy, on-demand screens and dialogs: downloaded the first time they are opened.
+const StudentAdmissionView = lazyNamed(() => import('./StudentAdmissionView'), 'StudentAdmissionView', <SectionSpinner />);
+const StudentAdmissionModal = lazyNamed(() => import('../modals/StudentAdmissionModal'), 'StudentAdmissionModal');
+const StudentEditModal = lazyNamed(() => import('../modals/StudentEditModal'), 'StudentEditModal');
+const StudentProfileView = lazyNamed(() => import('./StudentProfileView'), 'StudentProfileView', <SectionSpinner />);
+const PrintableReportCardModal = lazyNamed(() => import('../modals/PrintableReportCardModal'), 'PrintableReportCardModal');
+const PrintableIdCardModal = lazyNamed(() => import('../modals/PrintableIdCardModal'), 'PrintableIdCardModal');
+const PrintableCertificateModal = lazyNamed(() => import('../modals/PrintableCertificateModal'), 'PrintableCertificateModal');
+const PrintableAdmissionLetterModal = lazyNamed(() => import('../modals/PrintableAdmissionLetterModal'), 'PrintableAdmissionLetterModal');
+const ParentStudentsView = lazyNamed(() => import('../parent/ParentStudentsView'), 'ParentStudentsView', <SectionSpinner />);
+const PromoteClassModal = lazyNamed(() => import('../modals/PromoteClassModal'), 'PromoteClassModal');
+const ReorganizeRollNumbersModal = lazyNamed(() => import('../modals/ReorganizeRollNumbersModal'), 'ReorganizeRollNumbersModal');
+const StudentStatusChangeModal = lazyNamed(() => import('../students/StudentStatusChangeModal'), 'StudentStatusChangeModal');
+const StatusRequestsModal = lazyNamed(() => import('../students/StatusRequestsModal'), 'StatusRequestsModal');
+// The two screens opened most often from the list are fetched in the background once the list is up.
+preloadWhenIdle(StudentProfileView, StudentEditModal);
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -326,6 +332,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isPromoteOpen, setIsPromoteOpen] = useState(false);
   const [isRollReorgOpen, setIsRollReorgOpen] = useState(false);
+  // These dialogs' code downloads the first time they are opened, then they stay mounted as before.
+  const promoteEverOpened = useEverOpened(isPromoteOpen);
+  const rollReorgEverOpened = useEverOpened(isRollReorgOpen);
+  const admissionEverOpened = useEverOpened(isAdmissionOpen);
   const canReorganizeRolls = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(String(userRole));
 
   // Quick status dropdown menu per row
@@ -1460,6 +1470,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs font-bold text-blue-900 text-sm">
                           {s.photo && fileUploadService.getFileUrl(s.photo) ? (
                             <img
+                              loading="lazy"
+                              decoding="async"
                               src={fileUploadService.getFileUrl(s.photo)}
                               alt={s.name}
                               className="w-full h-full object-cover"
@@ -1743,7 +1755,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* Modals */}
-      {canEditStudents && !isTeacher && (
+      {canEditStudents && !isTeacher && promoteEverOpened && (
         <PromoteClassModal
           isOpen={isPromoteOpen}
           onClose={() => setIsPromoteOpen(false)}
@@ -1757,7 +1769,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           }}
         />
       )}
-      {canReorganizeRolls && (
+      {canReorganizeRolls && rollReorgEverOpened && (
         <ReorganizeRollNumbersModal
           isOpen={isRollReorgOpen}
           onClose={() => setIsRollReorgOpen(false)}
@@ -1771,7 +1783,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         />
       )}
       {/* 1. Admission Modal */}
-      {!isTeacher && canAdmitStudents && (
+      {!isTeacher && canAdmitStudents && admissionEverOpened && (
         <StudentAdmissionModal
           isOpen={isAdmissionOpen}
           onClose={() => setIsAdmissionOpen(false)}
