@@ -886,6 +886,39 @@ class MongoService {
   public async getTimetable(): Promise<any[] | null> { return this.getCollectionItems('timetable'); }
   public async saveAllTimetable(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('timetable', list); }
 
+  /**
+   * Scoped timetable write: removes only `removedIds` and upserts only `upserts` (by id).
+   * Unlike saveAllTimetable() it never deletes slots it was not told about, so saving one
+   * class/section can never wipe another section's timetable.
+   */
+  public async applyTimetableChanges(upserts: any[], removedIds: string[]): Promise<boolean> {
+    await this.ensureConnected();
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('timetable');
+      const ids = (removedIds || []).filter((id) => typeof id === 'string' && id.trim().length > 0);
+      if (ids.length > 0) {
+        await collection.deleteMany({ id: { $in: ids } });
+      }
+      const ops: any[] = [];
+      const seen = new Set<string>();
+      for (const item of upserts || []) {
+        if (!item || typeof item !== 'object') continue;
+        const { _id, ...clean } = item as any;
+        if (!clean.id || seen.has(clean.id)) continue;
+        seen.add(clean.id);
+        ops.push({ updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } });
+      }
+      if (ops.length > 0) {
+        await collection.bulkWrite(ops, { ordered: false });
+      }
+      return true;
+    } catch (err: any) {
+      console.warn('[MongoDB] Error applying timetable changes:', err?.message || err);
+      return false;
+    }
+  }
+
   // Timetable Periods
   public async getTimetablePeriods(): Promise<any[] | null> { return this.getCollectionItems('timetable_periods'); }
   public async saveAllTimetablePeriods(list: any[]): Promise<boolean> {

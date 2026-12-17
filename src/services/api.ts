@@ -5761,7 +5761,7 @@ class SchoolApiService {
       const subj = this.cache.subjects?.find((sb) => sb.id === s.subjectId);
       return {
         ...s,
-        id: s.id && !s.id.startsWith('temp-') ? s.id : `tt-${Date.now()}-${idx}`,
+        id: s.id && !s.id.startsWith('temp-') ? s.id : `tt-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
         classId,
         className,
         section: secNorm,

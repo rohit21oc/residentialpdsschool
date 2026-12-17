@@ -20,6 +20,7 @@
     "mobile:test": "tsx mobile/test/verify-mobile-auth.ts",
     "mobile:lint": "tsc --project mobile/tsconfig.json --noEmit",
     "verify:roll-numbers": "tsx scripts/verify-roll-numbers.ts",
+    "verify:timetable-scope": "tsx scripts/verify-timetable-scope.ts",
     "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
     "verify:parent-accounts": "tsx scripts/verify-parent-accounts.ts",
     "verify:parent-login-perf": "tsx scripts/verify-parent-login-performance.ts",

@@ -969,6 +969,49 @@ class PersistentStorageManager {
     return this.saveTimetable(slots);
   }
 
+  /**
+   * Persist a change to ONE class/section without rewriting the whole timetable collection.
+   * `allSlots` only feeds the JSON fallback file; the database gets just `upserts` and `removedIds`.
+   * Throws when a database is connected but the write failed, so the caller can report it.
+   */
+  public async applyTimetableChanges(
+    allSlots: TimetableSlot[],
+    upserts: TimetableSlot[],
+    removedIds: string[]
+  ): Promise<void> {
+    this.saveJsonData('timetable.json', allSlots);
+
+    if (mongoService.isConnected()) {
+      const ok = await mongoService.applyTimetableChanges(upserts, removedIds);
+      if (!ok) throw new Error('Failed to save timetable changes to MongoDB');
+      return;
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      const ids = (removedIds || []).filter((id) => typeof id === 'string' && id.trim().length > 0);
+      if (ids.length > 0) {
+        await TimetableSlotModel.deleteMany({ id: { $in: ids } });
+      }
+      const ops = (upserts || [])
+        .filter((s) => s && (s as any).id)
+        .map((s) => {
+          const { _id, ...clean } = s as any;
+          const normDay = clean.dayOfWeek || clean.day || 'Monday';
+          const periodNum = Number(clean.periodNumber !== undefined ? clean.periodNumber : clean.period || 1);
+          return {
+            updateOne: {
+              filter: { id: clean.id },
+              update: { $set: { ...clean, dayOfWeek: normDay, day: normDay, periodNumber: periodNum, period: periodNum } },
+              upsert: true,
+            },
+          };
+        });
+      if (ops.length > 0) {
+        await TimetableSlotModel.bulkWrite(ops, { ordered: false });
+      }
+    }
+  }
+
   public saveTimetableToDisk(slots: TimetableSlot[]): void {
     this.saveJsonData('timetable.json', slots);
     this.saveTimetable(slots).catch((err) => {

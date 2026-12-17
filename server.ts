@@ -13356,6 +13356,38 @@ async function startServer() {
     return normalizeSessionName(s1).toLowerCase() === normalizeSessionName(s2).toLowerCase();
   }
 
+  /**
+   * Reload the in-memory timetable from the database before a class/section save, so the merge is done
+   * against what is really stored (other sections included) and not against a stale copy.
+   * Returns true when the database is connected but empty while memory still has slots (they must be re-seeded).
+   */
+  async function refreshTimetableFromDb(): Promise<boolean> {
+    try {
+      if (mongoService.isConnected()) {
+        const dbRows = await mongoService.getTimetable();
+        if (Array.isArray(dbRows)) {
+          if (dbRows.length > 0) {
+            timetable = dbRows.map(({ _id, ...row }: any) => row) as TimetableSlot[];
+          } else if (timetable.length > 0) {
+            return true;
+          }
+        }
+      } else if (mongoose.connection.readyState === 1) {
+        const docs = await TimetableSlotModel.find().lean();
+        if (Array.isArray(docs)) {
+          if (docs.length > 0) {
+            timetable = docs.map((d: any) => persistentStorage.cleanDoc<TimetableSlot>(d));
+          } else if (timetable.length > 0) {
+            return true;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[Timetable] Could not refresh from database before save:', err);
+    }
+    return false;
+  }
+
   function normalizeDayOfWeek(day: string): string {
     if (!day) return 'Monday';
     const clean = day.trim().toLowerCase();
@@ -13615,6 +13647,7 @@ async function startServer() {
       const { classId, section } = req.params;
       const { slots, session } = req.body;
       const slotList = Array.isArray(slots) ? slots : [];
+      const reseedAll = await refreshTimetableFromDb();
       const targetSession = session || schoolSettings.currentAcademicSession || '2026-2027';
       const secNorm = String(section).toUpperCase();
       const targetClass = classes.find((c) => c.id === classId);
@@ -13683,15 +13716,13 @@ async function startServer() {
         }
       }
 
-      timetable = timetable.filter(
-        (t) => !(t.classId === classId && (t.section || '').toUpperCase() === secNorm && isSameAcademicSession(t.academicSession, targetSession))
-      );
-      timetable.push(...enrichedSlots);
-      await persistentStorage.saveTimetableAsync(timetable);
-      if (mongoService.isConnected()) {
-        await mongoService.saveAllTimetable(timetable);
-      }
-      persistentStorage.saveTimetableToDisk(timetable);
+      const inThisScope = (t: TimetableSlot) =>
+        t.classId === classId && (t.section || '').toUpperCase() === secNorm && isSameAcademicSession(t.academicSession, targetSession);
+      const keptIds = new Set<string>(enrichedSlots.map((e: any) => e.id));
+      const removedIds = timetable.filter((t) => inThisScope(t) && !keptIds.has(t.id)).map((t) => t.id);
+      timetable = [...timetable.filter((t) => !inThisScope(t)), ...enrichedSlots];
+      // Scoped write: only this class/section is touched, other sections stay as they are.
+      await persistentStorage.applyTimetableChanges(timetable, reseedAll ? timetable : enrichedSlots, removedIds);
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section: secNorm, count: enrichedSlots.length }, {
         classId,
         section: secNorm,
@@ -13716,6 +13747,7 @@ async function startServer() {
 
       const activeSession = session || schoolSettings.currentAcademicSession || '2026-2027';
       const secNorm = section ? String(section).toUpperCase() : undefined;
+      const reseedAll = await refreshTimetableFromDb();
 
       const normalizedSlots = slots.map((s: any, idx: number) => {
         const normDay = normalizeDayOfWeek(s.dayOfWeek || s.day || 'Monday');
@@ -13797,19 +13829,19 @@ async function startServer() {
       }
 
       if (classId && secNorm) {
-        timetable = timetable.filter(
-          (t) => !(t.classId === classId && (t.section || '').toUpperCase() === secNorm && isSameAcademicSession(t.academicSession, activeSession))
-        );
-        timetable.push(...normalizedSlots);
+        const inThisScope = (t: TimetableSlot) =>
+          t.classId === classId && (t.section || '').toUpperCase() === secNorm && isSameAcademicSession(t.academicSession, activeSession);
+        const keptIds = new Set<string>(normalizedSlots.map((n: any) => n.id));
+        const removedIds = timetable.filter((t) => inThisScope(t) && !keptIds.has(t.id)).map((t) => t.id);
+        timetable = [...timetable.filter((t) => !inThisScope(t)), ...(normalizedSlots as TimetableSlot[])];
+        // Scoped write: only this class/section is touched, other sections stay as they are.
+        await persistentStorage.applyTimetableChanges(timetable, reseedAll ? timetable : (normalizedSlots as TimetableSlot[]), removedIds);
       } else {
-        timetable = normalizedSlots;
+        // No class/section given: explicit whole-timetable replacement (admin import).
+        const removedIds = timetable.map((t) => t.id).filter((id) => !normalizedSlots.some((n: any) => n.id === id));
+        timetable = normalizedSlots as TimetableSlot[];
+        await persistentStorage.applyTimetableChanges(timetable, timetable, removedIds);
       }
-
-      await persistentStorage.saveTimetableAsync(timetable);
-      if (mongoService.isConnected()) {
-        await mongoService.saveAllTimetable(timetable);
-      }
-      persistentStorage.saveTimetableToDisk(timetable);
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section: secNorm, count: normalizedSlots.length }, {
         classId,
         section: secNorm,
