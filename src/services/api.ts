@@ -75,6 +75,7 @@ import {
 import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser, apiFetch } from './apiConfig';
 import { groupBy, NONE } from '../utils/indexing';
 import { buildPersistSnapshot, createPersistScheduler, dropHeavyKeys } from './persistCache';
+import { resolveSlotRoom } from '../utils/sectionRoom';
 
 export interface HomeworkClassOption {
   classId: string;
@@ -5394,6 +5395,15 @@ class SchoolApiService {
         teacherName: s.teacherName || staffMember?.name || 'Assigned Faculty',
       };
     });
+  }
+
+  /**
+   * The classroom to show for a timetable period: the room assigned to its section (session + class + section) in
+   * Academic Structure, or "Not Assigned". Read live from the loaded classes, so editing a section's room shows in every
+   * timetable without touching any saved period.
+   */
+  getSlotRoom(slot: { classId?: string; className?: string; section?: string; academicSession?: string; roomNumber?: string }): string {
+    return resolveSlotRoom(this.cache.classes as any, slot);
   }
 
   checkTimetableConflict(

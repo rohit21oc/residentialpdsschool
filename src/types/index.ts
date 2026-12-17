@@ -796,7 +796,8 @@ export interface TimetableSlot {
   subjectName: string;
   teacherId: string;
   teacherName: string;
-  roomNumber: string;
+  /** Legacy stored value, not edited anymore. The room shown is the section's classroom from Academic Structure (src/utils/sectionRoom.ts). */
+  roomNumber?: string;
   academicSession?: string;
 }
 

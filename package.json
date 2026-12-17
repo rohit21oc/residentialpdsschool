@@ -69,11 +69,13 @@
     "verify:fee-delete": "node scripts/verify-fee-delete-api.mjs",
     "verify:student-status": "tsx scripts/verify-student-status.ts",
     "verify:payments-dashboard": "tsx scripts/verify-payments-dashboard.ts",
+    "verify:timetable-hindi-room": "tsx scripts/verify-timetable-hindi-room.ts",
     "verify:mongodb-indexes": "tsx scripts/verify-mongodb-indexes.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",
     "@aws-sdk/s3-request-presigner": "^3.1131.0",
+    "@fontsource/noto-sans-devanagari": "^5.3.2",
     "@getbrevo/brevo": "^6.0.3",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
@@ -104,6 +106,7 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^0.1.100",
     "@types/compression": "^1.8.1",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",

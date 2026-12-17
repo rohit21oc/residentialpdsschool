@@ -1190,7 +1190,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                               {slot.subjectName || (slot as any).subject || 'Assigned Subject'}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-slate-500">{slot.roomNumber || 'Default Room'}</td>
+                          <td className="py-2 px-3 text-slate-500">{api.getSlotRoom(slot)}</td>
                         </tr>
                       );
                     })}

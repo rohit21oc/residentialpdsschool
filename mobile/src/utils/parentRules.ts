@@ -324,7 +324,7 @@ export function todayWeekDay(now: Date = new Date()): WeekDay | null {
 export function roomLabel(r?: string): string {
   const v = String(r || '').trim();
   if (!v) return '';
-  return /^room\b/i.test(v) ? v : `Room ${v}`;
+  return /^room\b/i.test(v) || /^not assigned$/i.test(v) ? v : `Room ${v}`;
 }
 
 export type HomeworkDueStatus = 'DUE_TODAY' | 'UPCOMING' | 'PAST_DUE' | 'NO_DUE_DATE';

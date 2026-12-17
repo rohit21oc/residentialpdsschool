@@ -670,7 +670,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                           <td className="p-2.5 font-mono text-[11px]">
                             Period {slot.periodNumber} ({slot.startTime} - {slot.endTime})
                           </td>
-                          <td className="p-2.5 font-mono">{slot.roomNumber || 'Room 101'}</td>
+                          <td className="p-2.5 font-mono">{api.getSlotRoom(slot)}</td>
                         </tr>
                       ))}
                       {teacherSlots.length === 0 && (
@@ -752,7 +752,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                                       {slot.subjectName}
                                     </span>
                                     <span className="text-[9px] font-mono text-blue-700 bg-white px-1 rounded block mt-0.5 w-fit">
-                                      {slot.roomNumber}
+                                      {api.getSlotRoom(slot)}
                                     </span>
                                   </div>
                                 ) : (

@@ -705,7 +705,7 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
                             <span>•</span>
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="w-3 h-3 text-slate-400" />
-                              {slot.roomNumber || 'Room 204'}
+                              {api.getSlotRoom(slot)}
                             </span>
                           </div>
                         </div>

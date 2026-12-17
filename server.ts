@@ -36,6 +36,7 @@ import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
 import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt, buildLlmsTxt } from './src/utils/seo.ts';
 import { validateExamSchedule } from './src/utils/examSchedule.ts';
+import { withSectionRooms } from './src/utils/sectionRoom.ts';
 import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
 import {
   AttendanceRecord,
@@ -13474,7 +13475,8 @@ async function startServer() {
         return idHit || nameHit ? { ...t, teacherId: '', teacherName: '' } : t;
       });
     }
-    res.json(result);
+    // The room is the classroom assigned to the section in Academic Structure, not a value stored on the period.
+    res.json(withSectionRooms(classes, result));
   });
 
   app.post(
@@ -13619,7 +13621,7 @@ async function startServer() {
           subjectName: subj?.name || s.subjectName || 'Subject',
           teacherId: s.teacherId,
           teacherName: staffMember?.name || s.teacherName || 'Faculty',
-          roomNumber: s.roomNumber || 'Room 204',
+          roomNumber: s.roomNumber, // legacy value kept as is; never invented. Display comes from Academic Structure.
         };
       });
 
@@ -13719,7 +13721,7 @@ async function startServer() {
           subjectName: subj?.name || s.subjectName || 'Subject',
           teacherId: s.teacherId,
           teacherName: staffMember?.name || s.teacherName || 'Faculty',
-          roomNumber: s.roomNumber || 'Room 204',
+          roomNumber: s.roomNumber, // legacy value kept as is; never invented. Display comes from Academic Structure.
           academicSession: s.academicSession || activeSession,
         };
       });
@@ -14843,9 +14845,10 @@ async function startServer() {
     const currentTotalMin = now.getHours() * 60 + now.getMinutes();
 
     // All weekly slots for this teacher
-    const weeklySlots = timetable
-      .filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId)
-      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+    const weeklySlots = withSectionRooms(
+      classes,
+      timetable.filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId)
+    ).sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
 
     // Today's slots for this teacher
     const todaySlots = weeklySlots

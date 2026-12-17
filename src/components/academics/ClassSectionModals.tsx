@@ -26,6 +26,7 @@ import {
   TimetablePeriodConfig,
 } from '../../types';
 import { api } from '../../services/api';
+import { resolveSectionRoom } from '../../utils/sectionRoom';
 import { PeriodRow, checkPeriods, chainAfter, durationMinutes, fromMinutes, fromPickerValue, generatePeriods, nextPeriod, renumber, toMinutes, toPickerValue } from '../../utils/periodTimings';
 
 // ==========================================
@@ -966,7 +967,6 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
   const [periodNumber, setPeriodNumber] = useState(initialPeriod || 1);
   const [subjectId, setSubjectId] = useState(subjects[0]?.id || '');
   const [teacherId, setTeacherId] = useState(staffList[0]?.id || '');
-  const [roomNumber, setRoomNumber] = useState('');
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [conflictType, setConflictType] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -983,7 +983,6 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
       setPeriodNumber(editingSlot.periodNumber);
       setSubjectId(editingSlot.subjectId);
       setTeacherId(editingSlot.teacherId);
-      setRoomNumber(editingSlot.roomNumber || '');
     } else {
       if (initialClassId) setClassId(initialClassId);
       if (initialSection) setSection(initialSection);
@@ -991,11 +990,6 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
       if (initialPeriod) setPeriodNumber(initialPeriod);
       if (subjects[0]) setSubjectId(subjects[0].id);
       if (staffList[0]) setTeacherId(staffList[0].id);
-
-      // Auto default room from class section if available
-      const cls = classes.find((c) => c.id === (initialClassId || classes[0]?.id));
-      const secObj = cls?.detailedSections?.find((s) => s.name === (initialSection || 'A'));
-      setRoomNumber(secObj?.roomNumber || `Room 101`);
     }
     setError(null);
     setConflictWarning(null);
@@ -1010,7 +1004,6 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
       dayOfWeek,
       periodNumber: Number(periodNumber),
       teacherId,
-      roomNumber,
       classId,
       section,
     });
@@ -1022,7 +1015,7 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
       setConflictWarning(null);
       setConflictType(null);
     }
-  }, [dayOfWeek, periodNumber, teacherId, roomNumber, classId, section, isOpen, editingSlot]);
+  }, [dayOfWeek, periodNumber, teacherId, classId, section, isOpen, editingSlot]);
 
   if (!isOpen) return null;
 
@@ -1057,7 +1050,6 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
       subjectName: subObj.name,
       teacherId,
       teacherName: teacherObj.name,
-      roomNumber: roomNumber.trim() || 'Room 101',
       academicSession: currentSession,
     };
 
@@ -1220,17 +1212,12 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
             </select>
           </div>
 
-          {/* Room Number */}
-          <div>
-            <label className="text-xs font-bold text-slate-700 block mb-1">Room / Venue</label>
-            <input
-              type="text"
-              value={roomNumber}
-              onChange={(e) => setRoomNumber(e.target.value)}
-              placeholder="e.g. Room 102, Science Lab, Audio-Visual Room"
-              required
-              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+          {/* The room is the classroom assigned to this section above (Academic Structure), never typed per period. */}
+          <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+            <span className="font-bold text-slate-700">Classroom: </span>
+            <span className="font-semibold text-slate-900">
+              {resolveSectionRoom(classes, { classId, section, academicSession: currentSession })}
+            </span>
           </div>
 
           <div className="pt-2 flex items-center justify-between border-t border-slate-100">
