@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { api } from '../../services/api';
 import { classLabel } from '../../utils/classLabel';
+import { isAttendanceEligible } from '../../utils/academicSession';
 
 interface ClassAttendanceChecklistProps {
   /** Bump this number to recompute (Dashboard passes its realtime revision). */
@@ -66,7 +67,9 @@ export const ClassAttendanceChecklist: React.FC<ClassAttendanceChecklistProps> =
   }, []);
 
   const { rows, orphanLeft, totalLeft } = useMemo(() => {
-    const activeStudents = api.getStudents().filter((s) => s.status === 'ACTIVE');
+    const currentSession = api.getActiveAcademicSession().name;
+    // ACTIVE and enrolled in the current session: students promoted into a later session are not expected today.
+    const activeStudents = api.getStudents().filter((s) => s.status === 'ACTIVE' && isAttendanceEligible(s, currentSession));
     const classes = api
       .getActiveClasses()
       .filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false)

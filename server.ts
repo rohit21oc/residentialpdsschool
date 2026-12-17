@@ -192,7 +192,16 @@ import {
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 import { hasPickedSections, isOffRollStaff, isSameAcademicSession, parseClassSection } from './server/services/teachingAssignmentRules.ts';
 import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staffRoles.ts';
-import { sameSession, inCurrentSession, sessionKey, sessionStartDate } from './src/utils/academicSession.ts';
+import {
+  sameSession,
+  inCurrentSession,
+  sessionKey,
+  sessionStartDate,
+  isAttendanceEligible,
+  attendanceForSession,
+  resolveSessionChoice,
+  validatePromotionSession,
+} from './src/utils/academicSession.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
 import { normalizeLoginPhone, findStudentsByParentPhone, toStudentRecord, parentPhoneFilter, parentLoginPhonesPipeline } from './server/services/parentPhoneLookup.ts';
@@ -10428,7 +10437,17 @@ async function startServer() {
       return res.status(400).json({ error: 'Choose the class to promote to.' });
     }
     const actor = auditActor(req);
-    const session = String(targetSession || '').trim() || nextAcademicSessionServer(schoolSettings.currentAcademicSession);
+    // The new session must be one created in Academics (never free text) and not older than the current one.
+    // It is saved under the exact name Academics uses, so "2027-28" and "2027-2028" can never split a class.
+    const sessionCheck = validatePromotionSession(
+      String(targetSession || '').trim(),
+      schoolSettings.academicSessions as any[],
+      schoolSettings.currentAcademicSession || '2026-2027'
+    );
+    if (!sessionCheck.ok) {
+      return res.status(400).json({ success: false, error: sessionCheck.error, code: 'INVALID_SESSION' });
+    }
+    const session = sessionCheck.session;
     const today = todayIstServer();
     const booksOverride = booksFee !== undefined && booksFee !== null && booksFee !== '' ? Math.max(0, Math.round(Number(booksFee) || 0)) : null;
 
@@ -10449,8 +10468,13 @@ async function startServer() {
         continue;
       }
       const section = String(toSection && toSection !== 'SAME' ? toSection : student.section || 'A');
-      if ((student.classId === toClass.id || student.className === toClass.name) && student.academicSession === session) {
+      if ((student.classId === toClass.id || student.className === toClass.name) && sameSession(student.academicSession, session)) {
         skipped.push({ id: student.id, name: student.name, reason: `already in ${toClass.name} for ${session}` });
+        continue;
+      }
+      // Already moved into a session later than the one chosen (promoted once before): never move back.
+      if (student.academicSession && Number(sessionKey(student.academicSession)) > Number(sessionKey(session))) {
+        skipped.push({ id: student.id, name: student.name, reason: `already enrolled in ${student.academicSession}, which is after ${session}` });
         continue;
       }
       const key = `${toClass.id}|${section}`;
@@ -14964,13 +14988,23 @@ async function startServer() {
     getStudents: () => students,
     getAttendance: () => attendance,
     getClasses: () => classes,
-    isEligible: (st) => canStudentDo(st as any, 'attendance'),
+    // ACTIVE status AND enrolled in the session: students promoted/admitted into a later session are not listed.
+    isEligible: (st, sessionName) => isAttendanceEligible(st as any, sessionName),
+    getCurrentSession: () => schoolSettings.currentAcademicSession || '2026-2027',
+    getSessions: () => (schoolSettings.academicSessions || []) as any[],
     today: () => todayIstServer(),
     holidayOn: (d) => isDateSchoolHoliday(d),
     // Memory is current for everything this server writes: refresh the list for the NEXT request instead of
     // making the teacher wait for a full student collection re-read.
     refreshStudentsInBackground: () => void refreshStudentsFromMongo(15000, { background: true }),
   });
+
+  /** studentId -> student, for the attendance lists and counts below (one pass, no nested scans). */
+  function attendanceStudentIndex(): Map<string, Student> {
+    const m = new Map<string, Student>();
+    for (const st of students) m.set(st.id, st);
+    return m;
+  }
 
   app.get('/api/attendance', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -15060,6 +15094,11 @@ async function startServer() {
       result = result.filter((a) => (a.section || 'A').toUpperCase() === secStr);
     }
     if (date) result = result.filter((a) => a.date === date);
+    // Marks saved against a student's FUTURE enrollment (a student promoted into a later session) are not
+    // part of the current session. Nothing is deleted; every other record, old sessions included, stays.
+    const attSession = resolveSessionChoice(req.query.academicSession as string, schoolSettings.academicSessions as any[], schoolSettings.currentAcademicSession || '2026-2027');
+    if (!attSession.ok) return res.status(400).json({ error: attSession.error });
+    result = attendanceForSession(result, attendanceStudentIndex(), attSession.session);
     return respondShaped(req, res, 'attendance', result, { dateField: 'date', timeFields: ['updatedAt', 'markedAt', 'createdAt'] });
   });
 
@@ -15100,7 +15139,12 @@ async function startServer() {
     const perStudent = new Map<string, ReturnType<typeof blank>>();
     const perClass = new Map<string, ReturnType<typeof blank> & { classId: string; section: string }>();
     const totals = blank();
+    const sumSession = resolveSessionChoice(typeof req.query.academicSession === 'string' ? req.query.academicSession : '', schoolSettings.academicSessions as any[], schoolSettings.currentAcademicSession || '2026-2027');
+    if (!sumSession.ok) return res.status(400).json({ error: sumSession.error });
+    const sumStudents = attendanceStudentIndex();
     for (const a of attendance) {
+      // Marks made against a student's future enrollment are not counted in this session (kept in the database).
+      if (!attendanceForSession([a], sumStudents, sumSession.session).length) continue;
       if (q.from && a.date < q.from) continue;
       if (q.to && a.date > q.to) continue;
       if (wantedClass && !wantedClass.has(String(a.classId ?? '').toLowerCase())) continue;
@@ -15121,6 +15165,7 @@ async function startServer() {
     const perStudentOut: Record<string, any> = {};
     perStudent.forEach((v, k) => { perStudentOut[k] = { ...v, percentage: pct(v) }; });
     return res.json({
+      academicSession: sumSession.session,
       from: q.from || null,
       to: q.to || null,
       generatedAt: new Date().toISOString(),
@@ -15297,13 +15342,16 @@ async function startServer() {
     }
     // Only ACTIVE students can be on the attendance register. Records sent for an Inactive, Suspended,
     // Withdrawn, Graduated or Transferred student (for example by an older app version) are dropped.
+    // The register is also limited to the active academic session: a student promoted or admitted into a
+    // later session is not on today's register, so a stale screen or an older app cannot mark them.
+    const saveSession = schoolSettings.currentAcademicSession || '2026-2027';
     const isInactiveStudentId = (sid: any): boolean => {
       const st = students.find((x) => x.id === sid);
-      return !!st && !canStudentDo(st, 'attendance');
+      return !!st && !isAttendanceEligible(st, saveSession);
     };
     const records = markedRecords.filter((r: any) => !isInactiveStudentId(r?.studentId));
     if (markedRecords.length > 0 && records.length === 0) {
-      return res.status(400).json({ success: false, error: 'Attendance can be recorded only for active students. None of the selected students is active.' });
+      return res.status(400).json({ success: false, error: `Attendance can be recorded only for active students enrolled in the current session (${saveSession}). None of the selected students is.` });
     }
 
     if (!session) {
@@ -15729,6 +15777,9 @@ async function startServer() {
         rollNumber: student.rollNumber || '',
         photo: student.photo || student.photoFileKey || '',
       };
+      if (canStudentDo(student, 'attendance') && !isAttendanceEligible(student, schoolSettings.currentAcademicSession || '2026-2027')) {
+        return fail(409, 'NOT_IN_SESSION', `${student.name} is enrolled in ${student.academicSession}, not in the current session (${schoolSettings.currentAcademicSession}). Attendance was not marked.`, { kind: 'STUDENT', person });
+      }
       if (!canStudentDo(student, 'attendance')) {
         return fail(409, 'INACTIVE', `${student.name} is not an active student (${String(student.status).replace(/_/g, ' ').toLowerCase()}). Attendance was not marked.`, { kind: 'STUDENT', person });
       }
@@ -18110,11 +18161,6 @@ async function startServer() {
   }
   function isAnnualExamServer(exam: any): boolean {
     return /annual|final/i.test(`${exam?.examType || ''} ${exam?.type || ''}`);
-  }
-  function nextAcademicSessionServer(session?: string): string {
-    const m = String(session || '').match(/^(\d{4})\s*-\s*(\d{4})$/);
-    if (!m) return session || schoolSettings.currentAcademicSession || '2026-2027';
-    return `${Number(m[1]) + 1}-${Number(m[2]) + 1}`;
   }
   function addDaysIsoServer(days: number): string {
     const [y, mo, d] = todayIstServer().split('-').map(Number);

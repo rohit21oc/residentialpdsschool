@@ -1,14 +1,19 @@
 /**
- * GET /api/attendance/roster?classId=&section=&date=[&rev=]
+ * GET /api/attendance/roster?classId=&section=&date=[&academicSession=][&rev=]
  *
  * ONE request for the teacher attendance screen: the eligible students of the class section and the marks
  * already saved for the date. It replaces "all students (several pages) + attendance" (two requests, and a
  * per-student permission check across the whole school).
  *
+ * Only students enrolled in the academic session are listed (the active session unless `academicSession`
+ * names another session created in Academics). A student promoted or admitted into a later session is not
+ * on this session's register, and the counts in the payload cover the listed students only.
+ *
  * Access is the same as saving attendance: office roles for any class, a teacher only for the class section
  * where she is Class Incharge. Students and parents never use it.
  */
 import type { Express, Request, RequestHandler, Response } from 'express';
+import { resolveSessionChoice, type SavedSession } from '../../src/utils/academicSession.ts';
 import {
   DATE_RE,
   buildClassRoster,
@@ -30,7 +35,12 @@ export interface AttendanceRosterDeps {
   getStudents: () => RosterStudent[];
   getAttendance: () => RosterAttendanceRecord[];
   getClasses: () => RosterClass[];
-  isEligible: (student: RosterStudent) => boolean;
+  /** Status rule AND enrollment in `session` (see isAttendanceEligible). */
+  isEligible: (student: RosterStudent, session: string) => boolean;
+  /** The active academic session. */
+  getCurrentSession: () => string;
+  /** Sessions created in Academics. */
+  getSessions: () => SavedSession[];
   today: () => string;
   holidayOn?: (date: string) => { name?: string } | null | undefined;
   /** Answer from memory now and refresh the student list for the next request. */
@@ -57,6 +67,11 @@ export function registerAttendanceRosterRoutes(app: Express, deps: AttendanceRos
     if (!resolveClass(deps.getClasses(), classId)) {
       return res.status(404).json({ success: false, error: 'Class not found.' });
     }
+    const sessionChoice = resolveSessionChoice(String(req.query.academicSession || ''), deps.getSessions(), deps.getCurrentSession());
+    if (!sessionChoice.ok) {
+      return res.status(400).json({ success: false, error: sessionChoice.error });
+    }
+    const academicSession = sessionChoice.session;
 
     if (session.role === 'TEACHER') {
       const teacher = deps.findTeacher(user, session);
@@ -77,7 +92,8 @@ export function registerAttendanceRosterRoutes(app: Express, deps: AttendanceRos
       classId,
       section,
       date,
-      isEligible: deps.isEligible,
+      academicSession,
+      isEligible: (st) => deps.isEligible(st, academicSession),
     });
 
     res.setHeader('Cache-Control', 'private, no-cache');

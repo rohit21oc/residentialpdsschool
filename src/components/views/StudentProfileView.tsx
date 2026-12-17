@@ -65,6 +65,7 @@ import { StudentStatusChangeModal, type StatusChangeResult } from '../students/S
 import { StudentStatusHistoryPanel } from '../students/StudentStatusHistoryPanel';
 import { statusAccessFor } from '../../utils/studentStatusAccess';
 import { api } from '../../services/api';
+import { defaultPromotionSession, promotionSessionOptions, sameSession } from '../../utils/academicSession';
 import { dobPassword } from '../../utils/dobPassword';
 import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
@@ -154,12 +155,32 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const classes = api.getClasses();
   const [promoteTargetClassId, setPromoteTargetClassId] = useState('');
   const [promoteTargetSection, setPromoteTargetSection] = useState('A');
+  // The new session is picked from the sessions created in Academics (never typed); the next one is preselected.
   const [promoteTargetSession, setPromoteTargetSession] = useState(() => {
-    // Promotion moves the student into the NEXT session (2026-2027 -> 2027-2028)
-    const current = student.academicSession || api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
-    const m = String(current).match(/^(\d{4})-(\d{4})$/);
-    return m ? `${Number(m[1]) + 1}-${Number(m[2]) + 1}` : current;
+    const cur = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '';
+    return defaultPromotionSession(promotionSessionOptions(api.getAcademicSessions(), cur), cur);
   });
+  const [promoteSessionsVersion, setPromoteSessionsVersion] = useState(0);
+  const promoteSessionOptions = useMemo(
+    () => promotionSessionOptions(api.getAcademicSessions(), api.getActiveAcademicSession()?.name || settings.currentAcademicSession || ''),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [promoteSessionsVersion, isPromoteModalOpen]
+  );
+  useEffect(() => {
+    if (!isPromoteModalOpen) return;
+    let alive = true;
+    const cur = api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '';
+    void api.refreshAcademicSessions().then((ok) => {
+      if (!alive || !ok) return;
+      setPromoteSessionsVersion((v) => v + 1);
+      const opts = promotionSessionOptions(api.getAcademicSessions(), cur);
+      setPromoteTargetSession((prev) => (opts.some((o) => sameSession(o.name, prev)) ? prev : defaultPromotionSession(opts, cur)));
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPromoteModalOpen]);
   const [promoteChargeBooks, setPromoteChargeBooks] = useState(true);
   const [isPromoting, setIsPromoting] = useState(false);
   const [promoteCustomRoll, setPromoteCustomRoll] = useState('');
@@ -510,12 +531,22 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       setTimeout(() => setStatusFeedback(null), 3500);
       return;
     }
+    const chosenSession = promoteSessionOptions.find((o) => sameSession(o.name, promoteTargetSession));
+    if (!chosenSession) {
+      setStatusFeedback(
+        promoteSessionOptions.length === 0
+          ? 'No session is available to promote into. Create the new session in Academics first.'
+          : 'Choose the new session from the list.'
+      );
+      setTimeout(() => setStatusFeedback(null), 4500);
+      return;
+    }
     setIsPromoting(true);
     const res = await api.promoteStudentsAsync({
       studentIds: [student.id],
       toClassId: promoteTargetClassId,
       toSection: promoteTargetSection,
-      targetSession: promoteTargetSession.trim(),
+      targetSession: chosenSession.name,
       remark: promoteRemark.trim() || undefined,
       customRoll: promoteCustomRoll.trim() || undefined,
       chargeBooksFee: promoteChargeBooks,
@@ -2705,13 +2736,25 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
                 <div>
                   <label className="block text-slate-600 font-bold mb-1">New Academic Session</label>
-                  <input
-                    type="text"
+                  <select
+                    required
                     value={promoteTargetSession}
                     onChange={(e) => setPromoteTargetSession(e.target.value)}
-                    placeholder="2027-2028"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
-                  />
+                  >
+                    {promoteSessionOptions.length === 0 ? (
+                      <option value="">No session created in Academics</option>
+                    ) : (
+                      <>
+                        {!promoteTargetSession && <option value="">Select session</option>}
+                        {promoteSessionOptions.map((o) => (
+                          <option key={o.name} value={o.name}>
+                            {o.name}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
                 </div>
               </div>
 

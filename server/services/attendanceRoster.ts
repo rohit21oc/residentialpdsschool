@@ -61,6 +61,8 @@ export interface BuildRosterInput {
   classId: string;
   section: string;
   date: string;
+  /** Session the register is for; echoed back in the payload. */
+  academicSession?: string;
   /** Same rule the save endpoint uses, so the list and the save always agree on who is eligible. */
   isEligible: (student: RosterStudent) => boolean;
 }
@@ -70,9 +72,35 @@ export interface RosterPayload {
   className: string;
   section: string;
   date: string;
+  /** Academic session the register belongs to (only students enrolled in it are listed). */
+  academicSession?: string;
   students: Array<Pick<RosterStudent, 'id' | 'name' | 'rollNumber' | 'admissionNumber'>>;
   attendance: Array<Pick<RosterAttendanceRecord, 'studentId' | 'status' | 'remarks' | 'checkInTime' | 'markedAt'>>;
+  /** Counts of the listed students only, so a screen never has to count a longer list itself. */
+  counts: RosterCounts;
   rev: string;
+}
+
+export interface RosterCounts {
+  total: number;
+  present: number;
+  absent: number;
+  late: number;
+  leave: number;
+  notMarked: number;
+}
+
+export function countRoster(total: number, marks: Array<{ status: string }>): RosterCounts {
+  const c: RosterCounts = { total, present: 0, absent: 0, late: 0, leave: 0, notMarked: 0 };
+  for (const m of marks) {
+    const st = String(m.status || '').toUpperCase();
+    if (st === 'PRESENT') c.present++;
+    else if (st === 'ABSENT') c.absent++;
+    else if (st === 'LATE') c.late++;
+    else if (st === 'LEAVE') c.leave++;
+  }
+  c.notMarked = Math.max(0, total - c.present - c.absent - c.late - c.leave);
+  return c;
 }
 
 /** Revision of what the screen shows. Same revision = the phone already has exactly this data. */
@@ -121,8 +149,10 @@ export function buildClassRoster(input: BuildRosterInput): RosterPayload {
     className: cls ? String(cls.name) : String(input.classId),
     section: sec,
     date: input.date,
+    academicSession: input.academicSession,
     students,
     attendance: marks,
+    counts: countRoster(students.length, marks),
     rev: rosterRevision(students, marks),
   };
 }

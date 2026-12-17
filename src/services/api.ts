@@ -2048,6 +2048,56 @@ class SchoolApiService {
     });
   }
 
+  /**
+   * The server's register for one class section: only students enrolled in the (active) academic session,
+   * with counts. The server is the authority on who is listed; screens use it to cut their own student list.
+   */
+  async fetchAttendanceRoster(params: {
+    classId: string;
+    section: string;
+    date?: string;
+    academicSession?: string;
+  }): Promise<{
+    studentIds: string[];
+    academicSession?: string;
+    counts?: { total: number; present: number; absent: number; late: number; leave: number; notMarked: number };
+  } | null> {
+    try {
+      const q = new URLSearchParams({ classId: params.classId, section: params.section });
+      if (params.date) q.set('date', params.date);
+      if (params.academicSession) q.set('academicSession', params.academicSession);
+      const res = await fetch(getApiUrl(`/api/attendance/roster?${q.toString()}`), { headers: getAuthHeaders() });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (!data?.success || !Array.isArray(data.students)) return null;
+      return {
+        studentIds: data.students.map((x: { id: string }) => String(x.id)),
+        academicSession: data.academicSession,
+        counts: data.counts,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Reloads the sessions created in Academics from the server into the settings cache, so a form that must
+   * offer them (Promote) never works from a stale browser copy. Returns false when the server could not be reached.
+   */
+  async refreshAcademicSessions(): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl('/api/academic-sessions'), { headers: getAuthHeaders() });
+      if (!res.ok) return false;
+      const list = await res.json().catch(() => null);
+      if (!Array.isArray(list)) return false;
+      this.cache.settings.academicSessions = list as AcademicSession[];
+      this.persist();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   getActiveAcademicSession(): AcademicSession {
     const sessions = this.getAcademicSessions();
     const active =
