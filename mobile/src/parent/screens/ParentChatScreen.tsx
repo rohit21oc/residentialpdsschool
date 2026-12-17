@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { FONT, TH } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
@@ -8,6 +8,7 @@ import { apiService } from '../../services/apiService';
 import { ChatMeta, PersonPhoto, ProfileSheet } from '../../components/comm/PersonPhoto';
 import { useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { ParentHeader, SPACE } from '../ui';
+import { splitChatContacts } from '../../utils/messagesRules';
 
 /**
  * Parent messages for the active child: pick who to write to (the teachers who teach the child,
@@ -36,10 +37,14 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
   const [open, setOpen] = useState<any | null>(null);
   const [meta, setMeta] = useState<ChatMeta>({});
   const [profileOpen, setProfileOpen] = useState(false);
+  // Only the newest request may fill the list, so a slow answer for another child is ignored.
+  const latestLoad = useRef(0);
 
   const load = useCallback(async () => {
     if (!activeChild) return;
+    const request = ++latestLoad.current;
     const r = await apiService.getChatContacts(activeChild.id);
+    if (request !== latestLoad.current) return;
     if (r.ok) {
       setContacts(r.data);
       setError(null);
@@ -50,6 +55,7 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
 
   useEffect(() => {
     setOpen(null);
+    setContacts([]);
     setLoading(true);
     void load();
   }, [load]);
@@ -95,15 +101,9 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
     );
   }
 
-  // Anyone who has written (or been written to) comes first, newest on top; the rest stay grouped below.
-  const byRecent = (a: any, b: any) => String(b.lastAt || '').localeCompare(String(a.lastAt || ''));
-  const recent = contacts.filter((c) => c.lastAt).sort(byRecent);
-  const quiet = contacts.filter((c) => !c.lastAt);
-  const teachers = quiet.filter((c) => c.group === 'TEACHER');
+  // The child's teachers are always all listed. Other conversations go under "Recent messages".
   // The server sends the hostel warden for a hosteler and the transport manager for a day scholar.
-  const hostel = quiet.filter((c) => c.group === 'HOSTEL');
-  const transport = quiet.filter((c) => c.group === 'TRANSPORT');
-  const leaders = quiet.filter((c) => c.group !== 'TEACHER' && c.group !== 'HOSTEL' && c.group !== 'TRANSPORT');
+  const { recent, teachers, hostel, transport, leaders } = splitChatContacts(contacts);
 
   const renderRow = (c: any, i: number) => (
     <Pressable key={c.threadId} onPress={() => { setMeta({}); setOpen(c); }} style={[styles.row, i > 0 && styles.rowBorder]} accessibilityRole="button" accessibilityLabel={`Message ${c.name}, ${c.title}`}>

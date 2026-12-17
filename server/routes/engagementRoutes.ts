@@ -21,6 +21,7 @@ import {
 } from '../services/engagementRules.ts';
 import { audience, type PushService } from '../services/pushService.ts';
 import { Store } from '../services/memoryStore.ts';
+import { isOffRollStaff } from '../services/teachingAssignmentRules.ts';
 
 /**
  * Student leave, school ↔ parent chat, fee-due alerts and event interest.
@@ -559,10 +560,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     if (portalRoleOf(st) === TRANSPORT_MANAGER_ROLE) return 'Transport Manager';
     return des || role.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) || 'Staff';
   };
-  const OFF_ROLL_STATES = ['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED', 'SUSPENDED'];
-  const isActiveStaff = (st: any) =>
-    !OFF_ROLL_STATES.includes(String(st?.status || 'ACTIVE').toUpperCase()) &&
-    !OFF_ROLL_STATES.includes(String(st?.accountStatus || 'ACTIVE').toUpperCase());
+  const isActiveStaff = (st: any) => !isOffRollStaff(st);
   /** True when this chat party is a staff member who is Resigned / Inactive (the school office and unknown ids are not). */
   const isOffRollStaffId = (staffId: string) => {
     const st = d.getStaff().find((x) => x.id === staffId);
@@ -593,7 +591,12 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     };
     // Teachers who actually teach this child's class and section.
     const teachers = d.teachersForStudent(stu).sort((x, y) => Number(y.isClassTeacher) - Number(x.isClassTeacher));
-    for (const t of teachers) add(t.staff, teacherChatTitle(t.isClassTeacher, t.subjects || [], t.staff.designation), 'TEACHER');
+    for (const t of teachers) {
+      const title = teacherChatTitle(t.isClassTeacher, t.subjects || [], t.staff.designation);
+      // A Principal who also takes this class is listed once, among the teachers, and still named as Principal.
+      const isPrincipal = String(t.staff.role || '').toUpperCase() === 'PRINCIPAL';
+      add(t.staff, isPrincipal && title !== 'Principal' ? `Principal · ${title}` : title, 'TEACHER');
+    }
     const staff = d.getStaff();
     // A hosteler's parents reach the warden of their child's hostel; a day scholar's parents reach the transport manager.
     if (dayScholar(stu)) {
