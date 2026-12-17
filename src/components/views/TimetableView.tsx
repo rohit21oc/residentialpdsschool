@@ -142,6 +142,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
   const [slotTeacherId, setSlotTeacherId] = useState<string>(staff[0]?.id || '');
   const [slotSubjectId, setSlotSubjectId] = useState<string>(subjects[0]?.id || '');
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
+  const [applyToAllDays, setApplyToAllDays] = useState<boolean>(false);
 
   // Navigation Guard confirmation modal (when user switches class/section with unsaved changes)
   const [pendingSwitch, setPendingSwitch] = useState<{
@@ -297,6 +298,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     setSlotSubjectId(subjects[0]?.id || '');
     setSlotTeacherId(staff[0]?.id || '');
     setConflictWarning(null);
+    setApplyToAllDays(true);
     setIsSlotModalOpen(true);
   };
 
@@ -308,6 +310,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     setSlotSubjectId(slot.subjectId);
     setSlotTeacherId(slot.teacherId);
     setConflictWarning(null);
+    setApplyToAllDays(false);
     setIsSlotModalOpen(true);
   };
 
@@ -350,6 +353,64 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     return null;
   };
 
+  // Copy the given slots (same period, subject and teacher) to every other working day.
+  // A day where the teacher is busy in another class is skipped, its old slot stays.
+  const copyToAllDays = (base: TimetableSlot[], sources: TimetableSlot[]) => {
+    let next = [...base];
+    let added = 0;
+    const skipped: string[] = [];
+    const dayKey = (d: string) => api.normalizeDayOfWeek(d).toLowerCase();
+
+    sources.forEach((src, i) => {
+      const period = Number(src.periodNumber);
+      workingDays.forEach((d) => {
+        const day = api.normalizeDayOfWeek(d);
+        if (dayKey(day) === dayKey(src.dayOfWeek)) return;
+
+        const clash = api.checkTimetableConflict({
+          dayOfWeek: day,
+          periodNumber: period,
+          teacherId: src.teacherId,
+          classId: selectedClassId,
+          section: selectedSection,
+          excludeSameClass: true,
+        });
+        if (clash.hasConflict) {
+          skipped.push(`${day} P${period} (${src.teacherName})`);
+          return;
+        }
+
+        next = next.filter((s) => !(dayKey(s.dayOfWeek) === dayKey(day) && Number(s.periodNumber) === period));
+        const { roomNumber, ...rest } = src;
+        next.push({ ...rest, id: `temp-${Date.now()}-${i}-${day}`, dayOfWeek: day });
+        added++;
+      });
+    });
+
+    return { next, added, skipped };
+  };
+
+  const notifyCopied = (added: number, skipped: string[]) => {
+    setNotification({
+      type: skipped.length ? 'error' : 'info',
+      message:
+        `Copied ${added} periods to other days. Click "Save Timetable" to publish.` +
+        (skipped.length ? ` Skipped (teacher busy): ${skipped.join(', ')}` : ''),
+    });
+  };
+
+  // Row button: apply one day's full schedule to all working days
+  const handleApplyDayToAll = (day: string) => {
+    const dayKey = api.normalizeDayOfWeek(day).toLowerCase();
+    const sources = currentSlots.filter((s) => api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === dayKey);
+    if (!sources.length) return;
+    if (!window.confirm(`Apply ${day}'s subjects and teachers to all working days? Same periods on other days will be replaced.`)) return;
+    const { next, added, skipped } = copyToAllDays(currentSlots, sources);
+    setCurrentSlots(next);
+    setHasUnsavedChanges(true);
+    notifyCopied(added, skipped);
+  };
+
   // Handle Save inside the Slot Modal (Add or Update)
   const handleModalSaveSlot = (e: React.FormEvent) => {
     e.preventDefault();
@@ -388,22 +449,20 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       academicSession,
     };
 
-    if (editingSlot) {
-      setCurrentSlots((prev) =>
-        prev.map((s) => (s.id === editingSlot.id ? newSlotData : s))
-      );
-    } else {
-      setCurrentSlots((prev) => [
-        ...prev.filter(
-          (s) =>
-            !(
-              api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === normDay.toLowerCase() &&
-              Number(s.periodNumber) === slotPeriod
-            )
-        ),
-        newSlotData,
-      ]);
-    }
+    const base = editingSlot
+      ? currentSlots.map((s) => (s.id === editingSlot.id ? newSlotData : s))
+      : [
+          ...currentSlots.filter(
+            (s) =>
+              !(
+                api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === normDay.toLowerCase() &&
+                Number(s.periodNumber) === slotPeriod
+              )
+          ),
+          newSlotData,
+        ];
+    const copied = applyToAllDays ? copyToAllDays(base, [newSlotData]) : null;
+    setCurrentSlots(copied ? copied.next : base);
 
     setHasUnsavedChanges(true);
     setIsSlotModalOpen(false);
@@ -412,6 +471,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       type: 'info',
       message: `Assignment configured for ${normDay} Period ${slotPeriod} (${selectedTeacher?.name || 'Faculty'}). Click "Save Timetable" to publish.`,
     });
+    if (copied) notifyCopied(copied.added, copied.skipped);
   };
 
   // Handle Delete Slot from modal or grid
@@ -1365,6 +1425,16 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                     {/* Day Column */}
                     <td className="p-3 font-bold text-slate-900 bg-slate-50/70 border-r border-slate-200">
                       {normDay}
+                      {!isTeacherUser && viewPerspective === 'CLASS' &&
+                        currentSlots.some((s) => api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === normDay.toLowerCase()) && (
+                          <button
+                            type="button"
+                            onClick={() => handleApplyDayToAll(normDay)}
+                            className="mt-2 block px-2 py-1 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-bold whitespace-nowrap"
+                          >
+                            Apply to all days
+                          </button>
+                        )}
                     </td>
 
                     {/* Period Columns */}
@@ -1660,6 +1730,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                 </span>
                 <span className="block text-[11px] text-slate-500 mt-0.5">Taken from Academic Structure for this class and section.</span>
               </div>
+
+              <label className="flex items-start gap-2.5 px-3 py-2.5 bg-blue-50 border border-blue-200 rounded-xl cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applyToAllDays}
+                  onChange={(e) => setApplyToAllDays(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-blue-700"
+                />
+                <span>
+                  <span className="block font-bold text-slate-900">Apply to all working days</span>
+                  <span className="block text-[11px] text-slate-600 mt-0.5">
+                    Same subject and teacher in this period on {workingDays.join(', ')}.
+                  </span>
+                </span>
+              </label>
 
               {/* Modal Action Buttons */}
               <div className="flex items-center justify-between pt-3 border-t border-slate-200">
