@@ -1,0 +1,553 @@
+diff --git a/server.ts b/server.ts
+index 40b1a8e..65cb66c 100644
+--- a/server.ts
++++ b/server.ts
+@@ -17140,6 +17140,13 @@ async function startServer() {
+       );
+     }
+ 
++    result.sort((a: any, b: any) => {
++      const da = String(a.paymentDate || '').substring(0, 10);
++      const db = String(b.paymentDate || '').substring(0, 10);
++      if (da !== db) return da < db ? 1 : -1;
++      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
++    });
++
+     const pageNum = page ? parseInt(page as string, 10) : undefined;
+     const limitNum = limit ? parseInt(limit as string, 10) : undefined;
+ 
+@@ -17269,7 +17276,7 @@ async function startServer() {
+       studentName: student ? student.name : paymentData.studentName,
+       className: student ? student.className : paymentData.className,
+       section: student ? student.section : paymentData.section,
+-      paymentDate: paymentData.paymentDate || new Date().toISOString().substring(0, 10),
++      paymentDate: normalizePaymentDateServer(paymentData.paymentDate),
+       collectedBy: paymentData.collectedBy || auditActor(req).name,
+     };
+ 
+@@ -17771,6 +17778,41 @@ async function startServer() {
+   function todayIstServer(): string {
+     return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+   }
++  // Late fee rule: the bill's due date stays the 10th of its month, but the late fee only starts ONE MONTH later.
++  // December bill: due 10 Dec, no fee through 10 Jan, the Rs 50 late fee is added from 11 Jan.
++  // Returns the last day without a late fee (a bill made late keeps its own graceUntil if that is later).
++  function lateFeeFreeUntilServer(ledger: FeeLedgerEntry): string | undefined {
++    const ym = parseYearMonthServer(ledger.feeMonth) || parseYearMonthServer(ledger.monthYear) || parseYearMonthServer(ledger.billingPeriod) || parseYearMonthServer(ledger.feeType);
++    const base = ym
++      ? `${ym.year}-${String(ym.month).padStart(2, '0')}-10`
++      : ledger.dueDate && /^\d{4}-\d{2}-\d{2}/.test(ledger.dueDate) ? ledger.dueDate.substring(0, 10) : '';
++    if (!base) return undefined;
++    let y = Number(base.substring(0, 4));
++    let m = Number(base.substring(5, 7)) + 1;
++    if (m > 12) { m = 1; y += 1; }
++    const oneMonthLater = `${y}-${String(m).padStart(2, '0')}-${base.substring(8, 10)}`;
++    return ledger.graceUntil && ledger.graceUntil > oneMonthLater ? ledger.graceUntil : oneMonthLater;
++  }
++
++  // Saves only what a payment changed (the bills and receipts it touched) to MongoDB, in parallel, and queues the
++  // JSON mirror once. It used to rewrite and re-upsert EVERY bill and receipt of the school on each payment.
++  async function persistFeeChangeServer(changedLedgers: FeeLedgerEntry[], newPayments: FeePayment[]): Promise<void> {
++    persistentStorage.saveJsonDataDeferred('feeLedgers.json', () => feeLedgers);
++    persistentStorage.saveJsonDataDeferred('feePayments.json', () => feePayments);
++    // Both methods log a MongoDB failure themselves and keep the data in memory + JSON, as before.
++    await Promise.all([
++      persistentStorage.saveFeeLedgers(changedLedgers, false, false),
++      persistentStorage.saveFeePayments(newPayments, false),
++    ]);
++  }
++
++  // Payment date: the date sent by the counter if it is a valid YYYY-MM-DD and not in the future, else today (IST).
++  function normalizePaymentDateServer(input?: string | null): string {
++    const today = todayIstServer();
++    const d = String(input || '').substring(0, 10);
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))) return today;
++    return d > today ? today : d;
++  }
+   function addDaysToIsoServer(isoDate: string, days: number): string {
+     const [y, mo, d] = isoDate.split('-').map(Number);
+     return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().substring(0, 10);
+@@ -17830,15 +17872,14 @@ async function startServer() {
+ 
+   // The fee for the month the student joins is paid on admission day, together with the one-time charges.
+   // e.g. enrolled 01-11-2026 -> the November 2026 bill is made at admission; the December bill comes on 1 Dec.
+-  // Its due date is the admission day (or the enrollment date if that is later), and it never gets a late fee.
++  // Its due date is the 10th of its own month (April bill -> YYYY-04-10) like every other monthly bill; it is
++  // collected at admission and never gets a late fee (the engine skips the enrollment month and earlier).
+   function createEnrollmentMonthInvoiceServer(student: Student): FeeLedgerEntry | null {
+     const enroll = parseDateComponentsServer(student.feeStartDate || student.enrollmentDate || student.admissionDate);
+     if (!enroll) return null;
+     if (hasMonthlyFeeBillServer(student.id, enroll.year, enroll.month)) return null;
+-    const enrollIso = `${enroll.year}-${String(enroll.month).padStart(2, '0')}-${String(enroll.day).padStart(2, '0')}`;
+-    const today = todayIstServer();
+     return buildMonthlyFeeLedgerServer(student, enroll.year, enroll.month, {
+-      dueDate: enrollIso > today ? enrollIso : today,
++      dueDate: `${enroll.year}-${String(enroll.month).padStart(2, '0')}-10`,
+       invoiceNumber: `INV-ENR-${student.admissionNumber || student.id.slice(-6)}`,
+       extra: { collectAtAdmission: true },
+     });
+@@ -18089,9 +18130,9 @@ async function startServer() {
+     }
+ 
+     // Late Fee Engine:
+-    // The monthly fee is payable from the 1st through the 10th of each applicable month.
+-    // Starting on the 11th, if the applicable monthly invoice remains unpaid or has an outstanding balance,
+-    // apply a ₹50 late fee per overdue monthly invoice.
++    // The monthly fee is payable from the 1st through the 10th of each applicable month (due date).
++    // The late fee comes one month after that: the day after the 10th of the NEXT month, if the monthly invoice
++    // is still unpaid or has an outstanding balance, a ₹50 late fee is added per invoice.
+     // Apply the late fee only once per invoice.
+     // When payment is completed, update outstanding balance and overdue status correctly.
+     // Do not charge late fees on fully paid invoices.
+@@ -18113,6 +18154,13 @@ async function startServer() {
+           // Rule: If an invoice belongs to a month on or before the student's enrollment month,
+           // (or before the first monthly installment), it must NOT have any late fee / fine attached.
+           if (ledgerYM && (ledgerYM.year * 12 + ledgerYM.month <= enrollComp.year * 12 + enrollComp.month)) {
++            // Older enrollment-month bills were saved with the admission day as due date: due date is the 10th.
++            const tenth = `${ledgerYM.year}-${String(ledgerYM.month).padStart(2, '0')}-10`;
++            if (ledger.dueDate !== tenth) {
++              ledger.dueDate = tenth;
++              ledger.updatedAt = new Date().toISOString();
++              hasModifications = true;
++            }
+             if (ledger.lateFeeApplied || (Number(ledger.fine) > 0)) {
+               ledger.fine = 0;
+               ledger.breakdown = (ledger.breakdown || []).filter(
+@@ -18141,12 +18189,11 @@ async function startServer() {
+         }
+       }
+ 
+-      // A bill made late (see graceUntil) is not overdue before its grace date
+-      const dueDate = ledger.graceUntil && ledger.dueDate && ledger.graceUntil > ledger.dueDate ? ledger.graceUntil : ledger.dueDate;
++      // The late fee starts one month after the due date (due 10 Dec -> fee from 11 Jan); see lateFeeFreeUntilServer.
++      const dueDate = lateFeeFreeUntilServer(ledger);
+       if (!dueDate) continue;
+ 
+-      // Starting on the 11th: overdue
+-      // Through the 10th (asOfDateStr <= dueDate): within due window, not overdue!
++      // Through the fee-free date (asOfDateStr <= dueDate): no late fee. The day after: add the late fee once.
+       const isPastDue = asOfDateStr > dueDate;
+ 
+       if (!isPastDue) {
+@@ -18697,7 +18744,7 @@ async function startServer() {
+     let ledgers = feeLedgers.filter((l) => l.studentId === studentId);
+ 
+     if (status && status !== 'ALL') {
+-      const todayStr = new Date().toISOString().substring(0, 10);
++      const todayStr = todayIstServer();
+       if (status === 'PAID') {
+         ledgers = ledgers.filter((l) => (l.pendingAmount ?? 0) <= 0);
+       } else if (status === 'PENDING') {
+@@ -18741,6 +18788,22 @@ async function startServer() {
+       monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
+     }));
+ 
++    // Newest bill first (December above November ... April), older bills below.
++    // Monthly bills sort by the month they are for; other bills (admission, books, exam...) by when they were made.
++    const sortKeyOf = (l: any): string => {
++      const ym = isMonthlyInvoiceServer(l)
++        ? parseYearMonthServer(l.feeMonth) || parseYearMonthServer(l.monthYear) || parseYearMonthServer(l.billingPeriod)
++        : null;
++      if (ym) return `${ym.year}-${String(ym.month).padStart(2, '0')}-01`;
++      return String(l.createdAt || l.dueDate || '').substring(0, 10);
++    };
++    normalized.sort((a: any, b: any) => {
++      const ka = sortKeyOf(a);
++      const kb = sortKeyOf(b);
++      if (ka !== kb) return ka < kb ? 1 : -1;
++      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
++    });
++
+     const pageNum = page ? parseInt(page as string, 10) : undefined;
+     const limitNum = limit ? parseInt(limit as string, 10) : undefined;
+ 
+@@ -18974,7 +19037,7 @@ async function startServer() {
+     const remarks = input.remarks;
+     const ledger = feeLedgers[ledgerIdx];
+     const receiptNumber = allocateReceiptNumber();
+-    const pDate = input.paymentDate || new Date().toISOString().substring(0, 10);
++    const pDate = normalizePaymentDateServer(input.paymentDate);
+     const collector = input.collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
+ 
+     const numPaid = Number(input.paidAmount) || 0;
+@@ -19065,16 +19128,11 @@ async function startServer() {
+     };
+     feePayments.unshift(paymentRecord);
+ 
+-    // Atomically persist to MongoDB Atlas
++    // Persist only this bill and this receipt (parallel); the JSON mirror is queued, not written inline.
+     try {
+-      await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]], false);
+-      await persistentStorage.saveFeePayments([paymentRecord], false);
+-      persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
+-      persistentStorage.saveJsonData('feePayments.json', feePayments);
++      await persistFeeChangeServer([feeLedgers[ledgerIdx]], [paymentRecord]);
+     } catch (saveErr) {
+       console.error('[FeeCollection] Error saving payment to MongoDB Atlas:', saveErr);
+-      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+-      persistentStorage.saveFeePaymentsToDisk(feePayments);
+     }
+ 
+     audit(req, 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${actualPaid} from ${ledger.studentName} (${receiptNumber})`, {
+@@ -20037,7 +20095,7 @@ async function startServer() {
+       const inputAmount = Number(amountPaid ?? paidAmount ?? req.body.amount);
+       const actualAmountToPay = !isNaN(inputAmount) && inputAmount > 0 ? Math.min(inputAmount, totalPayable) : totalPayable;
+ 
+-      const pDate = paymentDate || new Date().toISOString().substring(0, 10);
++      const pDate = normalizePaymentDateServer(paymentDate);
+       const collector = collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
+       const masterReceiptNumber = allocateReceiptNumber();
+       const effectiveTxnRef = transactionReference || (paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
+@@ -20148,14 +20206,17 @@ async function startServer() {
+       // Add to server memory feePayments
+       feePayments.unshift(masterPayment);
+ 
+-      // Atomically persist to MongoDB Atlas and disk
++      // Persist only the bills this payment touched plus the new receipt. It used to upsert every bill and every
++      // receipt of the whole school (and write both JSON files) on each "pay full dues".
+       try {
+-        await persistentStorage.saveFeeLedgers(feeLedgers);
+-        await persistentStorage.saveFeePayments(feePayments);
++        const changedLedgers: FeeLedgerEntry[] = [];
++        for (const l of studentLedgers) {
++          const cur = feeLedgers.find((x) => x.id === l.id);
++          if (cur && cur !== l) changedLedgers.push(cur);
++        }
++        await persistFeeChangeServer(changedLedgers.length > 0 ? changedLedgers : updatedLedgers, [masterPayment]);
+       } catch (saveErr) {
+         console.error('[PayFullDue] MongoDB Atlas save error:', saveErr);
+-        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+-        persistentStorage.saveFeePaymentsToDisk(feePayments);
+       }
+ 
+       logAudit(
+diff --git a/server/storage/persistentStorage.ts b/server/storage/persistentStorage.ts
+index 0c21801..1c99c7f 100644
+--- a/server/storage/persistentStorage.ts
++++ b/server/storage/persistentStorage.ts
+@@ -153,6 +153,52 @@ class PersistentStorageManager {
+     }
+   }
+ 
++  // ---- Deferred, coalesced JSON mirror (used for the big fee files) ---------------------------------------
++  // saveJsonData() pretty-prints and writes the WHOLE array synchronously. For feeLedgers.json / feePayments.json
++  // that froze the server (every user) on each payment. This version writes the latest data once, shortly after the
++  // last change, compact and off the request path; many payments in a row cost one write. It is skipped when MongoDB
++  // is connected in production (the JSON files are not read there, see jsonSeedBlocked) and always flushed on exit.
++  private deferredJson = new Map<string, { get: () => any; timer: ReturnType<typeof setTimeout> | null }>();
++  private deferredJsonExitHooked = false;
++
++  public saveJsonDataDeferred(fileName: string, get: () => any, delayMs = 1500): void {
++    const existing = this.deferredJson.get(fileName);
++    if (existing) {
++      existing.get = get;
++      return; // a write is already queued; it will pick up the latest data
++    }
++    const entry = { get, timer: null as ReturnType<typeof setTimeout> | null };
++    entry.timer = setTimeout(() => this.flushDeferredJson(fileName), delayMs);
++    entry.timer.unref?.();
++    this.deferredJson.set(fileName, entry);
++    if (!this.deferredJsonExitHooked) {
++      this.deferredJsonExitHooked = true;
++      process.once('exit', () => this.flushAllDeferredJson());
++    }
++  }
++
++  private flushDeferredJson(fileName: string): void {
++    const entry = this.deferredJson.get(fileName);
++    if (!entry) return;
++    if (entry.timer) clearTimeout(entry.timer);
++    this.deferredJson.delete(fileName);
++    if (this.jsonSeedBlocked()) return; // production + MongoDB connected: MongoDB is the store
++    try {
++      const dataDir = path.resolve(process.cwd(), 'data');
++      if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
++      const filePath = path.join(dataDir, fileName);
++      const tmp = `${filePath}.tmp`;
++      fs.writeFileSync(tmp, JSON.stringify(entry.get()), 'utf-8');
++      fs.renameSync(tmp, filePath); // never leaves a half-written file behind
++    } catch (e: any) {
++      console.warn(`[PersistentStorage] Notice writing data/${fileName}:`, e?.message);
++    }
++  }
++
++  public flushAllDeferredJson(): void {
++    for (const name of Array.from(this.deferredJson.keys())) this.flushDeferredJson(name);
++  }
++
+   public async initialize(): Promise<void> {
+     if (this.initialized) return;
+ 
+@@ -1390,7 +1436,7 @@ class PersistentStorageManager {
+ 
+   public async saveFeePayments(payments: FeePayment[], writeLocalCopy = true): Promise<void> {
+     if (!Array.isArray(payments) || payments.length === 0) return;
+-    if (writeLocalCopy) this.saveJsonData('feePayments.json', payments);
++    if (writeLocalCopy) this.saveJsonDataDeferred('feePayments.json', () => payments);
+     if (mongoose.connection.readyState === 1) {
+       try {
+         const ops = payments.map((p) => {
+@@ -1411,7 +1457,6 @@ class PersistentStorageManager {
+   }
+ 
+   public saveFeePaymentsToDisk(payments: FeePayment[]): void {
+-    this.saveJsonData('feePayments.json', payments);
+     this.saveFeePayments(payments).catch((err) => {
+       console.error('[PersistentStorage] Error saving fee payments to MongoDB:', err);
+     });
+@@ -1517,12 +1562,15 @@ class PersistentStorageManager {
+     return this.loadJsonData<FeeLedgerEntry[]>('feeLedgers.json', []);
+   }
+ 
+-  public async saveFeeLedgers(ledgers: FeeLedgerEntry[], writeLocalCopy = true): Promise<void> {
++  // notifyEngine=false: a payment does not need the late-fee engine to run again (it only depends on dates).
++  public async saveFeeLedgers(ledgers: FeeLedgerEntry[], writeLocalCopy = true, notifyEngine = true): Promise<void> {
+     if (!Array.isArray(ledgers) || ledgers.length === 0) return;
+-    for (const listener of this.feeLedgersWrittenListeners) {
+-      try { listener(); } catch { /* a listener must never break a save */ }
++    if (notifyEngine) {
++      for (const listener of this.feeLedgersWrittenListeners) {
++        try { listener(); } catch { /* a listener must never break a save */ }
++      }
+     }
+-    if (writeLocalCopy) this.saveJsonData('feeLedgers.json', ledgers);
++    if (writeLocalCopy) this.saveJsonDataDeferred('feeLedgers.json', () => ledgers);
+     if (mongoose.connection.readyState === 1) {
+       try {
+         await this.upsertChangedRecords('feeLedgers', FeeLedgerModel, ledgers);
+@@ -1542,7 +1590,7 @@ class PersistentStorageManager {
+   }
+ 
+   public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[]): void {
+-    // saveFeeLedgers() already writes data/feeLedgers.json (synchronously, before its first await), so no second write here.
++    // saveFeeLedgers() already queues the data/feeLedgers.json write, so no second write here.
+     this.saveFeeLedgers(ledgers).catch((err) => {
+       console.error('[PersistentStorage] Error saving fee ledgers to MongoDB:', err);
+     });
+diff --git a/src/components/fees/StudentFeeProfile.tsx b/src/components/fees/StudentFeeProfile.tsx
+index f1dfae4..1b29e71 100644
+--- a/src/components/fees/StudentFeeProfile.tsx
++++ b/src/components/fees/StudentFeeProfile.tsx
+@@ -1,4 +1,4 @@
+-import React, { useState, useEffect, useMemo, useCallback } from 'react';
++import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+ import {
+   ArrowLeft,
+   Search,
+@@ -48,6 +48,16 @@ interface StudentFeeProfileProps {
+   settings: SchoolSettings;
+ }
+ 
++// Waits for the user to stop typing before the value is used to call the server.
++function useDebouncedValue<T>(value: T, delayMs = 300): T {
++  const [debounced, setDebounced] = useState(value);
++  useEffect(() => {
++    const t = setTimeout(() => setDebounced(value), delayMs);
++    return () => clearTimeout(t);
++  }, [value, delayMs]);
++  return debounced;
++}
++
+ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
+   studentId,
+   onBack,
+@@ -200,18 +210,14 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
+   const refreshData = useCallback(async () => {
+     try {
+       setIsLoadingSummary(true);
+-      await api.getFeeLedgers();
+-      const updatedAllLedgers = api.getFeeLedgersSync(studentId);
+-      setAllLedgers(updatedAllLedgers);
+-
+-      const updatedPayments = await api.fetchFeePayments({ studentId });
+-      setAllPayments(updatedPayments || []);
+-
+-      // Refresh both tabs with fresh server data
+-      await Promise.all([
++      // Only this student's bills and receipts (was: every bill of the whole school), all requests in parallel.
++      const [, updatedPayments] = await Promise.all([
++        api.getFeeLedgers({ studentId }).then(() => setAllLedgers(api.getFeeLedgersSync(studentId))),
++        api.fetchFeePayments({ studentId }),
+         fetchLedgersPaginated(ledgerPagination.page, invoiceFilter, ledgerSearch),
+         fetchPaymentsPaginated(paymentPagination.page, paymentSearch),
+       ]);
++      setAllPayments(updatedPayments || []);
+     } catch (e) {
+       console.warn('Error refreshing student fee profile:', e);
+     } finally {
+@@ -219,25 +225,42 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
+     }
+   }, [studentId, fetchLedgersPaginated, fetchPaymentsPaginated, ledgerPagination.page, invoiceFilter, ledgerSearch, paymentPagination.page, paymentSearch]);
+ 
+-  // Initial load
++  const debouncedLedgerSearch = useDebouncedValue(ledgerSearch);
++  const debouncedPaymentSearch = useDebouncedValue(paymentSearch);
++  const filtersReady = useRef(false);
++
++  // Initial load (the first load already fetches page 1 of both tabs, so the filter effects skip their first run)
+   useEffect(() => {
+-    refreshData();
++    filtersReady.current = false;
++    refreshData().finally(() => {
++      filtersReady.current = true;
++    });
+   }, [studentId]);
+ 
+   // Re-fetch ledger tab when filter or search changes
+   useEffect(() => {
+-    fetchLedgersPaginated(1, invoiceFilter, ledgerSearch);
+-  }, [invoiceFilter, ledgerSearch]);
++    if (!filtersReady.current) return;
++    fetchLedgersPaginated(1, invoiceFilter, debouncedLedgerSearch);
++  }, [invoiceFilter, debouncedLedgerSearch]);
+ 
+   // Re-fetch payments tab when search changes
+   useEffect(() => {
+-    fetchPaymentsPaginated(1, paymentSearch);
+-  }, [paymentSearch]);
+-
+-  // Real-time listener for live fee and payment sync
+-  useRealtimeListener(['FEE_LEDGER', 'FEE_PAYMENT', 'STUDENT'], () => {
+-    refreshData();
+-  });
++    if (!filtersReady.current) return;
++    fetchPaymentsPaginated(1, debouncedPaymentSearch);
++  }, [debouncedPaymentSearch]);
++
++  // Real-time listener for live fee and payment sync: several events in a row (a payment sends a few) refresh once
++  const refreshRef = useRef(refreshData);
++  refreshRef.current = refreshData;
++  const realtimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
++  const onRealtimeFeeChange = useCallback(() => {
++    if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
++    realtimeTimer.current = setTimeout(() => refreshRef.current(), 400);
++  }, []);
++  useEffect(() => () => {
++    if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
++  }, []);
++  useRealtimeListener(['FEE_LEDGER', 'FEE_PAYMENT', 'STUDENT'], onRealtimeFeeChange);
+ 
+   // Calculate Financial Summaries dynamically from real MongoDB allLedgers
+   const financialSummary = useMemo(() => {
+@@ -247,7 +270,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
+     let overdue = 0;
+     let currentMonthDue = 0;
+ 
+-    const todayStr = new Date().toISOString().substring(0, 10);
++    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+     const currentMonthLabel = new Date().toLocaleDateString('en-US', {
+       month: 'long',
+       year: 'numeric',
+@@ -1051,8 +1074,20 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
+         initialSelectedLedger={selectedLedgerForPayment}
+         initialPayFull={isPayFullMode}
+         onPaymentSuccess={(payment, updatedLedger) => {
++          // Show the result at once from the server's response (the api cache already holds the new bills);
++          // the full refresh below runs once, in the background.
+           setReceiptToPrint(payment);
+-          refreshData();
++          const freshLedgers = api.getFeeLedgersSync(studentId);
++          const byId = new Map(freshLedgers.map((l) => [l.id, l] as const));
++          setAllLedgers(freshLedgers);
++          setLedgerRows((rows) => rows.map((r) => byId.get(r.id) ?? r));
++          setAllPayments((prev) => (prev.some((p) => p.id === payment.id) ? prev : [payment, ...prev]));
++          if (paymentPagination.page === 1 && !paymentSearch.trim()) {
++            setPaymentRows((rows) =>
++              rows.some((p) => p.id === payment.id) ? rows : [payment, ...rows].slice(0, paymentPagination.limit)
++            );
++          }
++          onRealtimeFeeChange();
+           setNotification(
+             `Payment of ₹${Number(payment.amount).toLocaleString(
+               'en-IN'
+diff --git a/src/components/modals/CollectPaymentModal.tsx b/src/components/modals/CollectPaymentModal.tsx
+index e17e741..298a7e5 100644
+--- a/src/components/modals/CollectPaymentModal.tsx
++++ b/src/components/modals/CollectPaymentModal.tsx
+@@ -18,6 +18,8 @@ interface CollectPaymentModalProps {
+ 
+ type Method = 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE';
+ const ALL = 'ALL_FULL_DUE';
++// School date (IST). toISOString() is UTC, so it shows yesterday between 12:00 and 5:30 AM.
++const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+ 
+ const METHODS: { id: Method; label: string; refLabel: string; refPlaceholder: string }[] = [
+   { id: 'CASH', label: 'Cash', refLabel: '', refPlaceholder: '' },
+@@ -79,7 +81,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
+   const [amountTouched, setAmountTouched] = useState(false);
+   const [method, setMethod] = useState<Method>('CASH');
+   const [reference, setReference] = useState('');
+-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().substring(0, 10));
++  const [paymentDate, setPaymentDate] = useState(() => todayIst());
+   const [collectedBy, setCollectedBy] = useState<string>(() => getStoredUser()?.name || '');
+   const [remarks, setRemarks] = useState('');
+   const [submitting, setSubmitting] = useState(false);
+@@ -96,7 +98,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
+     setReference('');
+     setRemarks('');
+     setError(null);
+-    setPaymentDate(new Date().toISOString().substring(0, 10));
++    setPaymentDate(todayIst());
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [isOpen, initialPayFull, initialSelectedLedger?.id]);
+ 
+@@ -441,7 +443,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
+                     id="cp-date"
+                     type="date"
+                     required
+-                    max={new Date().toISOString().substring(0, 10)}
++                    max={todayIst()}
+                     value={paymentDate}
+                     onChange={(e) => setPaymentDate(e.target.value)}
+                     className={inputCls}
+diff --git a/src/services/api.ts b/src/services/api.ts
+index 9920af8..c61a9c5 100644
+--- a/src/services/api.ts
++++ b/src/services/api.ts
+@@ -6944,14 +6944,30 @@ class SchoolApiService {
+       if (pIdx !== -1) this.cache.feePayments[pIdx] = paymentObj;
+       else this.cache.feePayments = [paymentObj, ...(this.cache.feePayments || [])];
+       this.persist();
+-      this.getFeeLedgers().catch(() => {});
+-      if (data.ledger?.studentId) this.fetchFeePayments({ studentId: data.ledger.studentId }).catch(() => {});
+       return { success: true, ledger: data.ledger, payment: paymentObj, receipt: paymentObj };
+     } catch {
+       return { success: false, error: 'Could not reach the server, so the payment was not recorded. Check the internet connection and try again.' };
+     }
+   }
+ 
++  // Puts the bills and receipts a payment response returned into the cache. The server already sends the final
++  // state, so nothing needs to be downloaded again (it used to re-download every bill of the school).
++  private mergePaymentResultIntoCache(ledgers: FeeLedgerEntry[] = [], payments: FeePayment[] = []): void {
++    if (ledgers.length > 0) {
++      const byId = new Map(ledgers.filter((l) => l && l.id).map((l) => [l.id, l] as const));
++      const current = (this.cache.feeLedgers || []).map((l) => byId.get(l.id) ?? l);
++      const known = new Set(current.map((l) => l.id));
++      for (const l of byId.values()) if (!known.has(l.id)) current.unshift(l);
++      this.cache.feeLedgers = current;
++    }
++    if (payments.length > 0) {
++      const have = new Set((this.cache.feePayments || []).map((p) => p.id));
++      const fresh = payments.filter((p) => p && p.id && !have.has(p.id));
++      if (fresh.length > 0) this.cache.feePayments = [...fresh, ...(this.cache.feePayments || [])];
++    }
++    this.persist();
++  }
++
+   public async getStudentFeeOverview(studentId: string): Promise<{
+     success: boolean;
+     student: Student | null;
+@@ -7232,9 +7248,10 @@ class SchoolApiService {
+     if (!res.ok || !data) {
+       throw new Error(data?.error || data?.message || `Payment was not saved (error ${res.status}). Nothing was recorded.`);
+     }
+-    await this.getFeeLedgers();
+-    await this.syncWithServer({ force: true });
+-    await this.fetchFeePayments({ studentId }).catch(() => {});
++    this.mergePaymentResultIntoCache(
++      Array.isArray(data.ledgers) ? data.ledgers : [],
++      [data.payment, data.receipt, ...(Array.isArray(data.receipts) ? data.receipts : [])].filter(Boolean) as FeePayment[]
++    );
+     return data;
+   }
+ 

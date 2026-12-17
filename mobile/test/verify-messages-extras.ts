@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import { join } from 'node:path';
-import { EMERGENCY_ROLES, classLabel } from '../src/utils/messagesRules';
+import { EMERGENCY_ROLES, classLabel, splitChatContacts } from '../src/utils/messagesRules';
 import { getAuthorizedModulesForUser, getDoMoreGridModules } from '../src/utils/rbac';
 
 let fail = 0;
@@ -48,7 +48,9 @@ const tm: any = { id: 'tm1', role: 'TRANSPORT_MANAGER', permissions: [] };
 check('Transport manager can open Messages', getAuthorizedModulesForUser(tm).some((m) => m.id === 'messages'));
 check('Transport manager home grid has Messages', getDoMoreGridModules(tm).some((m) => m.id === 'messages'));
 check('Accountant grid is unchanged (no Messages tile)', !getDoMoreGridModules({ id: 'a1', role: 'ACCOUNTANT', permissions: [] } as any).some((m) => m.id === 'messages'));
-check('Parent chat screen lists hostel and transport contacts', read('src', 'parent', 'screens', 'ParentChatScreen.tsx').includes("c.group === 'HOSTEL'") && read('src', 'parent', 'screens', 'ParentChatScreen.tsx').includes("c.group === 'TRANSPORT'"));
+const chatGroups = splitChatContacts([{ staffId: 'w', group: 'HOSTEL' }, { staffId: 't', group: 'TRANSPORT' }]);
+const chatScreen = read('src', 'parent', 'screens', 'ParentChatScreen.tsx');
+check('Parent chat screen lists hostel and transport contacts', chatGroups.hostel.length === 1 && chatGroups.transport.length === 1 && chatScreen.includes('hostel.map(renderRow)') && chatScreen.includes('transport.map(renderRow)'));
 
 console.log(fail ? `\n${fail} FAILED` : '\nAll messages checks passed.');
 process.exit(fail ? 1 : 0);

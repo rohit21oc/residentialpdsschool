@@ -190,6 +190,7 @@ import {
   canManageUserAccount,
 } from './src/utils/rbac.ts';
 import { migrateTeachingFields, normalizeQualifiedClassSections, qualifiedClassNames, qualifiedSectionsForClass, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
+import { hasPickedSections, isOffRollStaff, isSameAcademicSession, parseClassSection } from './server/services/teachingAssignmentRules.ts';
 import { isNoLoginStaffRole, canMarkStaffAttendance } from './src/constants/staffRoles.ts';
 import { sameSession, inCurrentSession, sessionKey, sessionStartDate } from './src/utils/academicSession.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
@@ -11521,14 +11522,9 @@ async function startServer() {
     let targetSecMatch = 'A';
 
     if (newAssignment) {
-      const parts = newAssignment.trim().split(/[-:]/);
-      const classPart = parts[0].trim();
-      targetSecMatch = parts[1] ? parts[1].trim().toUpperCase() : 'A';
-      targetClassMatch = classes.find(
-        (c) =>
-          c.name.toLowerCase() === classPart.toLowerCase() ||
-          c.id.toLowerCase() === classPart.toLowerCase()
-      );
+      const parsed = parseClassSection(newAssignment, classes);
+      targetSecMatch = parsed?.section || 'A';
+      targetClassMatch = parsed?.cls;
     } else if (updatedStaff.teachingProfile?.isClassTeacher && updatedStaff.teachingProfile?.assignedClassId) {
       targetClassMatch = classes.find(
         (c) =>
@@ -13839,10 +13835,15 @@ async function startServer() {
   }
 
   /**
-   * `opts.actualOnly` leaves out the "classes qualified to teach" step (6): a qualification is not a class the teacher
-   * is actually teaching. Parent chat uses it so parents see only the teachers who really teach their child.
+   * `opts.actualOnly` (parent chat) keeps a "classes qualified to teach" entry (step 6) only when its sections were
+   * picked on the staff form ("the sections this teacher teaches there"). A class with no picked sections is a bare
+   * qualification, not proof that the teacher teaches it.
+   * `opts.academicSession` leaves out timetable periods saved for another academic session.
    */
-  function getTeacherTeachingAssignmentsDetailed(teacher: TeacherStaff, opts?: { actualOnly?: boolean }): TeacherTeachingAssignment[] {
+  function getTeacherTeachingAssignmentsDetailed(
+    teacher: TeacherStaff,
+    opts?: { actualOnly?: boolean; academicSession?: string }
+  ): TeacherTeachingAssignment[] {
     const assignmentsMap = new Map<string, {
       classId: string;
       className: string;
@@ -13853,13 +13854,18 @@ async function startServer() {
 
     const getKey = (cId: string, sec: string) => `${(cId || '').toLowerCase()}__${(sec || 'A').trim().toUpperCase()}`;
 
+    // A blank / missing id never identifies anyone: a staff record without an Employee ID must not match
+    // classes or periods that simply have no teacher recorded.
+    const isMe = (id?: string) => !!id && (id === teacher.id || id === teacher.employeeId);
+
     const ensureEntry = (cId: string, cName: string, sec: string, isClassTeacher: boolean) => {
-      const targetCls = classes.find(
-        (c) =>
-          c.id.toLowerCase() === (cId || '').toLowerCase() ||
-          c.name.toLowerCase() === (cName || '').toLowerCase() ||
-          c.name.toLowerCase() === (cId || '').toLowerCase()
-      );
+      const targetCls =
+        classes.find((c) => c.id.toLowerCase() === (cId || '').toLowerCase()) ||
+        classes.find(
+          (c) =>
+            c.name.toLowerCase() === (cName || '').toLowerCase() ||
+            c.name.toLowerCase() === (cId || '').toLowerCase()
+        );
       if (!targetCls || (targetCls.status || 'ACTIVE') === 'INACTIVE') return null;
 
       const canonicalId = targetCls.id;
@@ -13890,30 +13896,12 @@ async function startServer() {
       return assignmentsMap.get(key)!;
     };
 
-    // 1. Designated Class Teacher Assignment (classTeacherOf e.g. "Class 10-A")
-    if (teacher.classTeacherOf && typeof teacher.classTeacherOf === 'string') {
-      const parts = teacher.classTeacherOf.trim().split(/[-:]/);
-      if (parts.length >= 2) {
-        const classPart = parts[0].trim();
-        const secPart = parts[1].trim();
-        const matched = classes.find(
-          (c) =>
-            c.name.toLowerCase() === classPart.toLowerCase() ||
-            c.id.toLowerCase() === classPart.toLowerCase()
-        );
-        if (matched) {
-          ensureEntry(matched.id, matched.name, secPart, true);
-        }
-      } else {
-        const matched = classes.find(
-          (c) =>
-            c.name.toLowerCase() === teacher.classTeacherOf!.trim().toLowerCase() ||
-            c.id.toLowerCase() === teacher.classTeacherOf!.trim().toLowerCase()
-        );
-        if (matched) {
-          (matched.sections || ['A']).forEach((s) => ensureEntry(matched.id, matched.name, s, true));
-        }
-      }
+    // 1. Designated Class Teacher Assignment (classTeacherOf e.g. "Class 10-A", "Pre-Nursery-A")
+    const incharge = typeof teacher.classTeacherOf === 'string' ? parseClassSection(teacher.classTeacherOf, classes) : null;
+    if (incharge) {
+      (incharge.section ? [incharge.section] : incharge.cls.sections || ['A']).forEach((sec) =>
+        ensureEntry(incharge.cls.id, incharge.cls.name, sec, true)
+      );
     }
 
     // 2. Class / section level classTeacherId
@@ -13922,12 +13910,14 @@ async function startServer() {
       // A class-level incharge covers every section only when no section has its own incharge recorded;
       // otherwise only the sections explicitly assigned to this teacher count.
       const sectionLevelAssigned = Array.isArray(c.detailedSections) && c.detailedSections.some((ds) => !!ds.classTeacherId);
-      if (!sectionLevelAssigned && (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId)) {
+      // When the teacher's own record names the section they are incharge of, the class-level id adds no other section.
+      const ownSectionKnown = incharge?.cls.id === c.id && !!incharge?.section;
+      if (!sectionLevelAssigned && !ownSectionKnown && isMe(c.classTeacherId)) {
         (c.sections || ['A']).forEach((sec) => ensureEntry(c.id, c.name, sec, true));
       }
       if (Array.isArray(c.detailedSections)) {
         for (const ds of c.detailedSections) {
-          if ((ds.classTeacherId === teacher.id || ds.classTeacherId === teacher.employeeId) && (ds.status || 'ACTIVE') !== 'INACTIVE') {
+          if (isMe(ds.classTeacherId) && (ds.status || 'ACTIVE') !== 'INACTIVE') {
             ensureEntry(c.id, c.name, ds.name, true);
           }
         }
@@ -13967,42 +13957,26 @@ async function startServer() {
     // 4. Assigned classes array
     if (Array.isArray(teacher.assignedClasses)) {
       for (const ac of teacher.assignedClasses) {
-        if (!ac || typeof ac !== 'string') continue;
-        const parts = ac.trim().split(/[-:]/);
-        if (parts.length >= 2) {
-          const classPart = parts[0].trim();
-          const secPart = parts[1].trim();
-          const matched = classes.find(
-            (c) =>
-              c.name.toLowerCase() === classPart.toLowerCase() ||
-              c.id.toLowerCase() === classPart.toLowerCase()
-          );
-          if (matched) {
-            const entry = ensureEntry(matched.id, matched.name, secPart, false);
-            const prim = (teacher as any).primarySubject || teacher.teachingProfile?.assignedPrimarySubject;
-            if (entry && prim) {
-              const subMatch = subjects.find(
-                (s) => s.id === prim || s.name.toLowerCase() === prim.toLowerCase()
-              );
-              if (subMatch) entry.subjectsMap.set(subMatch.id, subMatch.name);
-            }
-          }
-        } else {
-          const matched = classes.find(
-            (c) =>
-              c.name.toLowerCase() === ac.trim().toLowerCase() ||
-              c.id.toLowerCase() === ac.trim().toLowerCase()
-          );
-          if (matched) {
-            (matched.sections || ['A']).forEach((sec) => ensureEntry(matched.id, matched.name, sec, false));
-          }
+        const assigned = typeof ac === 'string' ? parseClassSection(ac, classes) : null;
+        if (!assigned) continue;
+        const { cls, section } = assigned;
+        if (!section) {
+          (cls.sections || ['A']).forEach((sec) => ensureEntry(cls.id, cls.name, sec, false));
+          continue;
+        }
+        const entry = ensureEntry(cls.id, cls.name, section, false);
+        const prim = (teacher as any).primarySubject || teacher.teachingProfile?.assignedPrimarySubject;
+        if (entry && prim) {
+          const subMatch = subjects.find((s) => s.id === prim || s.name.toLowerCase() === prim.toLowerCase());
+          if (subMatch) entry.subjectsMap.set(subMatch.id, subMatch.name);
         }
       }
     }
 
     // 5. Timetable slots (Actual teaching assignments scheduled for this teacher)
     for (const slot of timetable) {
-      if (slot.teacherId === teacher.id || slot.teacherId === teacher.employeeId) {
+      if (opts?.academicSession && !isSameAcademicSession(slot.academicSession, opts.academicSession)) continue;
+      if (isMe(slot.teacherId)) {
         const c = classes.find((cls) => cls.id === slot.classId || cls.name === slot.className);
         if (c && (c.status || 'ACTIVE') !== 'INACTIVE' && slot.section) {
           const entry = ensureEntry(c.id, c.name, slot.section, false);
@@ -14020,7 +13994,9 @@ async function startServer() {
     // 6. Classes Qualified to Teach (CBSE levels permitted)
     // Supports teacher.classesQualifiedToTeach (comma-separated string or array),
     // teacher.qualifiedClasses (array), and teacher.teachingProfile?.classesQualifiedToTeach
-    const rawQualified: string[] = opts?.actualOnly ? [] : qualifiedClassNames(teacher as any);
+    const rawQualified: string[] = opts?.actualOnly
+      ? qualifiedClassNames(teacher as any).filter((name) => hasPickedSections(teacher as any, name, classes))
+      : qualifiedClassNames(teacher as any);
 
     const uniqueQualified = Array.from(new Set(rawQualified.filter(Boolean)));
     for (const qClass of uniqueQualified) {
@@ -15913,18 +15889,38 @@ async function startServer() {
     teachersForStudent: (stu) => {
       const sClass = String(stu?.classId || '').toLowerCase();
       const sName = String(stu?.className || '').toLowerCase();
+      const studentClass =
+        classes.find((c) => c.id.toLowerCase() === sClass) ||
+        classes.find((c) => c.name.toLowerCase() === sName || c.name.toLowerCase() === sClass);
       const sSec = String(stu?.section || 'A').trim().toUpperCase();
-      // Teachers who actually teach this child's class and section: class teacher, assigned class, timetable period.
-      // A teacher who is only "qualified to teach" the class is not listed, unless nobody actually teaches it
-      // (e.g. no timetable or assignment saved yet), so the parent is never left with no teacher to write to.
+      const academicSession = schoolSettings.currentAcademicSession || '2026-2027';
+      // Teachers who teach this child's class and section: class teacher, assigned class, timetable period, or sections
+      // picked for the class on the staff form. A bare qualification (no sections picked) is used only when nobody
+      // else is recorded, so the parent is never left with no teacher to write to.
       const collect = (actualOnly: boolean) => {
         const found: Array<{ staff: any; isClassTeacher: boolean; subjects: string[] }> = [];
         for (const t of staff) {
-          if (String((t as any).role || '').toUpperCase() !== 'TEACHER' && !(t as any).teachingProfile) continue;
-          const hit = getTeacherTeachingAssignmentsDetailed(t, { actualOnly }).find(
-            (x) => (x.classId.toLowerCase() === sClass || x.className.toLowerCase() === sName) && x.section.toUpperCase() === sSec
+          // Resigned / inactive staff must not count, or they would suppress the fallback and leave the list empty.
+          if (isOffRollStaff(t)) continue;
+          const hit = getTeacherTeachingAssignmentsDetailed(t, { actualOnly, academicSession }).find(
+            (x) =>
+              (studentClass ? x.classId === studentClass.id : x.className.toLowerCase() === sName) &&
+              x.section.toUpperCase() === sSec
           );
-          if (hit) found.push({ staff: t, isClassTeacher: !!(hit as any).isClassTeacher, subjects: ((hit as any).subjects || []).map((x: any) => x.name).filter(Boolean) });
+          if (!hit) continue;
+          // Principal / Vice Principal etc. who also take a class count; other roles without teaching data do not.
+          const teaches =
+            String((t as any).role || '').toUpperCase() === 'TEACHER' ||
+            !!(t as any).teachingProfile ||
+            !!(t as any).alsoPerformsTeaching ||
+            hit.isClassTeacher ||
+            timetable.some(
+              (slot) =>
+                !!slot.teacherId &&
+                (slot.teacherId === t.id || slot.teacherId === t.employeeId) &&
+                isSameAcademicSession(slot.academicSession, academicSession)
+            );
+          if (teaches) found.push({ staff: t, isClassTeacher: hit.isClassTeacher, subjects: hit.subjects.map((x) => x.name).filter(Boolean) });
         }
         return found;
       };
