@@ -27,7 +27,7 @@ import {
 import type { AcademicClass, TeacherStaff, TimetableSlot, User as UserType, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { isStaffInactive } from '../../constants/staffRoles';
-import { createTimetablePdf } from '../../utils/timetablePdf';
+import { createTimetablePdfReady } from '../../utils/timetablePdf';
 import { printPdfBlob } from '../../utils/attendanceRegisterPdf';
 import { PeriodConfigModal } from '../academics/ClassSectionModals';
 import { useRealtimeListener } from '../../hooks/useRealtime';
@@ -141,7 +141,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
   const [slotPeriod, setSlotPeriod] = useState<number>(1);
   const [slotTeacherId, setSlotTeacherId] = useState<string>(staff[0]?.id || '');
   const [slotSubjectId, setSlotSubjectId] = useState<string>(subjects[0]?.id || '');
-  const [slotRoom, setSlotRoom] = useState<string>('Room 204');
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
 
   // Navigation Guard confirmation modal (when user switches class/section with unsaved changes)
@@ -297,7 +296,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     setSlotPeriod(periodNumber || 1);
     setSlotSubjectId(subjects[0]?.id || '');
     setSlotTeacherId(staff[0]?.id || '');
-    setSlotRoom(`Room ${selectedClass?.name.replace(/[^0-9]/g, '') || '204'}`);
     setConflictWarning(null);
     setIsSlotModalOpen(true);
   };
@@ -309,7 +307,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     setSlotPeriod(Number(slot.periodNumber));
     setSlotSubjectId(slot.subjectId);
     setSlotTeacherId(slot.teacherId);
-    setSlotRoom(slot.roomNumber || 'Room 204');
     setConflictWarning(null);
     setIsSlotModalOpen(true);
   };
@@ -319,7 +316,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     teacherId: string,
     day: string,
     period: number,
-    room: string,
     currentSlotId?: string
   ): string | null => {
     const normDay = api.normalizeDayOfWeek(day);
@@ -330,7 +326,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       dayOfWeek: normDay,
       periodNumber: period,
       teacherId,
-      roomNumber: room,
       classId: selectedClassId,
       section: selectedSection,
       excludeSameClass: true,
@@ -368,7 +363,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       slotTeacherId,
       slotDay,
       slotPeriod,
-      slotRoom,
       editingSlot?.id
     );
 
@@ -391,7 +385,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       subjectName: selectedSubject?.name || 'Subject',
       teacherId: slotTeacherId,
       teacherName: selectedTeacher?.name || 'Faculty',
-      roomNumber: slotRoom.trim() || 'Room 204',
       academicSession,
     };
 
@@ -471,14 +464,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
         draggedSlot.teacherId,
         normTargetDay,
         targetPeriod,
-        draggedSlot.roomNumber || 'Room 204',
         draggedSlot.id
       );
       const conflictB = checkLiveConflict(
         targetSlot.teacherId,
         draggedSlot.dayOfWeek,
         draggedSlot.periodNumber,
-        targetSlot.roomNumber || 'Room 204',
         targetSlot.id
       );
 
@@ -531,7 +522,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
         draggedSlot.teacherId,
         normTargetDay,
         targetPeriod,
-        draggedSlot.roomNumber || 'Room 204',
         draggedSlot.id
       );
 
@@ -663,11 +653,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     });
   };
 
-  // One A4 landscape document drives both Download and Print so they always match.
-  const buildTimetableDoc = () => {
+  // One A4 landscape document drives both Download and Print so they always match. Async because Hindi text needs
+  // the bundled Devanagari font loaded first (only when the timetable actually contains Hindi).
+  const buildTimetableDoc = async () => {
     const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
     if (viewPerspective === 'CLASS') {
-      return createTimetablePdf({
+      return createTimetablePdfReady({
         schoolName,
         heading: `${selectedClass?.name || 'Class'} - Section ${selectedSection} Weekly Timetable`,
         meta: [`Session ${academicSession}`, hasUnsavedChanges ? 'Includes unsaved changes' : ''],
@@ -677,11 +668,11 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
         cellLines: (slot) => [
           slot.subjectName,
           slot.teacherName || staff.find((st) => st.id === slot.teacherId)?.name || '',
-          slot.roomNumber ? `Room ${String(slot.roomNumber).replace(/^room\s*/i, '')}` : '',
+          api.getSlotRoom(slot),
         ],
       });
     }
-    return createTimetablePdf({
+    return createTimetablePdfReady({
       schoolName,
       heading: `Teaching Timetable - ${activeTeacher?.name || 'Teacher'}`,
       meta: [`Session ${academicSession}`, activeTeacher?.designation || ''],
@@ -691,7 +682,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       cellLines: (slot) => [
         slot.subjectName,
         `${slot.className}${slot.section ? ` - ${slot.section}` : ''}`,
-        slot.roomNumber ? `Room ${String(slot.roomNumber).replace(/^room\s*/i, '')}` : '',
+        api.getSlotRoom(slot),
       ],
     });
   };
@@ -705,14 +696,14 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       return;
     }
     try {
-      await printPdfBlob(buildTimetableDoc().output('blob'));
+      await printPdfBlob((await buildTimetableDoc()).output('blob'));
     } catch (err: any) {
       setNotification({ type: 'error', message: err?.message || 'Could not open the print dialog. Allow pop-ups or use Download PDF.' });
     }
   };
 
   // Action: DOWNLOAD PDF
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     if (!timetableHasSlots()) {
       setNotification({ type: 'warning', message: 'There are no timetable slots to export for this selection.' });
       return;
@@ -722,7 +713,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
         viewPerspective === 'CLASS'
           ? `Timetable_${selectedClass?.name || 'Class'}_Sec${selectedSection}_${academicSession}.pdf`
           : `Timetable_${activeTeacher?.name || 'Teacher'}_${academicSession}.pdf`;
-      buildTimetableDoc().save(name.replace(/\s+/g, '_'));
+      (await buildTimetableDoc()).save(name.replace(/\s+/g, '_'));
       setNotification({ type: 'success', message: 'Timetable PDF downloaded.' });
     } catch (err: any) {
       console.error('PDF generation error:', err);
@@ -744,7 +735,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['Day', 'Period', 'Start Time', 'End Time', 'Subject', 'Teacher', 'Room', 'Class', 'Section', 'Session'];
     const rows = slotsToExport.map((slot) =>
-      [slot.dayOfWeek, slot.periodNumber, slot.startTime, slot.endTime, slot.subjectName, slot.teacherName || '', slot.roomNumber || '', slot.className, slot.section, slot.academicSession || academicSession]
+      [slot.dayOfWeek, slot.periodNumber, slot.startTime, slot.endTime, slot.subjectName, slot.teacherName || '', api.getSlotRoom(slot), slot.className, slot.section, slot.academicSession || academicSession]
         .map(cell)
         .join(',')
     );
@@ -1288,7 +1279,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                     </div>
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono">
-                      <span>{slot.roomNumber || 'Room 204'}</span>
+                      <span>{api.getSlotRoom(slot)}</span>
                       <span className="font-bold text-slate-800">
                         {slot.startTime} - {slot.endTime}
                       </span>
@@ -1476,7 +1467,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                               {/* Room & Timing */}
                               <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1.5 pt-1.5 border-t border-blue-100">
                                 <span className="font-semibold text-slate-600">
-                                  {slot.roomNumber || 'Room 204'}
+                                  {api.getSlotRoom(slot)}
                                 </span>
                                 {/* Time from the school-wide period setting (same for every class). */}
                                 <span>{period.startTime || slot.startTime}</span>
@@ -1586,7 +1577,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                       const val = e.target.value;
                       setSlotDay(val);
                       setConflictWarning(
-                        checkLiveConflict(slotTeacherId, val, slotPeriod, slotRoom, editingSlot?.id)
+                        checkLiveConflict(slotTeacherId, val, slotPeriod, editingSlot?.id)
                       );
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-semibold text-slate-900"
@@ -1607,7 +1598,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                       const val = Number(e.target.value);
                       setSlotPeriod(val);
                       setConflictWarning(
-                        checkLiveConflict(slotTeacherId, slotDay, val, slotRoom, editingSlot?.id)
+                        checkLiveConflict(slotTeacherId, slotDay, val, editingSlot?.id)
                       );
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-semibold text-slate-900"
@@ -1656,27 +1647,18 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                   value={slotTeacherId}
                   onChange={(val) => {
                     setSlotTeacherId(val);
-                    setConflictWarning(checkLiveConflict(val, slotDay, slotPeriod, slotRoom, editingSlot?.id));
+                    setConflictWarning(checkLiveConflict(val, slotDay, slotPeriod, editingSlot?.id));
                   }}
                 />
               </div>
 
-              {/* Classroom Input */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Classroom / Room Number</label>
-                <input
-                  type="text"
-                  value={slotRoom}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setSlotRoom(val);
-                    setConflictWarning(
-                      checkLiveConflict(slotTeacherId, slotDay, slotPeriod, val, editingSlot?.id)
-                    );
-                  }}
-                  placeholder="e.g. Room 204 or Physics Lab"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-semibold text-slate-900"
-                />
+              {/* The classroom is not entered per period: it is the room assigned to this section in Academic Structure. */}
+              <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                <span className="font-bold text-slate-700">Classroom: </span>
+                <span className="font-semibold text-slate-900">
+                  {api.getSlotRoom({ classId: selectedClassId, className: selectedClass?.name, section: selectedSection, academicSession })}
+                </span>
+                <span className="block text-[11px] text-slate-500 mt-0.5">Taken from Academic Structure for this class and section.</span>
               </div>
 
               {/* Modal Action Buttons */}
@@ -1839,7 +1821,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                           <div style={{ fontWeight: 'bold' }}>{slot.subjectName}</div>
                           <div style={{ fontSize: '7.5pt', color: '#1e40af' }}>{teacher}</div>
                           <div style={{ fontSize: '7pt', color: '#64748b' }}>
-                            {slot.roomNumber || 'Room 204'}
+                            {api.getSlotRoom(slot)}
                           </div>
                         </td>
                       );

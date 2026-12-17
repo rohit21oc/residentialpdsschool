@@ -9,11 +9,11 @@ import { kolkataDate } from '../../utils/parentFeeSummary';
 import { classSectionLabel } from '../../utils/classLabel';
 import { ParentChildSwitcher, ParentStateBlock } from './ParentChildSwitcher';
 
-/** "204" → "Room 204"; "Room 204" stays as recorded. */
+/** "204" → "Room 204"; "Room 204" and "Not Assigned" stay as they are. */
 const roomLabel = (r?: string) => {
   const v = String(r || '').trim();
   if (!v) return '';
-  return /^room\b/i.test(v) ? v : `Room ${v}`;
+  return /^room\b/i.test(v) || /^not assigned$/i.test(v) ? v : `Room ${v}`;
 };
 
 interface Props {

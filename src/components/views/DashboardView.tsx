@@ -730,7 +730,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <div>
                             <div className="font-bold text-slate-900">{slot.subjectName}</div>
                             <div className="text-[11px] text-slate-500">
-                              Teacher: {slot.teacherName || 'Faculty Assigned'} • Room: {slot.roomNumber || 'Room 101'}
+                              Teacher: {slot.teacherName || 'Faculty Assigned'} • Room: {api.getSlotRoom(slot)}
                             </div>
                           </div>
                         </div>
@@ -1170,7 +1170,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {slot.subjectName} — {slot.className} ({slot.section})
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            Room: {slot.roomNumber || 'Room 101'} • Duration: 45 Minutes
+                            Room: {api.getSlotRoom(slot)} • Duration: 45 Minutes
                           </div>
                         </div>
                       </div>
@@ -2018,7 +2018,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {slot.teacherName || '—'}
                       </td>
                       <td className="p-2 text-right text-slate-500 font-mono">
-                        {slot.roomNumber || '—'}
+                        {api.getSlotRoom(slot)}
                       </td>
                     </tr>
                   ))}

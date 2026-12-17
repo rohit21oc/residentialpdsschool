@@ -21,7 +21,8 @@ const TimetableSlotSchema = new Schema(
     teacherName: { type: String, required: true },
     startTime: { type: String, default: '08:00 AM' },
     endTime: { type: String, default: '08:45 AM' },
-    roomNumber: { type: String, default: 'Room 204' },
+    // Legacy field: the room shown on a timetable comes from Academic Structure (section classroom), see src/utils/sectionRoom.ts.
+    roomNumber: { type: String },
     academicSession: { type: String, index: true },
   },
   {
