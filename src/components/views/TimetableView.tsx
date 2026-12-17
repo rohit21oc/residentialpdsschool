@@ -219,6 +219,21 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
   });
 
   // Handle Class Switch with unsaved changes guard
+  // One dropdown entry per class name. If duplicate records exist, keep the one that
+  // already has timetable slots, then the one belonging to the selected session.
+  const classOptions = (() => {
+    const score = (c: (typeof classes)[number]) =>
+      (api.getTimetable(c.id, undefined, undefined, undefined, academicSession).length > 0 ? 2 : 0) +
+      (c.academicSession === academicSession ? 1 : 0);
+    const byName = new Map<string, (typeof classes)[number]>();
+    classes.forEach((c) => {
+      const key = c.name.trim().replace(/\s+/g, ' ').toLowerCase();
+      const kept = byName.get(key);
+      if (!kept || score(c) > score(kept)) byName.set(key, c);
+    });
+    return Array.from(byName.values());
+  })();
+
   const handleSelectClass = (newClassId: string) => {
     if (newClassId === selectedClassId) return;
     if (hasUnsavedChanges) {
@@ -399,7 +414,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     });
   };
 
-  // Row button: apply one day's full schedule to all working days
+  // Apply one day's full schedule to all working days
   const handleApplyDayToAll = (day: string) => {
     const dayKey = api.normalizeDayOfWeek(day).toLowerCase();
     const sources = currentSlots.filter((s) => api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === dayKey);
@@ -410,6 +425,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     setHasUnsavedChanges(true);
     notifyCopied(added, skipped);
   };
+
+  const [applySourceDay, setApplySourceDay] = useState<string>('');
+  const daysWithSlots = workingDays
+    .map((d) => api.normalizeDayOfWeek(d))
+    .filter((d) => currentSlots.some((s) => api.normalizeDayOfWeek(s.dayOfWeek) === d));
+  const copySourceDay = daysWithSlots.find((d) => d === applySourceDay) || daysWithSlots[0] || '';
 
   // Handle Save inside the Slot Modal (Add or Update)
   const handleModalSaveSlot = (e: React.FormEvent) => {
@@ -1167,7 +1188,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                   {classes.length === 0 ? (
                     <option value="" disabled>No active classes</option>
                   ) : (
-                    classes.map((c) => (
+                    classOptions.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
@@ -1371,6 +1392,29 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                   {selectedClass?.name || 'Class'} - Section {selectedSection}
                 </strong>{' '}
                 ({academicSession})
+                {!isTeacherUser && daysWithSlots.length > 0 && (
+                  <span className="inline-flex items-center gap-2 ml-3 align-middle print:hidden">
+                    <select
+                      aria-label="Day to copy"
+                      value={copySourceDay}
+                      onChange={(e) => setApplySourceDay(e.target.value)}
+                      className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-bold text-slate-800"
+                    >
+                      {daysWithSlots.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyDayToAll(copySourceDay)}
+                      className="px-2.5 py-1 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold whitespace-nowrap"
+                    >
+                      Apply to all days
+                    </button>
+                  </span>
+                )}
               </span>
             ) : (
               <span>
@@ -1425,16 +1469,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
                     {/* Day Column */}
                     <td className="p-3 font-bold text-slate-900 bg-slate-50/70 border-r border-slate-200">
                       {normDay}
-                      {!isTeacherUser && viewPerspective === 'CLASS' &&
-                        currentSlots.some((s) => api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === normDay.toLowerCase()) && (
-                          <button
-                            type="button"
-                            onClick={() => handleApplyDayToAll(normDay)}
-                            className="mt-2 block px-2 py-1 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[10px] font-bold whitespace-nowrap"
-                          >
-                            Apply to all days
-                          </button>
-                        )}
                     </td>
 
                     {/* Period Columns */}
