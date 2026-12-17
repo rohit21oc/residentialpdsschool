@@ -60,6 +60,7 @@ import { getLogoBase64Async } from '../../utils/receiptPdfExporter';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
+import { isAttendanceEligible } from '../../utils/academicSession';
 import { StudentCalendarPicker } from '../attendance/StudentCalendarPicker';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { canMarkStaffAttendance, isStaffInactive } from '../../constants/staffRoles';
@@ -237,6 +238,21 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     }
   }, [selectedClassId, refreshTrigger]);
 
+  // The server's register for the selected class, section and day: it lists only students enrolled in the
+  // current academic session, so students promoted or admitted into a later session never show up here.
+  const [serverRoster, setServerRoster] = useState<{ key: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!selectedClassId) return;
+    let alive = true;
+    const key = `${selectedClassId}|${String(selectedSection || 'A').toUpperCase()}`;
+    void api.fetchAttendanceRoster({ classId: selectedClassId, section: selectedSection || 'A', date: selectedDate }).then((r) => {
+      if (alive) setServerRoster(r ? { key, ids: new Set(r.studentIds) } : null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selectedClassId, selectedSection, selectedDate, refreshTrigger]);
+
   // Students enrolled in selected class & section
   const enrolledStudents = useMemo(() => {
     if (!selectedClassId) return [];
@@ -246,7 +262,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     return api
       .getStudents()
       .filter((s) => {
+        // ACTIVE and enrolled in the current session (a student promoted into a later session is not listed)
         if (s.status && s.status !== 'ACTIVE') return false;
+        if (!isAttendanceEligible(s, api.getActiveAcademicSession().name)) return false;
+        // The server's register wins when it has loaded for this class section.
+        if (serverRoster && serverRoster.key === `${selectedClassId}|${String(selectedSection || 'A').toUpperCase()}` && !serverRoster.ids.has(s.id)) return false;
         const classMatch =
           s.classId === selectedClassId ||
           (targetClassName &&
@@ -264,7 +284,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
         }
         return (a.name || '').localeCompare(b.name || '');
       });
-  }, [selectedClassId, selectedSection, availableClasses, refreshTrigger]);
+  }, [selectedClassId, selectedSection, availableClasses, refreshTrigger, serverRoster]);
 
   // Local student attendance status map for Mark Daily
   const [studentStatusMap, setStudentStatusMap] = useState<

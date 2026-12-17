@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, GraduationCap, ArrowRight, BookOpen, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { AcademicClass, Student } from '../../types';
 import { api } from '../../services/api';
+import { defaultPromotionSession, promotionSessionOptions, sameSession } from '../../utils/academicSession';
 
 interface PromoteClassModalProps {
   isOpen: boolean;
@@ -17,11 +18,6 @@ interface PromoteClassModalProps {
 type PromoteResult = Awaited<ReturnType<typeof api.promoteStudentsAsync>>;
 
 const inr = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN')}`;
-
-function nextSession(session?: string): string {
-  const m = String(session || '').match(/^(\d{4})\s*-\s*(\d{4})$/);
-  return m ? `${Number(m[1]) + 1}-${Number(m[2]) + 1}` : session || '';
-}
 
 const byRoll = (a: Student, b: Student) =>
   (parseInt(a.rollNumber || '', 10) || 9999) - (parseInt(b.rollNumber || '', 10) || 9999) || a.name.localeCompare(b.name);
@@ -44,7 +40,15 @@ export const PromoteClassModal: React.FC<PromoteClassModalProps> = ({
   const [fromSection, setFromSection] = useState<string>('ALL');
   const [toClassId, setToClassId] = useState<string>('');
   const [toSection, setToSection] = useState<string>('SAME');
-  const [targetSession, setTargetSession] = useState<string>(nextSession(currentSession));
+  const [targetSession, setTargetSession] = useState<string>('');
+  // Sessions created in Academics (never typed by hand). Reloaded from the server each time the modal opens.
+  const [sessionsVersion, setSessionsVersion] = useState(0);
+  const current = currentSession || api.getActiveAcademicSession()?.name || '';
+  const sessionOptions = useMemo(
+    () => promotionSessionOptions(api.getAcademicSessions(), current),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [current, sessionsVersion, isOpen]
+  );
   const [chargeBooks, setChargeBooks] = useState<boolean>(true);
   const [booksFee, setBooksFee] = useState<number>(0);
   const [booksTouched, setBooksTouched] = useState<boolean>(false);
@@ -69,12 +73,23 @@ export const PromoteClassModal: React.FC<PromoteClassModalProps> = ({
     setFromSection('ALL');
     setToClassId(nextClassOf(start)?.id || '');
     setToSection('SAME');
-    setTargetSession(nextSession(currentSession));
+    setTargetSession(defaultPromotionSession(promotionSessionOptions(api.getAcademicSessions(), current), current));
     setChargeBooks(true);
     setBooksTouched(false);
     setRemark('');
     setErrorMsg(null);
     setResult(null);
+    let alive = true;
+    void api.refreshAcademicSessions().then((fresh) => {
+      if (!alive || !fresh) return;
+      setSessionsVersion((v) => v + 1);
+      const opts = promotionSessionOptions(api.getAcademicSessions(), current);
+      // Keep the office's choice when it is still valid; otherwise offer the next session.
+      setTargetSession((prev) => (opts.some((o) => sameSession(o.name, prev)) ? prev : defaultPromotionSession(opts, current)));
+    });
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -139,7 +154,16 @@ export const PromoteClassModal: React.FC<PromoteClassModalProps> = ({
     if (!fromClass) return setErrorMsg('Choose the class to promote from.');
     if (!toClass) return setErrorMsg('Choose the class to promote to.');
     if (toClass.id === fromClass.id) return setErrorMsg('The new class must be different from the current class.');
-    if (!/^\d{4}-\d{4}$/.test(targetSession.trim())) return setErrorMsg('Enter the new session like 2027-2028.');
+    if (!targetSession.trim()) {
+      return setErrorMsg(
+        sessionOptions.length === 0
+          ? 'No session is available to promote into. Create the new session in Academics first.'
+          : 'Choose the new session.'
+      );
+    }
+    // Validate against the sessions created in Academics before anything is sent (the server checks again).
+    const chosen = sessionOptions.find((o) => sameSession(o.name, targetSession));
+    if (!chosen) return setErrorMsg(`Session ${targetSession.trim()} is not created in Academics. Pick one from the list.`);
     if (selectedCount === 0) return setErrorMsg('Tick at least one student.');
 
     setIsSubmitting(true);
@@ -147,7 +171,7 @@ export const PromoteClassModal: React.FC<PromoteClassModalProps> = ({
       studentIds: classStudents.filter((s) => selectedIds.has(s.id)).map((s) => s.id),
       toClassId: toClass.id,
       toSection,
-      targetSession: targetSession.trim(),
+      targetSession: chosen.name,
       remark: remark.trim() || undefined,
       chargeBooksFee: chargeBooks,
       booksFee: chargeBooks ? booksFee : undefined,
@@ -312,13 +336,29 @@ export const PromoteClassModal: React.FC<PromoteClassModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">New session *</label>
-                <input
-                  type="text"
+                <select
                   value={targetSession}
                   onChange={(e) => setTargetSession(e.target.value)}
-                  placeholder="2027-2028"
                   className={inputCls}
-                />
+                  aria-label="New session"
+                >
+                  {sessionOptions.length === 0 ? (
+                    <option value="">No session created in Academics</option>
+                  ) : (
+                    <>
+                      {!targetSession && <option value="">Select session</option>}
+                      {sessionOptions.map((o) => (
+                        <option key={o.name} value={o.name}>
+                          {o.name}
+                          {sameSession(o.name, current) ? ' (current)' : ''}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </select>
+                {sessionOptions.length === 0 && (
+                  <p className="mt-1 text-xs text-amber-700">Create the new session in Academics first, then promote.</p>
+                )}
               </div>
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Remark (optional)</label>
@@ -425,7 +465,7 @@ export const PromoteClassModal: React.FC<PromoteClassModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting || selectedCount === 0 || !toClass}
+                disabled={isSubmitting || selectedCount === 0 || !toClass || !targetSession}
                 className="px-5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:bg-blue-300 text-white font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5"
               >
                 <GraduationCap className="w-4 h-4" />
