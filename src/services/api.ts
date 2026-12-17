@@ -5774,7 +5774,7 @@ class SchoolApiService {
         subjectName: subj?.name || s.subjectName || 'Subject',
         teacherId: s.teacherId,
         teacherName: s.teacherName || staffMember?.name || 'Assigned Faculty',
-        roomNumber: s.roomNumber?.trim() || 'Room 204',
+        roomNumber: s.roomNumber?.trim() || undefined,
       };
     });
 
