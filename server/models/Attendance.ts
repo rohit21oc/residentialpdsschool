@@ -19,6 +19,10 @@ const AttendanceSchema = new Schema(
     markedBy: { type: String, ref: 'Staff' },
     markedAt: { type: String },
     academicSession: { type: String, index: true },
+    // Set when an approved leave wrote this row: the leave, and what the day was marked before (kept, never lost).
+    leaveId: { type: String },
+    previousStatus: { type: String },
+    previousRemarks: { type: String },
   },
   {
     timestamps: true,
@@ -49,6 +53,9 @@ const StaffAttendanceSchema = new Schema(
     remarks: { type: String },
     markedBy: { type: String },
     academicSession: { type: String, index: true },
+    leaveId: { type: String },
+    previousStatus: { type: String },
+    previousRemarks: { type: String },
   },
   {
     timestamps: true,

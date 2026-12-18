@@ -51,6 +51,8 @@
     "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
     "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",
     "verify:homework-api": "node scripts/verify-homework-api.mjs",
+    "verify:homework-lifecycle": "tsx scripts/verify-homework-lifecycle.ts && tsx scripts/verify-homework-query.ts",
+    "verify:leave-attendance": "tsx scripts/verify-leave-attendance.ts",
     "verify:attendance-api": "node scripts/verify-attendance-unmarked-api.mjs",
     "verify:attendance-roster": "tsx scripts/verify-attendance-roster.ts",
     "verify:attendance-roster-api": "node scripts/verify-attendance-roster-api.mjs",

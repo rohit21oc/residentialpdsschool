@@ -931,6 +931,10 @@ export interface AttendanceRecord {
   markedBy?: string;
   markedAt?: string;
   academicSession?: string;
+  /** Set when an approved leave wrote this row, with what the day was marked before. */
+  leaveId?: string;
+  previousStatus?: string;
+  previousRemarks?: string;
 }
 
 export interface StaffAttendanceRecord {
@@ -946,6 +950,9 @@ export interface StaffAttendanceRecord {
   remarks?: string;
   markedBy?: string;
   academicSession?: string;
+  leaveId?: string;
+  previousStatus?: string;
+  previousRemarks?: string;
 }
 
 export interface FeeStructure {
@@ -1248,6 +1255,10 @@ export interface Homework {
   archived?: boolean;
   archivedAt?: string;
   archivedBy?: string;
+  /** Worked out by the server: ACTIVE, DUE_TODAY, or ARCHIVED (archived by hand or past 5:00 PM on the due date). */
+  state?: 'ACTIVE' | 'DUE_TODAY' | 'ARCHIVED';
+  /** For archived homework: the date it is removed automatically (30 days after it was archived). */
+  autoDeleteOn?: string;
 }
 
 export interface HomeworkSummary {
