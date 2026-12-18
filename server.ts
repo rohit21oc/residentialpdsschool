@@ -11,6 +11,13 @@ import { fileURLToPath } from 'url';
 
 const appDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
 
+// STANDBY_MODE=true is set ONLY on the backup deployment (Render). The standby shares the same MongoDB as the main
+// server (MilesWeb), so it must not run the scheduled jobs that the main server already runs (monthly fees, salary,
+// PhonePe reconcile). When MilesWeb is down, set STANDBY_MODE=false (or remove it) on Render to promote it to primary.
+// Unset on MilesWeb = behaviour is exactly as before.
+const STANDBY_MODE = String(process.env.STANDBY_MODE || '').trim().toLowerCase() === 'true';
+if (STANDBY_MODE) console.log('[Startup] STANDBY_MODE is ON: scheduled background jobs are disabled on this server.');
+
 // Ensure Node preferentially resolves IPv4 addresses to prevent ENETUNREACH on Cloud hosts/Docker
 if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
   try {
@@ -2098,7 +2105,7 @@ async function startServer() {
     );
 
     // Automatically recover missed payrolls and generate salary for completed months in background
-    runAutomatedMonthlySalaryGeneration().catch((schedErr) => {
+    if (!STANDBY_MODE) runAutomatedMonthlySalaryGeneration().catch((schedErr) => {
       console.error('[School ERP Server] Startup Automated Salary Engine warning:', schedErr);
     });
   } catch (err) {
@@ -18802,7 +18809,7 @@ async function startServer() {
   // PERF: this walks every student and every month and used to run BEFORE the server started listening, so on
   // shared hosting (where the app is restarted after idle) the first parent waited for it. It now runs a few
   // seconds after the port is open; the hourly timer and every ledger write run it again as before.
-  setTimeout(() => {
+  if (!STANDBY_MODE) setTimeout(() => {
     try {
       const initEngineRes = timed('startup fee engine', () => runAutomatedMonthlyFeeGeneration(), 200);
       const auditRes = timed('startup fee audit', () => auditAndReconcileFeeLedgers(), 200);
@@ -18815,7 +18822,7 @@ async function startServer() {
   }, 8000);
 
   // Schedule hourly recurring execution of fee generation & late fee checks
-  setInterval(() => {
+  if (!STANDBY_MODE) setInterval(() => {
     try {
       runFeeEngineNow();
       runAutomatedMonthlySalaryGeneration();
@@ -21336,9 +21343,11 @@ async function startServer() {
       } catch { /* try again next sweep */ }
     }
   };
-  const sweepTimer = setInterval(() => { reconcileSweep().catch(() => undefined); }, 5 * 60 * 1000);
-  if (typeof (sweepTimer as any).unref === 'function') (sweepTimer as any).unref();
-  setTimeout(() => { reconcileSweep().catch(() => undefined); }, 60 * 1000);
+  if (!STANDBY_MODE) {
+    const sweepTimer = setInterval(() => { reconcileSweep().catch(() => undefined); }, 5 * 60 * 1000);
+    if (typeof (sweepTimer as any).unref === 'function') (sweepTimer as any).unref();
+    setTimeout(() => { reconcileSweep().catch(() => undefined); }, 60 * 1000);
+  }
 
   function escapeHtml(str: string): string {
     return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
