@@ -1,4 +1,5 @@
 import { qualifiedSectionsForClass } from '../../utils/teacherSubjects';
+import { dedupeClassesForDisplay, studentsOfClass } from '../../utils/classDisplay';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   AlertCircle,
@@ -233,7 +234,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
     }));
   }, [isTeacher, currentTeacher, classes]);
 
-  const visibleClasses = useMemo(() => {
+  const scopedClasses = useMemo(() => {
     if (!isTeacher || !teacherAssignments) return classes;
     const assignedIds = new Set(teacherAssignments.map((a) => a.classId.toLowerCase()));
     return classes
@@ -250,6 +251,13 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
         };
       });
   }, [classes, isTeacher, teacherAssignments]);
+
+  // A class saved twice (same id or same name, e.g. two "Class 7") is listed once. Display only: nothing is
+  // deleted, and students saved under the hidden copy are still counted with the class that is shown.
+  const { classes: visibleClasses, idsByClass } = useMemo(
+    () => dedupeClassesForDisplay(scopedClasses, students),
+    [scopedClasses, students]
+  );
 
   const visibleSubjects = useMemo(() => {
     if (!isTeacher || !currentTeacher || !teacherAssignments) return subjects;
@@ -471,8 +479,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   // Calculate enrolled metrics for current class
   const classStudents = useMemo(() => {
     if (!selectedClass) return [];
-    return students.filter((s) => s.classId === selectedClass.id);
-  }, [students, selectedClass]);
+    return studentsOfClass(students, selectedClass.id, idsByClass);
+  }, [students, selectedClass, idsByClass]);
 
   // Filtered Subjects List
   const filteredSubjects = useMemo(() => {
@@ -615,7 +623,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                 </div>
               ) : (
                 visibleClasses.map((cls) => {
-                const count = students.filter((s) => s.classId === cls.id).length;
+                const count = studentsOfClass(students, cls.id, idsByClass).length;
                 const isSelected = selectedClass?.id === cls.id;
                 const totalCap = (cls.detailedSections || []).reduce(
                   (acc, s) => acc + (s.maxCapacity || cls.maxCapacity || 40),
