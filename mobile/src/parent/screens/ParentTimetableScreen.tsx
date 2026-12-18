@@ -1,25 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { TH, FONT } from '../../theme/teacherHome';
-import { T } from '../../components/teacher-home/T';
 import { Card, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
 import { useChildData, useParentChildren, NoActiveChild } from '../ParentChildContext';
-import { ChoiceRow, ParentHeader, Screen, SkeletonList, SPACE, StateBlock } from '../ui';
-import { classSectionLabel, roomLabel, timetableForChild, todayWeekDay, WEEK_DAYS, WeekDay } from '../../utils/parentRules';
+import { ChoiceRow, ParentHeader, Screen, SkeletonList, StateBlock } from '../ui';
+import { classSectionLabel, timetableForChild, todayWeekDay, WEEK_DAYS, WeekDay } from '../../utils/parentRules';
+import { DayScheduleRows } from '../../components/timetable/DayScheduleRows';
+import { buildDaySchedule, periodsFromSlots } from '../../utils/timetableRules';
+import type { TimetablePeriod, TimetableSlot } from '../../types';
 
 export const ParentTimetableScreen: React.FC<{ onBack: () => void; onOpenChildren: () => void; session?: string }> = ({ onBack, onOpenChildren, session }) => {
   const { activeChild } = useParentChildren();
   const today = todayWeekDay();
   const [day, setDay] = useState<WeekDay>(today || 'Monday');
 
-  const slots = useChildData(async (c) => {
-    const r = await apiService.getTimetables({ classId: c.classId, section: c.section });
-    return { ok: r.ok, status: r.status, error: r.error, data: r.data };
-  });
+  // Slots and the period list configured in the Web ERP travel together: names, order, breaks come from the ERP.
+  const slots = useChildData<{ slots: TimetableSlot[]; periods: TimetablePeriod[] }>(async (c, { fresh }) => {
+    const [r, p] = await Promise.all([
+      apiService.getTimetables({ classId: c.classId, section: c.section, academicSession: session }),
+      apiService.getTimetablePeriods({ skipCache: fresh }),
+    ]);
+    return { ok: r.ok, status: r.status, error: r.error, data: { slots: r.data, periods: p.ok ? p.data : [] } };
+  }, session || '');
 
-  const week = useMemo(() => (activeChild && slots.data ? timetableForChild(slots.data as any[], activeChild, session) : null), [slots.data, activeChild?.id, session]);
-  const daySlots = week?.days.find((d) => d.day === day)?.slots || [];
+  const week = useMemo(() => (activeChild && slots.data ? timetableForChild(slots.data.slots as any[], activeChild, session) : null), [slots.data, activeChild?.id, session]);
+  const daySlots = (week?.days.find((d) => d.day === day)?.slots || []) as TimetableSlot[];
+  const periods = slots.data && slots.data.periods.length > 0 ? slots.data.periods : periodsFromSlots(slots.data?.slots || []);
+  const rows = buildDaySchedule(periods, daySlots);
 
   return (
     <Screen header={<ParentHeader title="Timetable" onBack={onBack} child={activeChild} onPressChild={onOpenChildren} />} refreshing={slots.refreshing} onRefresh={slots.refresh}>
@@ -39,45 +45,15 @@ export const ParentTimetableScreen: React.FC<{ onBack: () => void; onOpenChildre
             value={day}
             onChange={(v) => setDay(v as WeekDay)}
           />
-          <Card gap={0}>
-            {daySlots.length === 0 ? (
+          {daySlots.length === 0 ? (
+            <Card gap={0}>
               <CardMessage text={`No periods on ${day}.`} />
-            ) : (
-              daySlots.map((s, i) => (
-                <View key={s.id || `${day}-${i}`} style={[styles.row, i > 0 && styles.rowBorder]}>
-                  <View style={styles.period}>
-                    <T style={styles.periodNo}>P{s.periodNumber ?? s.period}</T>
-                    {!!s.startTime && (
-                      <T style={styles.time}>
-                        {s.startTime}
-                        {s.endTime ? `\n${s.endTime}` : ''}
-                      </T>
-                    )}
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <T style={styles.subject} numberOfLines={2}>
-                      {s.subjectName || 'Subject not recorded'}
-                    </T>
-                    <T style={styles.meta} numberOfLines={2}>
-                      {[s.teacherName, roomLabel(s.roomNumber)].filter(Boolean).join(' · ')}
-                    </T>
-                  </View>
-                </View>
-              ))
-            )}
-          </Card>
+            </Card>
+          ) : (
+            <DayScheduleRows rows={rows} showFree />
+          )}
         </>
       )}
     </Screen>
   );
 };
-
-const styles = StyleSheet.create({
-  row: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: SPACE.md, paddingVertical: SPACE.sm },
-  rowBorder: { borderTopWidth: 1, borderTopColor: TH.border },
-  period: { width: 64, alignItems: 'flex-start' },
-  periodNo: { fontFamily: FONT.bold, fontSize: 14, color: TH.royal },
-  time: { fontFamily: FONT.regular, fontSize: 11, lineHeight: 15, color: TH.muted },
-  subject: { fontFamily: FONT.semibold, fontSize: 15, color: TH.ink },
-  meta: { fontFamily: FONT.regular, fontSize: 12, color: TH.muted },
-});

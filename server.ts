@@ -37,6 +37,7 @@ import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
 import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt, buildLlmsTxt } from './src/utils/seo.ts';
 import { validateExamSchedule } from './src/utils/examSchedule.ts';
 import { withSectionRooms } from './src/utils/sectionRoom.ts';
+import { dedupeTimetableSlots, periodOrderMap, slotDay, withPeriodNames } from './src/utils/timetableRules.ts';
 import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
 import {
   AttendanceRecord,
@@ -256,6 +257,17 @@ const mockR2StorageBucket = new Map<string, { data: Buffer; contentType: string 
 
 let timetable: TimetableSlot[] = [];
 let timetablePeriods: TimetablePeriodConfig[] = [];
+
+/**
+ * Slots for a day/week view: current session only, one row per class + section + day + period, in the order of the
+ * periods configured in the ERP, each carrying the configured `periodName` (response only, never stored).
+ */
+function timetableForDisplay(rows: TimetableSlot[], session?: string): any[] {
+  const order = periodOrderMap(timetablePeriods);
+  const at = (s: any) => order.get(Number(s.periodNumber ?? s.period)) ?? 1000 + Number(s.periodNumber ?? s.period);
+  const unique = dedupeTimetableSlots(rows, { session }).slots;
+  return withPeriodNames(unique, timetablePeriods).sort((a: any, b: any) => at(a) - at(b));
+}
 let attendance: AttendanceRecord[] = [];
 let staffAttendance: StaffAttendanceRecord[] = [];
 let staffLeaves: StaffLeave[] = [];
@@ -8070,9 +8082,10 @@ async function startServer() {
       (sum, c) => sum + (c.detailedSections?.filter((s) => s.status === 'ACTIVE').length || c.sections?.length || 1),
       0
     );
-    const todayTimetableSlots = timetable
-      .filter((t) => (t.dayOfWeek || '').toLowerCase() === todayDay.toLowerCase())
-      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+    const todayTimetableSlots = timetableForDisplay(
+      timetable.filter((t) => slotDay(t).toLowerCase() === todayDay.toLowerCase()),
+      schoolSettings.currentAcademicSession || '2026-2027'
+    );
 
     // 7. UPCOMING EXAMINATIONS (Strictly with valid future/current dates and published status)
     const seenExamNames = new Set<string>();
@@ -13388,6 +13401,18 @@ async function startServer() {
     return false;
   }
 
+  /**
+   * Drops duplicate rows (same class + section + day + period + session) from the in-memory timetable and
+   * returns the ids of the rows dropped, so the caller can delete them from the database as well.
+   */
+  function healDuplicateTimetableSlots(): string[] {
+    const { slots, removed } = dedupeTimetableSlots(timetable);
+    if (removed.length === 0) return [];
+    timetable = slots;
+    const keep = new Set(slots.map((s) => s.id));
+    return removed.map((s) => s.id).filter((id) => !!id && !keep.has(id));
+  }
+
   function normalizeDayOfWeek(day: string): string {
     if (!day) return 'Monday';
     const clean = day.trim().toLowerCase();
@@ -13414,7 +13439,12 @@ async function startServer() {
       normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === day &&
       Number(t.periodNumber || t.period) === period;
     const classClash = candidate.classId
-      ? timetable.find((t) => sameCell(t) && t.classId === candidate.classId && String(t.section || '') === String(candidate.section || ''))
+      ? timetable.find(
+          (t) =>
+            sameCell(t) &&
+            t.classId === candidate.classId &&
+            String(t.section || '').trim().toUpperCase() === String(candidate.section || '').trim().toUpperCase()
+        )
       : undefined;
     if (classClash) {
       return {
@@ -13528,6 +13558,8 @@ async function startServer() {
       });
     }
     // The room is the classroom assigned to the section in Academic Structure, not a value stored on the period.
+    // One row per class + section + day + period (+ session). A duplicate row in the database is never sent out.
+    result = dedupeTimetableSlots(result, { session: academicSession ? String(academicSession) : undefined }).slots;
     res.json(withSectionRooms(classes, result));
   });
 
@@ -13536,6 +13568,7 @@ async function startServer() {
     requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
+      await refreshTimetableFromDb();
       const newSlot = req.body;
       const normDay = normalizeDayOfWeek(newSlot.dayOfWeek || newSlot.day || 'Monday');
       const periodNum = Number(newSlot.periodNumber !== undefined ? newSlot.periodNumber : newSlot.period || 1);
@@ -13577,6 +13610,7 @@ async function startServer() {
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
+      await refreshTimetableFromDb();
       const idx = timetable.findIndex((t) => t.id === id);
       if (idx !== -1) {
         const normDay = req.body.dayOfWeek || req.body.day ? normalizeDayOfWeek(req.body.dayOfWeek || req.body.day) : timetable[idx].dayOfWeek;
@@ -13648,6 +13682,7 @@ async function startServer() {
       const { slots, session } = req.body;
       const slotList = Array.isArray(slots) ? slots : [];
       const reseedAll = await refreshTimetableFromDb();
+      const healedIds = healDuplicateTimetableSlots();
       const targetSession = session || schoolSettings.currentAcademicSession || '2026-2027';
       const secNorm = String(section).toUpperCase();
       const targetClass = classes.find((c) => c.id === classId);
@@ -13719,7 +13754,7 @@ async function startServer() {
       const inThisScope = (t: TimetableSlot) =>
         t.classId === classId && (t.section || '').toUpperCase() === secNorm && isSameAcademicSession(t.academicSession, targetSession);
       const keptIds = new Set<string>(enrichedSlots.map((e: any) => e.id));
-      const removedIds = timetable.filter((t) => inThisScope(t) && !keptIds.has(t.id)).map((t) => t.id);
+      const removedIds = [...timetable.filter((t) => inThisScope(t) && !keptIds.has(t.id)).map((t) => t.id), ...healedIds];
       timetable = [...timetable.filter((t) => !inThisScope(t)), ...enrichedSlots];
       // Scoped write: only this class/section is touched, other sections stay as they are.
       await persistentStorage.applyTimetableChanges(timetable, reseedAll ? timetable : enrichedSlots, removedIds);
@@ -13748,6 +13783,7 @@ async function startServer() {
       const activeSession = session || schoolSettings.currentAcademicSession || '2026-2027';
       const secNorm = section ? String(section).toUpperCase() : undefined;
       const reseedAll = await refreshTimetableFromDb();
+      const healedIds = healDuplicateTimetableSlots();
 
       const normalizedSlots = slots.map((s: any, idx: number) => {
         const normDay = normalizeDayOfWeek(s.dayOfWeek || s.day || 'Monday');
@@ -13832,7 +13868,7 @@ async function startServer() {
         const inThisScope = (t: TimetableSlot) =>
           t.classId === classId && (t.section || '').toUpperCase() === secNorm && isSameAcademicSession(t.academicSession, activeSession);
         const keptIds = new Set<string>(normalizedSlots.map((n: any) => n.id));
-        const removedIds = timetable.filter((t) => inThisScope(t) && !keptIds.has(t.id)).map((t) => t.id);
+        const removedIds = [...timetable.filter((t) => inThisScope(t) && !keptIds.has(t.id)).map((t) => t.id), ...healedIds];
         timetable = [...timetable.filter((t) => !inThisScope(t)), ...(normalizedSlots as TimetableSlot[])];
         // Scoped write: only this class/section is touched, other sections stay as they are.
         await persistentStorage.applyTimetableChanges(timetable, reseedAll ? timetable : (normalizedSlots as TimetableSlot[]), removedIds);
@@ -14617,13 +14653,14 @@ async function startServer() {
     }
 
     // 3. Today's Timetable
-    const teacherSlots = timetable
-      .filter(
+    const teacherSlots = timetableForDisplay(
+      timetable.filter(
         (s) =>
           (s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId) &&
-          s.day?.toLowerCase() === todayDayName.toLowerCase()
-      )
-      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+          slotDay(s).toLowerCase() === todayDayName.toLowerCase()
+      ),
+      schoolSettings.currentAcademicSession || '2026-2027'
+    );
 
     const currentHours = now.getHours();
     const currentMinutes = now.getMinutes();
@@ -14877,14 +14914,16 @@ async function startServer() {
     const currentTotalMin = now.getHours() * 60 + now.getMinutes();
 
     // All weekly slots for this teacher
+    // Current session only, one row per class + section + day + period, in the configured period order.
+    const teacherRows = timetable.filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId);
     const weeklySlots = withSectionRooms(
       classes,
-      timetable.filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId)
-    ).sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+      timetableForDisplay(teacherRows, schoolSettings.currentAcademicSession || '2026-2027')
+    );
 
     // Today's slots for this teacher
     const todaySlots = weeklySlots
-      .filter((s) => s.day?.toLowerCase() === todayDayName.toLowerCase())
+      .filter((s) => slotDay(s).toLowerCase() === todayDayName.toLowerCase())
       .map((s) => {
         const startMin = parseTimeToMinutes(s.startTime);
         const endMin = parseTimeToMinutes(s.endTime) || (startMin + 45);

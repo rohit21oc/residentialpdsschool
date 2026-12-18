@@ -106,9 +106,14 @@ check('empty has no headline', empty.headline, null);
 check('empty message', empty.emptyText, 'No periods scheduled for today.');
 check('null input is safe', buildTimetableView(null).count, 0);
 check(
-  'missing room/section falls back to period number',
+  'missing room/section falls back to the configured period name',
+  buildTimetableView([slot({ status: 'ACTIVE', periodNumber: 4, periodName: 'Period 3', subjectName: 'Science', className: 'VI' })]).headline?.meta,
+  'Period 3'
+);
+check(
+  'without a configured name the stored period number is never shown',
   buildTimetableView([slot({ status: 'ACTIVE', periodNumber: 4, subjectName: 'Science', className: 'VI' })]).headline?.meta,
-  'Period 4'
+  ''
 );
 
 console.log('\nPending tasks');

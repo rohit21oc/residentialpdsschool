@@ -76,6 +76,7 @@ import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUs
 import { groupBy, NONE } from '../utils/indexing';
 import { buildPersistSnapshot, createPersistScheduler, dropHeavyKeys } from './persistCache';
 import { resolveSlotRoom } from '../utils/sectionRoom';
+import { dedupeTimetableSlots } from '../utils/timetableRules';
 
 export interface HomeworkClassOption {
   classId: string;
@@ -5435,6 +5436,9 @@ class SchoolApiService {
       const targetDay = this.normalizeDayOfWeek(dayOfWeek).toLowerCase();
       slots = slots.filter((t) => this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === targetDay);
     }
+
+    // One slot per class + section + day + period (+ session): a stray duplicate row is never shown or re-saved.
+    slots = dedupeTimetableSlots(slots, { session }).slots;
 
     // Always guarantee normalized day and resolved teacherName from staff
     return slots.map((s) => {

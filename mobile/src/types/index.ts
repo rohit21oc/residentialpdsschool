@@ -205,6 +205,22 @@ export interface TimetableSlot {
   teacherName: string;
   roomNumber?: string;
   academicSession?: string;
+  /** Configured period name from the ERP ("Assembly", "Period 3" ...), added by the server. */
+  periodName?: string;
+  /** Position of the period in the configured order, added by the server. */
+  periodOrder?: number;
+}
+
+/** One configured timetable period (GET /api/timetables/periods): class period, Assembly, Recess, Lunch ... */
+export interface TimetablePeriod {
+  periodNumber: number;
+  name?: string;
+  label?: string;
+  startTime?: string;
+  endTime?: string;
+  isBreak?: boolean;
+  breakType?: string;
+  breakLabel?: string;
 }
 
 export interface AttendanceRecord {

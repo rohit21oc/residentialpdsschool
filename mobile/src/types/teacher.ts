@@ -44,6 +44,8 @@ export interface TeacherTodaySlot {
   dayOfWeek?: string;
   day?: string;
   periodNumber: number;
+  /** Configured period name from the ERP ("Period 3", "Assembly" ...), added by the server. */
+  periodName?: string;
   startTime?: string;
   endTime?: string;
   subjectName?: string;

@@ -20,6 +20,7 @@ import {
 } from '../utils/rbac';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { withPeriodNames } from '../utils/timetableRules';
 import { TeacherDashboardScreen } from './TeacherDashboardScreen';
 import { AdminDashboardScreen } from './AdminDashboardScreen';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
@@ -77,12 +78,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     setLoadingSchedule(true);
     try {
       // Today's timetable and the notice count are independent, so they are requested together.
-      const [timetableRes, noticesRes] = await Promise.all([apiService.getTimetables({}), apiService.getNotices()]);
+      const [timetableRes, noticesRes, periodsRes] = await Promise.all([
+        apiService.getTimetables({ academicSession: SCHOOL_INFO.currentSession }),
+        apiService.getNotices(),
+        apiService.getTimetablePeriods(),
+      ]);
       if (timetableRes.ok && Array.isArray(timetableRes.data)) {
         const slotsForToday = timetableRes.data.filter(
           (t) => (t.dayOfWeek || '').trim().toLowerCase() === dayName.toLowerCase()
         );
-        setTodaySlots(slotsForToday.sort((a, b) => (a.periodNumber || 0) - (b.periodNumber || 0)));
+        // Names and order are the ERP's configured periods (Assembly, Period 1..N ...), not the stored number.
+        const named = withPeriodNames(slotsForToday, periodsRes.ok ? periodsRes.data : []);
+        setTodaySlots(named.sort((a, b) => (a.periodOrder ?? 1000 + (a.periodNumber || 0)) - (b.periodOrder ?? 1000 + (b.periodNumber || 0))));
       }
 
       if (noticesRes.ok && Array.isArray(noticesRes.data)) {
@@ -318,8 +325,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 {todaySlots.slice(0, 3).map((slot) => (
                   <View key={slot.id || `${slot.periodNumber}-${slot.dayOfWeek}`} style={styles.slotRow}>
                     <View style={styles.slotPeriodPill}>
-                      <Text style={styles.slotPeriodNum}>P{slot.periodNumber}</Text>
-                      <Text style={styles.slotPeriodTime}>{slot.startTime || '09:00'}</Text>
+                      {!!slot.periodName && <Text style={styles.slotPeriodNum} numberOfLines={1}>{slot.periodName}</Text>}
+                      <Text style={styles.slotPeriodTime}>{slot.startTime || ''}</Text>
                     </View>
                     <View style={styles.slotDetails}>
                       <Text style={styles.slotSubject} numberOfLines={1}>
