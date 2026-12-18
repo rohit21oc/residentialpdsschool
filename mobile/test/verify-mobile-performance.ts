@@ -69,7 +69,7 @@ const count = (s: string, needle: string) => s.split(needle).length - 1;
   check('homework card handlers are stable', hw.includes('cardHandlers.current') && count(hw, 'useCallback((h: HomeworkItem)') === 2);
 
   const dash = src('screens/DashboardScreen.tsx');
-  check('dashboard timetable and notices load together', dash.includes('Promise.all([apiService.getTimetables({}), apiService.getNotices()])'));
+  check('dashboard timetable, notices and period list load together', /Promise\.all\(\[\s*apiService\.getTimetables\([\s\S]*?apiService\.getNotices\(\)[\s\S]*?apiService\.getTimetablePeriods\(\)\s*,?\s*\]\)/.test(dash));
   check('dashboard still skips the generic loader for teachers/admins', dash.includes("user.role === 'TEACHER' || isAdmin"));
   check('admin dashboard pull-to-refresh bypasses the cache', src('screens/AdminDashboardScreen.tsx').includes('getDashboardSummary({ fresh: isRefresh })'));
 

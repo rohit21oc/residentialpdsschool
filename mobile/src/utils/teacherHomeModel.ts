@@ -4,6 +4,7 @@ import type {
   TeacherQuickStats,
   TeacherTodaySlot,
 } from '../types/teacher';
+import { minutesOfTime } from './timetableRules';
 
 /**
  * Pure mapping from the teacher dashboard API payload to what the Home Dashboard shows.
@@ -109,18 +110,22 @@ const slotHeadline = (slot: TeacherTodaySlot, kind: 'NOW' | 'NEXT'): TimetableHe
     kind,
     timeLabel: [kind === 'NOW' ? 'NOW' : 'UP NEXT', range].filter(Boolean).join(' \u00B7 '),
     title: [slot.subjectName || 'Period', classLabel(slot.className, slot.section)].filter(Boolean).join(' \u00B7 '),
-    meta: meta || `Period ${slot.periodNumber}`,
+    meta: meta || slot.periodName || '',
   };
 };
 
 const followingText = (slot: TeacherTodaySlot, lead: 'Next' | 'Then'): string =>
-  [`${lead} ${slot.startTime || `P${slot.periodNumber}`}`, classLabel(slot.className, slot.section), roomText(slot)]
+  [`${lead} ${slot.startTime || slot.periodName || ''}`.trim(), classLabel(slot.className, slot.section), roomText(slot)]
     .filter(Boolean)
     .join(' \u00B7 ');
 
 /** Chooses what the navy timetable card shows from today's server-provided slots. */
 export const buildTimetableView = (slots: TeacherTodaySlot[] | undefined | null): TimetableView => {
-  const sorted = [...(slots ?? [])].sort((a, b) => (a.periodNumber || 0) - (b.periodNumber || 0));
+  // Day order is the order of the clock (the stored period number is only an id, never an order).
+  const sorted = (slots ?? [])
+    .map((slot, index) => ({ slot, index, at: minutesOfTime(slot.startTime) ?? 100000 + index }))
+    .sort((a, b) => a.at - b.at || a.index - b.index)
+    .map((x) => x.slot);
   const base = { count: sorted.length, badge: periodsBadge(sorted.length) };
 
   if (sorted.length === 0) {

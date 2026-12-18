@@ -5,6 +5,7 @@ import {
   Staff,
   SchoolSettings,
   TimetableSlot,
+  TimetablePeriod,
   AttendanceRecord,
   StaffAttendanceRecord,
   Exam,
@@ -15,6 +16,7 @@ import {
 } from '../types';
 import { SingleFlightCache } from '../utils/requestCache';
 import { fetchAllPages } from '../utils/pagedFetch';
+import { dedupeTimetableSlots } from '../utils/timetableRules';
 import { authStorage } from './authStorage';
 import { setFileBaseUrl } from '../utils/branding';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
@@ -831,12 +833,30 @@ class ApiService {
         list = res.data.data;
       }
     }
+    // One slot per class + section + day + period (+ session), whatever the server sent.
+    list = dedupeTimetableSlots(list, { session: params.academicSession }).slots;
     return {
       ok: res.ok,
       status: res.status,
       data: list,
       error: res.error,
     };
+  }
+
+  /**
+   * The period list configured in the Web ERP (Timetable > period settings), in the web's column order:
+   * Assembly, Period 1..N, Recess/Lunch and any other slot. The single source of period names, order and timings.
+   */
+  public async getTimetablePeriods(options: { skipCache?: boolean } = {}): Promise<{ ok: boolean; status: number; data: TimetablePeriod[]; error?: string }> {
+    const res = await this.request<any>('/api/timetables/periods', 'GET', undefined, {
+      cacheTtlMs: 120000,
+      skipCache: options.skipCache,
+    });
+    const raw: any[] = res.ok && Array.isArray(res.data) ? res.data : res.ok && res.data && Array.isArray(res.data.periods) ? res.data.periods : [];
+    const list: TimetablePeriod[] = raw
+      .filter((p) => p && Number.isFinite(Number(p.periodNumber)))
+      .map((p) => ({ ...p, periodNumber: Number(p.periodNumber) }));
+    return { ok: res.ok, status: res.status, data: list, error: res.error };
   }
 
   public async getAttendance(params: {
@@ -1163,14 +1183,15 @@ class ApiService {
    * Teacher-scoped weekly timetable (GET /api/teacher/timetable).
    * Returns only the authenticated teacher's own slots.
    */
-  public async getTeacherTimetable(options: { skipCache?: boolean } = {}): Promise<{ ok: boolean; status: number; data: TimetableSlot[]; error?: string }> {
+  public async getTeacherTimetable(options: { skipCache?: boolean } = {}): Promise<{ ok: boolean; status: number; data: TimetableSlot[]; periods: TimetablePeriod[]; error?: string }> {
     const res = await this.request<any>('/api/teacher/timetable', 'GET', undefined, {
       cacheTtlMs: 30000,
       skipCache: options.skipCache,
     });
     const raw: any[] = res.ok && res.data && Array.isArray(res.data.weeklySlots) ? res.data.weeklySlots : [];
-    const list: TimetableSlot[] = raw.map((s) => ({ ...s, dayOfWeek: s.dayOfWeek || s.day || '' }));
-    return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.error };
+    const list: TimetableSlot[] = dedupeTimetableSlots(raw.map((s) => ({ ...s, dayOfWeek: s.dayOfWeek || s.day || '' }))).slots;
+    const periods: TimetablePeriod[] = res.ok && res.data && Array.isArray(res.data.periods) ? res.data.periods : [];
+    return { ok: res.ok, status: res.status, data: res.ok ? list : [], periods, error: res.error };
   }
 
   /** Classes/sections where the signed-in teacher is Class Incharge (the only ones they may mark attendance for). */

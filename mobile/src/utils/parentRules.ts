@@ -8,6 +8,7 @@
  * state, never a default class, section, percentage or amount.
  */
 import { computeCbseEvaluation } from './reportCardRules';
+import { dedupeTimetableSlots } from './timetableRules';
 
 export const NOT_RECORDED = 'Not recorded';
 
@@ -305,7 +306,11 @@ export interface SlotLike {
 }
 
 export function timetableForChild(slots: SlotLike[] | null | undefined, child: ChildLike, session?: string) {
-  const mine = (slots || []).filter((s) => sameClass(child, s.classId, s.className) && sameSection(child, s.section) && sameSession(session, s.academicSession));
+  // One slot per day + period: a stray duplicate row in the database is never shown.
+  const mine = dedupeTimetableSlots(
+    (slots || []).filter((s) => sameClass(child, s.classId, s.className) && sameSection(child, s.section) && sameSession(session, s.academicSession)),
+    { session }
+  ).slots;
   const days = WEEK_DAYS.map((day) => ({
     day,
     slots: mine

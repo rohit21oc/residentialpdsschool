@@ -9,7 +9,9 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from '../components/ui/SafeArea';
-import { User, TimetableSlot } from '../types';
+import { User, TimetableSlot, TimetablePeriod } from '../types';
+import { DayScheduleRows } from '../components/timetable/DayScheduleRows';
+import { buildDaySchedule, groupSlotsByClassSection, periodsFromSlots } from '../utils/timetableRules';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
@@ -36,6 +38,8 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
 
   const [selectedDay, setSelectedDay] = useState(initialDay);
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
+  // Periods exactly as configured in the Web ERP (Assembly, Period 1..N, Recess/Lunch ...), in the web's order.
+  const [periods, setPeriods] = useState<TimetablePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -50,20 +54,26 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
   const [selectedSection, setSelectedSection] = useState('');
   const screenTitle = isTeacher || isStudent || isParent ? 'My Timetable' : 'School Timetable';
 
-  const loadTimetable = async () => {
+  const loadTimetable = async (skipCache: boolean = false) => {
     setLoading(true);
     setErrorMessage(null);
 
     try {
-      // Teachers use the server-scoped teacher timetable (own slots only).
-      const res = isTeacher
-        ? await apiService.getTeacherTimetable()
-        : await apiService.getTimetables({});
+      // Teachers use the server-scoped teacher timetable (own slots only). Everyone gets the current session only,
+      // and the period list configured in the ERP, so names and order are the web's.
+      const [res, periodsRes] = await Promise.all([
+        isTeacher
+          ? apiService.getTeacherTimetable({ skipCache })
+          : apiService.getTimetables({ academicSession: SCHOOL_INFO.currentSession }),
+        apiService.getTimetablePeriods({ skipCache }),
+      ]);
       if (!res.ok) {
         setErrorMessage(res.error || 'Failed to load timetable from server.');
         setSlots([]);
       } else {
         setSlots(res.data || []);
+        const teacherPeriods = isTeacher ? ((res as { periods?: TimetablePeriod[] }).periods || []) : [];
+        setPeriods(periodsRes.ok && periodsRes.data.length > 0 ? periodsRes.data : teacherPeriods);
       }
     } catch {
       setErrorMessage('Could not load timetable. Please check network connection.');
@@ -94,7 +104,7 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
 
   const handleRefresh = () => {
     setRefreshing(true);
-    loadTimetable();
+    loadTimetable(true);
   };
 
   // Filter slots for selected day and sort by periodNumber
@@ -107,6 +117,23 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
       return true;
     })
     .sort((a, b) => (a.periodNumber || 0) - (b.periodNumber || 0));
+
+  // Rows follow the configured period list; if it could not be loaded the periods are rebuilt from the slots by
+  // time and shown by time only, never as a made-up "Period N".
+  const schedulePeriods = periods.length > 0 ? periods : periodsFromSlots(slots);
+  const singleClassSection = needsClassFilter && !!selectedClassId && !!selectedSection;
+  // Two sections (or classes) are never mixed in one list: each gets its own heading and its own period rows.
+  const sectionGroups = needsClassFilter && !singleClassSection ? groupSlotsByClassSection(currentDaySlots) : null;
+  const nowMin =
+    selectedDay === initialDay
+      ? (() => {
+          const [h, m] = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' })
+            .format(new Date())
+            .split(':')
+            .map(Number);
+          return (h % 24) * 60 + m;
+        })()
+      : null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -222,7 +249,7 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
         {!loading && errorMessage && (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={loadTimetable}>
+            <TouchableOpacity style={styles.retryButton} onPress={() => loadTimetable(true)}>
               <Text style={styles.retryButtonText}>Retry</Text>
             </TouchableOpacity>
           </View>
@@ -231,39 +258,21 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
         {/* Slots List */}
         {!loading && !errorMessage && (
           <View style={styles.slotsContainer}>
-            {currentDaySlots.map((slot) => (
-              <View key={slot.id || `${slot.periodNumber}-${slot.dayOfWeek}`} style={styles.slotCard}>
-                {/* Period Number & Time Column */}
-                <View style={styles.periodCol}>
-                  <Text style={styles.periodLabel}>Period</Text>
-                  <Text style={styles.periodNum}>{slot.periodNumber || 1}</Text>
-                  <Text style={styles.periodTime}>
-                    {slot.startTime && slot.endTime ? `${slot.startTime} - ${slot.endTime}` : ''}
-                  </Text>
-                </View>
-
-                {/* Details Column */}
-                <View style={styles.detailsCol}>
-                  <View style={styles.subjectRow}>
-                    <Text style={styles.subjectName}>{slot.subjectName || 'Subject not set'}</Text>
-                    {slot.roomNumber && (
-                      <View style={styles.roomBadge}>
-                        <Text style={styles.roomText}>Room {slot.roomNumber}</Text>
-                      </View>
-                    )}
+            {sectionGroups
+              ? sectionGroups.map((g) => (
+                  <View key={g.key} style={styles.groupBlock}>
+                    <Text style={styles.groupTitle}>{g.title}</Text>
+                    <DayScheduleRows rows={buildDaySchedule(schedulePeriods, g.slots)} nowMin={nowMin} />
                   </View>
-
-                  <View style={styles.infoMetaRow}>
-                    <Text style={styles.infoMeta}>
-                      Class: {slot.className || slot.classId} {slot.section ? `(${slot.section})` : ''}
-                    </Text>
-                    {slot.teacherName && (
-                      <Text style={styles.infoTeacher}>{slot.teacherName}</Text>
-                    )}
-                  </View>
-                </View>
-              </View>
-            ))}
+                ))
+              : currentDaySlots.length > 0 && (
+                  <DayScheduleRows
+                    rows={buildDaySchedule(schedulePeriods, currentDaySlots)}
+                    showClass={!singleClassSection}
+                    showFree={singleClassSection}
+                    nowMin={nowMin}
+                  />
+                )}
 
             {currentDaySlots.length === 0 && (
               <View style={styles.emptyCard}>
@@ -404,6 +413,18 @@ const styles = StyleSheet.create({
   slotsContainer: {
     padding: 16,
     gap: 12,
+  },
+  groupBlock: {
+    gap: 8,
+    marginBottom: 6,
+  },
+  groupTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: BRAND_COLORS.primaryRoyal,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    paddingHorizontal: 2,
   },
   slotCard: {
     flexDirection: 'row',
