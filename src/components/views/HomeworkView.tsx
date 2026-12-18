@@ -27,6 +27,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { formatDisplayDate } from '../../utils/parentPortalRules';
 import { kolkataDate } from '../../utils/parentFeeSummary';
+import { homeworkRowState, resolveClock, validateHomeworkDateRange, HOMEWORK_RETENTION_DAYS } from '../../utils/homeworkLifecycle';
 
 interface Props {
   currentUser: User;
@@ -37,6 +38,7 @@ const PAGE_SIZES = [10, 20, 50];
 
 type When = 'CURRENT' | 'ALL' | 'ARCHIVED';
 type StatusFilter = '' | 'ACTIVE' | 'DUE_TODAY';
+type DateField = 'ASSIGNED' | 'DUE';
 type RowState = 'ACTIVE' | 'DUE_TODAY' | 'ARCHIVED';
 
 const STATE_UI: Record<RowState, { label: string; dot: string; cls: string }> = {
@@ -45,12 +47,8 @@ const STATE_UI: Record<RowState, { label: string; dot: string; cls: string }> = 
   ARCHIVED: { label: 'Archived', dot: 'bg-slate-400', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 };
 
-const rowState = (h: Homework, today: string): RowState => {
-  const d = String(h.dueDate || '').substring(0, 10);
-  if (h.archived || (d && d < today)) return 'ARCHIVED'; // past its due date = archived automatically
-  if (d && d === today) return 'DUE_TODAY';
-  return 'ACTIVE';
-};
+// The server works out the state (archived by hand, or past 5:00 PM on the due date); the same rule is the fallback.
+const rowState = (h: Homework): RowState => h.state || homeworkRowState(h, Date.now());
 
 /** Compact day + month (e.g. "08 Dec") for the table; the full date stays in the tooltip. */
 const shortDate = (d?: string) => {
@@ -114,6 +112,9 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
   const [fSubject, setFSubject] = useState('');
   const [fWhen, setFWhen] = useState<When>('CURRENT');
   const [fStatus, setFStatus] = useState<StatusFilter>('');
+  const [fDateField, setFDateField] = useState<DateField>('ASSIGNED');
+  const [fFrom, setFFrom] = useState('');
+  const [fTo, setFTo] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -145,8 +146,11 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  const dateRangeError = validateHomeworkDateRange(fFrom, fTo);
+
   const load = useCallback(
     async (silent = false) => {
+      if (dateRangeError) return; // the message is shown under the date filter; nothing is requested for a bad range
       const mine = ++seq.current;
       if (!silent) setLoadState('loading');
       try {
@@ -156,6 +160,11 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
         if (fSection) qs.set('section', fSection);
         if (fSubject) qs.set('subjectId', fSubject);
         if (search) qs.set('search', search);
+        if (fFrom || fTo) {
+          qs.set('dateField', fDateField);
+          if (fFrom) qs.set('from', fFrom);
+          if (fTo) qs.set('to', fTo);
+        }
         const res = await apiFetch(`/api/homework?${qs.toString()}`);
         if (mine !== seq.current) return;
         if (!res.ok) throw new Error(String(res.status));
@@ -169,7 +178,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
         setLoadState('error');
       }
     },
-    [page, pageSize, fWhen, fStatus, fClass, fSection, fSubject, search]
+    [page, pageSize, fWhen, fStatus, fClass, fSection, fSubject, search, fDateField, fFrom, fTo, dateRangeError]
   );
 
   const loadOptions = useCallback(async () => {
@@ -185,6 +194,24 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
   useEffect(() => {
     loadOptions();
   }, [loadOptions]);
+
+  // Homework closes at 5:00 PM on its due date. Reload when the clock crosses 5:00 PM or midnight (India time)
+  // so an open screen drops it from Active without a manual refresh.
+  useEffect(() => {
+    const key = () => {
+      const c = resolveClock(Date.now());
+      return `${c.today}|${c.pastCutoff ? 'after' : 'before'}`;
+    };
+    let last = key();
+    const timer = setInterval(() => {
+      const now = key();
+      if (now !== last) {
+        last = now;
+        load(true);
+      }
+    }, 30 * 1000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   useRealtimeListener(['HOMEWORK', 'CLASS', 'SUBJECT'], () => {
     load(true);
@@ -338,7 +365,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
     const res = await api.setHomeworkArchivedAsync(h.id, !h.archived);
     setRowBusy(null);
     if (res.success) {
-      setNotice({ type: 'success', text: h.archived ? 'Homework restored.' : 'Homework archived. It is kept in the Archived list.' });
+      setNotice({ type: 'success', text: h.archived ? 'Homework restored.' : `Homework archived. It is kept in the Archive for ${HOMEWORK_RETENTION_DAYS} days, then removed.` });
       load(true);
     } else {
       setNotice({ type: 'error', text: res.error || 'Could not update homework.' });
@@ -359,7 +386,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
   const inputCls =
     'w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500';
   const labelCls = 'block text-xs font-bold text-slate-700 mb-1';
-  const emptyAll = total === 0 && !search && !fClass && !fSection && !fSubject && !fStatus;
+  const emptyAll = total === 0 && !search && !fClass && !fSection && !fSubject && !fStatus && !fFrom && !fTo;
 
   const SummaryCard: React.FC<{ id: StatusFilter; label: string; value: number; icon: React.ReactNode; tone: string }> = ({ id, label, value, icon, tone }) => (
     <button
@@ -445,7 +472,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
         >
           <span className="w-11 h-11 rounded-full flex items-center justify-center shrink-0 bg-slate-100 text-slate-600"><Archive className="w-6 h-6" /></span>
           <span>
-            <span className="block text-sm font-semibold text-slate-600">Archived</span>
+            <span className="block text-sm font-semibold text-slate-600">Archive</span>
             <span className="block text-2xl font-extrabold text-slate-900 leading-tight">{data ? summary.archived : '–'}</span>
           </span>
         </button>
@@ -530,6 +557,62 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
             </div>
           </>
         )}
+        <div className="min-w-[120px]">
+          <label className={labelCls} htmlFor="hw-f-datefield">Date</label>
+          <select
+            id="hw-f-datefield"
+            value={fDateField}
+            onChange={(e) => {
+              setFDateField(e.target.value as DateField);
+              resetToFirstPage();
+            }}
+            className={inputCls}
+          >
+            <option value="ASSIGNED">Assigned on</option>
+            <option value="DUE">Due on</option>
+          </select>
+        </div>
+        <div className="min-w-[140px]">
+          <label className={labelCls} htmlFor="hw-f-from">From</label>
+          <input
+            id="hw-f-from"
+            type="date"
+            value={fFrom}
+            max={fTo || undefined}
+            onChange={(e) => {
+              setFFrom(e.target.value);
+              resetToFirstPage();
+            }}
+            className={inputCls}
+          />
+        </div>
+        <div className="min-w-[140px]">
+          <label className={labelCls} htmlFor="hw-f-to">To</label>
+          <input
+            id="hw-f-to"
+            type="date"
+            value={fTo}
+            min={fFrom || undefined}
+            onChange={(e) => {
+              setFTo(e.target.value);
+              resetToFirstPage();
+            }}
+            className={inputCls}
+          />
+        </div>
+        {(fFrom || fTo) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFFrom('');
+              setFTo('');
+              resetToFirstPage();
+            }}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <X className="w-3.5 h-3.5" /> Clear dates
+          </button>
+        )}
         <div className="flex-1 min-w-[180px]">
           <label className={labelCls} htmlFor="hw-search">Search</label>
           <div className="relative">
@@ -556,11 +639,18 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
               aria-pressed={fWhen === f}
               className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold ${fWhen === f ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              {f === 'CURRENT' ? 'Current' : f === 'ALL' ? 'All' : 'Archived'}
+              {f === 'CURRENT' ? 'Active' : f === 'ALL' ? 'All' : 'Archive'}
             </button>
           ))}
         </div>
       </div>
+
+      {dateRangeError && (
+        <div role="alert" className="flex items-center gap-2 px-4 py-3 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-xs font-semibold">
+          <AlertCircle className="w-4 h-4" />
+          {dateRangeError}
+        </div>
+      )}
 
       {/* Table */}
       {loadState === 'error' ? (
@@ -581,12 +671,12 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
           <p className="text-xs text-slate-500 mt-1">
             {emptyAll
               ? fWhen === 'ARCHIVED'
-                ? 'Homework moves here automatically after its due date, or when you archive it. Nothing is deleted.'
+                ? `Homework moves here automatically at 5:00 PM on its due date, or when you archive it. Archived homework is removed after ${HOMEWORK_RETENTION_DAYS} days.`
                 : canWrite
                 ? 'Use “Assign Homework” to post the first task.'
                 : 'Homework posted for your class will appear here.'
               : fWhen === 'CURRENT' && !fStatus
-              ? 'Homework moves to the Archive automatically after its due date.'
+              ? 'Homework moves to the Archive automatically at 5:00 PM on its due date.'
               : 'Clear a filter to see more.'}
           </p>
         </div>
@@ -607,7 +697,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((h) => {
-                  const st = STATE_UI[rowState(h, todayServer)];
+                  const st = STATE_UI[rowState(h)];
                   return (
                     <tr key={h.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2.5 max-w-[280px]">
@@ -641,6 +731,11 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
                           <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
                           {st.label}
                         </span>
+                        {h.state === 'ARCHIVED' && h.autoDeleteOn && (
+                          <span className="block mt-1 text-[10px] text-slate-500" title="Archived homework is removed automatically">
+                            Removed on {shortDate(h.autoDeleteOn)}
+                          </span>
+                        )}
                       </td>
                       {canWrite && (
                         <td className="px-3 py-2.5 whitespace-nowrap">
@@ -669,15 +764,18 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
                               </button>
                               {menuFor === h.id && (
                                 <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-44 bg-white rounded-xl border border-slate-200 shadow-lg py-1 text-left">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => toggleArchive(h)}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                  >
-                                    {h.archived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
-                                    {h.archived ? 'Restore' : 'Archive'}
-                                  </button>
+                                  {/* Homework past its due time cannot be restored as it is: Edit it and set a new due date. */}
+                                  {homeworkRowState({ ...h, archived: false }, Date.now()) !== 'ARCHIVED' && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => toggleArchive(h)}
+                                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      {h.archived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+                                      {h.archived ? 'Restore' : 'Archive'}
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     role="menuitem"
@@ -954,7 +1052,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5">
             <h2 id="hw-del-title" className="text-base font-bold text-slate-900">Delete this homework?</h2>
             <p className="text-xs text-slate-600 mt-2 break-words">
-              “{deleting.title}” for {deleting.className} {deleting.section} will be permanently removed for all students. This cannot be undone. To keep it as history, use Archive instead.
+              “{deleting.title}” for {deleting.className} {deleting.section} will be permanently removed for all students. This cannot be undone. Archive keeps it for 30 days before it is removed.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setDeleting(null)} disabled={deleteBusy} className="min-h-[40px] px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">

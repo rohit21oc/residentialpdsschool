@@ -94,7 +94,17 @@ import { registerAttendanceRosterRoutes } from './server/routes/attendanceRoster
 import { IdempotencyStore, cleanRequestId } from './server/services/attendanceRoster.ts';
 import { canStudentDo, countByStatus, RELEASING_STATUSES } from './src/utils/studentStatus.ts';
 import { LEAVE_APPROVAL_ROLES } from './server/services/engagementRules.ts';
-import { isArchivedHomework, pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from './server/services/homeworkQuery.ts';
+import { homeworkDateFilterError, isArchivedHomework, pageHomework, parseHomeworkListParams, summarizeHomework, wantsPagedHomework } from './server/services/homeworkQuery.ts';
+import {
+  HOMEWORK_RETENTION_DAYS,
+  homeworkInDateRange,
+  homeworkPurgeDate,
+  homeworkRowState,
+  isHomeworkExpired,
+  isHomeworkOwnedByTeacher,
+  planHomeworkSweep,
+} from './src/utils/homeworkLifecycle.ts';
+import { planStaffLeaveAttendance, planStaffLeaveReversal } from './server/services/leaveAttendance.ts';
 import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
 import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
@@ -15990,6 +16000,11 @@ async function startServer() {
     getAttendance: () => attendance,
     setAttendance: (records) => { attendance = records; },
     saveAttendance: (records) => persistentStorage.saveAttendance(records),
+    getWorkingDays: () => schoolSettings.workingDays,
+    broadcastAttendance: (records, description) => {
+      persistentStorage.saveAttendanceToDisk(attendance);
+      broadcastRealtimeEvent('ATTENDANCE', 'UPDATE', records, { description });
+    },
     getEvents: () => websiteEvents,
     saveEvents: (events) => persistentStorage.saveEvents(events),
     getSchoolName: () => schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
@@ -16080,48 +16095,65 @@ async function startServer() {
    * person already worked stays as worked), which payroll then reads.
    */
   async function applyStaffLeaveDecision(leave: StaffLeave, status: 'APPROVED' | 'REJECTED' | 'PENDING' | '', decidedBy: string, remarks?: string) {
-    if (status) leave.status = status;
-    if (status === 'APPROVED' || status === 'REJECTED') leave.approvedBy = decidedBy;
-    leave.approvedAt = new Date().toISOString().split('T')[0];
-    if (remarks !== undefined) leave.remarks = remarks;
+    const wasApproved = leave.status === 'APPROVED';
+    const academicSession = schoolSettings.currentAcademicSession || '2026-2027';
+
+    if (wasApproved && (status === 'REJECTED' || status === 'PENDING')) {
+      // An approved leave is withdrawn: put back only what this leave wrote (rows tagged with its id).
+      const undo = planStaffLeaveReversal(leave.id, staffAttendance);
+      if (undo.restore.length || undo.remove.length) {
+        await persistentStorage.restoreStaffAttendanceAfterLeave(undo.restore, undo.remove);
+        const removed = new Set(undo.remove);
+        const restored = new Map<string, StaffAttendanceRecord>(undo.restore.map((r: any) => [r.id, r]));
+        staffAttendance = staffAttendance.filter((a) => !removed.has(a.id)).map((a) => restored.get(a.id) || a);
+        persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
+        broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', [...undo.restore], {
+          description: `Approved leave of ${leave.staffName} withdrawn: attendance restored`,
+        });
+      }
+    }
 
     if (status === 'APPROVED') {
+      // Mark every working day of the leave in the staff attendance register BEFORE the leave is stored as approved,
+      // so a failure leaves it pending and approving again finishes the job (see services/leaveAttendance.ts).
       const targetStaff = staff.find((s) => s.id === leave.staffId || s.employeeId === leave.employeeId);
-      const newStaffAtts: StaffAttendanceRecord[] = [];
-      const leaveDates = leaveWorkingDates(
-        leave.startDate,
-        leave.endDate,
-        holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')),
-        schoolSettings.workingDays
-      );
-      for (const curDateStr of leaveDates) {
-        const existingIdx = staffAttendance.findIndex(
-          (a) => (a.staffId === leave.staffId || a.employeeId === leave.employeeId) && a.date === curDateStr
-        );
-        if (existingIdx !== -1 && ['PRESENT', 'LATE', 'HALF_DAY'].includes(String(staffAttendance[existingIdx].status))) continue;
-        const attRec: StaffAttendanceRecord = {
-          id: existingIdx !== -1 ? staffAttendance[existingIdx].id : `sa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-          date: curDateStr,
-          staffId: leave.staffId,
-          staffName: leave.staffName,
-          employeeId: leave.employeeId,
-          department: targetStaff?.department || 'ACADEMICS',
-          status: 'LEAVE',
-          remarks: `Approved Leave: ${leave.leaveType} (${leave.reason})`,
-          markedBy: decidedBy,
-          academicSession: schoolSettings.currentAcademicSession || '2026-2027',
-        };
-        if (existingIdx !== -1) staffAttendance[existingIdx] = attRec;
-        else staffAttendance.push(attRec);
-        newStaffAtts.push(attRec);
-      }
-      if (newStaffAtts.length) {
-        await persistentStorage.saveStaffAttendance(newStaffAtts);
-        broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', newStaffAtts, {
+      const plan = planStaffLeaveAttendance({
+        leave,
+        department: targetStaff?.department,
+        dates: leaveWorkingDates(
+          leave.startDate,
+          leave.endDate,
+          holidays.filter((h) => !h.academicSession || h.academicSession === academicSession),
+          schoolSettings.workingDays
+        ),
+        existing: staffAttendance,
+        academicSession,
+        decidedBy,
+        nowIso: new Date().toISOString(),
+        newId: () => `sa-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+      });
+      if (plan.records.length) {
+        await persistentStorage.saveStaffAttendance(plan.records);
+        const byId = new Map<string, StaffAttendanceRecord>(plan.records.map((r: any) => [r.id, r]));
+        const seen = new Set<string>();
+        staffAttendance = staffAttendance.map((a) => {
+          const r = byId.get(a.id);
+          if (r) seen.add(a.id);
+          return r || a;
+        });
+        for (const r of plan.records as StaffAttendanceRecord[]) if (!seen.has(r.id)) staffAttendance.push(r);
+        // saveStaffAttendance writes only the given records to the JSON fallback; write the full set back.
+        persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
+        broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', plan.records, {
           description: `Marked approved leave for ${leave.staffName} from ${leave.startDate} to ${leave.endDate}`,
         });
       }
     }
+
+    if (status) leave.status = status;
+    if (status === 'APPROVED' || status === 'REJECTED') leave.approvedBy = decidedBy;
+    leave.approvedAt = new Date().toISOString().split('T')[0];
+    if (remarks !== undefined) leave.remarks = remarks;
   }
 
   // Staff Leaves Management
@@ -16237,7 +16269,14 @@ async function startServer() {
 
     if (isLeaveApprover && String(leaveData.status || '').toUpperCase() === 'APPROVED') {
       // Administration recorded the leave directly: approve it and mark attendance now.
-      await applyStaffLeaveDecision(newLeave, 'APPROVED', user?.name || 'Administration', leaveData.remarks || 'Added by administration');
+      try {
+        await applyStaffLeaveDecision(newLeave, 'APPROVED', user?.name || 'Administration', leaveData.remarks || 'Added by administration');
+      } catch (e: any) {
+        console.error('[StaffLeave] Attendance update failed:', e?.message);
+        newLeave.status = 'PENDING';
+        newLeave.approvedBy = undefined;
+        newLeave.approvedAt = undefined;
+      }
     }
 
     await persistentStorage.saveStaffLeaves(staffLeaves);
@@ -16282,7 +16321,12 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Status must be APPROVED or REJECTED.' });
     }
 
-    await applyStaffLeaveDecision(leave, nextStatus as any, approvedBy || user?.name || 'Principal', remarks);
+    try {
+      await applyStaffLeaveDecision(leave, nextStatus as any, approvedBy || user?.name || 'Principal', remarks);
+    } catch (e: any) {
+      console.error('[StaffLeave] Attendance update failed:', e?.message);
+      return res.status(500).json({ success: false, error: 'The leave could not be updated in attendance. Please try again.' });
+    }
 
     await persistentStorage.saveStaffLeaves(staffLeaves);
     logAudit(
@@ -22503,21 +22547,20 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   const homeworkItem = (h: any) => {
     const { _id, ...rest } = h || {};
     const instructions = rest.instructions ?? rest.description ?? '';
+    const now = Date.now();
+    // `state` is worked out here (5:00 PM rule included) so every screen shows the same thing the lists use.
+    const state = homeworkRowState(h, now);
     // `description` is no longer stored for new homework; it is still sent so older app versions keep working.
-    return { ...rest, instructions, description: instructions };
+    return { ...rest, instructions, description: instructions, state, ...(state === 'ARCHIVED' ? { autoDeleteOn: homeworkPurgeDate(h, now) } : {}) };
   };
 
-  /** Homework the caller may manage (edit / delete). */
+  /** Homework the caller may manage (edit / archive / delete): a teacher only the homework they created. */
   function canManageHomework(user: User | null, session: ServerSession | null, hw: any): boolean {
     if (!session) return false;
     if (HOMEWORK_ADMIN_ROLES.includes(session.role)) return true;
     if (session.role !== 'TEACHER') return false;
     const teacher = findStaffForUser(user || undefined, session);
-    if (!teacher) return false;
-    const own = hw.teacherId
-      ? hw.teacherId === teacher.id
-      : !!hw.teacherName && String(hw.teacherName).trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase();
-    return own && isClassAndSectionAssignedToTeacher(teacher, hw.classId, hw.section);
+    return !!teacher && isHomeworkOwnedByTeacher(hw, teacher);
   }
 
   /** Active students in one class + section (shown in the Assign Homework form). */
@@ -22600,6 +22643,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (!isValidHomeworkDate(assignedDate)) return bad('Assigned date is not a valid date.');
     if (!isValidHomeworkDate(dueDate)) return bad('Due date is required and must be a valid date.');
     if (dueDate < assignedDate) return bad('Due date cannot be before the assigned date.');
+    // A new homework (or a changed due date) must still be open: homework closes at 5:00 PM on its due date.
+    if ((!existing || dueDate !== existing.dueDate) && isHomeworkExpired({ dueDate }, Date.now())) {
+      return bad(dueDate === todayIST() ? 'Homework due today must be posted before 5:00 PM. Choose a later due date.' : 'Due date has already passed. Choose today or a later date.');
+    }
 
     let attachmentFileKey = existing?.attachmentFileKey as string | undefined;
     let attachmentName = existing?.attachmentName as string | undefined;
@@ -22656,7 +22703,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       academicSession: existing?.academicSession || schoolSettings.currentAcademicSession,
       archived: existing?.archived === true,
     };
-    if (existing?.archived === true) {
+    // Setting a new open due date brings back homework that was archived automatically after its due time.
+    if (existing?.archived === true && existing.archivedBy === 'auto-expiry' && !isHomeworkExpired({ dueDate }, Date.now())) {
+      record.archived = false;
+    } else if (existing?.archived === true) {
       if (existing.archivedAt) record.archivedAt = existing.archivedAt;
       if (existing.archivedBy) record.archivedBy = existing.archivedBy;
     }
@@ -22685,7 +22735,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (role === 'TEACHER') {
       const teacher = findStaffForUser(user || undefined, session);
       if (!teacher) return { ok: false, status: 403, error: 'Forbidden: Teacher record not resolved.' };
-      return { ok: true, list: homework.filter((h) => isClassAndSectionAssignedToTeacher(teacher, h.classId, h.section) || canManageHomework(user, session, h)) };
+      // A teacher sees (and manages) only the homework they created, not other teachers' homework for the same class.
+      return { ok: true, list: homework.filter((h) => isHomeworkOwnedByTeacher(h, teacher)) };
     }
     if (role === 'STUDENT' || role === 'PARENT') {
       const mine = students.filter((s) => studentIdCardAccessError(user, session, s) === null);
@@ -22713,15 +22764,18 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (scope.ok === false) return res.status(scope.status).json({ success: false, error: scope.error });
     const staffView = HOMEWORK_WRITE_ROLES.includes(role);
     const q = req.query;
+    const dateError = homeworkDateFilterError(q as any);
+    if (dateError) return res.status(400).json({ success: false, error: dateError });
 
     // ---- Paginated form (new web table + mobile cards): ?page= / ?pageSize= / ?limit= ----
     if (wantsPagedHomework(q)) {
+      const now = Date.now();
       const today = todayIST();
       const archivedVisible = staffView; // students / parents never see the archive (hand-archived or past due)
-      const scoped = archivedVisible ? scope.list : scope.list.filter((h) => !isArchivedHomework(h, today));
+      const scoped = archivedVisible ? scope.list : scope.list.filter((h) => !isArchivedHomework(h, now));
       const params = parseHomeworkListParams(q as any, homeworkClassKeys);
-      const pageOut = pageHomework(scoped, params, today, (h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)));
-      const body = { success: true, ...pageOut, summary: summarizeHomework(scoped, today), today };
+      const pageOut = pageHomework(scoped, params, now, (h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)));
+      const body = { success: true, ...pageOut, summary: summarizeHomework(scoped, now), today };
       const etag = `W/"hw-${crypto.createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 22)}"`;
       res.setHeader('ETag', etag);
       res.setHeader('Cache-Control', 'private, no-cache');
@@ -22731,8 +22785,14 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     }
 
     // ---- Legacy form: a plain array, unchanged for older app versions and the parent / student screens.
-    // Archived history is hidden here; old records have no `archived` field and so stay visible.
-    let visible = scope.list.filter((h) => h.archived !== true);
+    // Archived history is hidden here: archived by hand, or past 5:00 PM on the due date. Old records have no
+    // `archived` field and so stay visible until they expire.
+    const nowLegacy = Date.now();
+    let visible = scope.list.filter((h) => !isArchivedHomework(h, nowLegacy));
+    if (q.from || q.to) {
+      const field = String(q.dateField || '').toUpperCase() === 'DUE' ? 'DUE' : 'ASSIGNED';
+      visible = visible.filter((h) => homeworkInDateRange(h, field, String(q.from || ''), String(q.to || '')));
+    }
     if (q.classId) {
       const keys = homeworkClassKeys(q.classId);
       visible = visible.filter((h) => keys.includes(String(h.classId).toLowerCase()) || keys.includes(String(h.className || '').toLowerCase()));
@@ -22753,7 +22813,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const scope = scopedHomeworkFor(user, session);
     if (scope.ok === false) return res.status(scope.status).json({ success: false, error: scope.error });
     const staffView = HOMEWORK_WRITE_ROLES.includes(session.role);
-    const hw = scope.list.find((h) => h.id === req.params.id && (staffView || h.archived !== true));
+    const nowOne = Date.now();
+    const hw = scope.list.find((h) => h.id === req.params.id && (staffView || !isArchivedHomework(h, nowOne)));
     if (!hw) return res.status(404).json({ success: false, error: 'Homework not found' });
     res.json(staffView ? { ...homeworkItem(hw), canManage: canManageHomework(user, session, hw) } : homeworkItem(hw));
   });
@@ -22851,8 +22912,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (!canManageHomework(user, session, existing)) {
       return res.status(403).json({ success: false, error: 'Forbidden: You can only archive homework you assigned to your own classes.' });
     }
-    if (!archive && existing.dueDate && String(existing.dueDate) < todayIST()) {
-      return res.status(400).json({ success: false, error: 'This homework is past its due date. Edit it and set a new due date to bring it back.' });
+    if (!archive && isHomeworkExpired(existing, Date.now())) {
+      return res.status(400).json({ success: false, error: 'This homework is past its due time (5:00 PM on the due date). Edit it and set a new due date to bring it back.' });
     }
     if ((existing.archived === true) === archive) return res.json({ ...homeworkItem(existing), canManage: true });
     const next: any = { ...existing, archived: archive };
@@ -22904,6 +22965,56 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     });
     res.json({ success: true, message: `Homework ${target.id} deleted` });
   });
+
+  // ---- Homework lifecycle sweep ----
+  // Homework is archived at 5:00 PM (India time) on its due date and removed 30 days after it was archived.
+  // Lists already hide expired homework by the clock, so this job only stores the flag and removes old archives.
+  // Only homework documents are touched. HOMEWORK_PURGE_DRY_RUN=1 logs what would be removed without removing it.
+  let homeworkSweeping = false;
+  async function runHomeworkSweep(): Promise<{ archived: number; purged: number }> {
+    const result = { archived: 0, purged: 0 };
+    if (homeworkSweeping) return result;
+    homeworkSweeping = true;
+    try {
+      const now = Date.now();
+      const plan = planHomeworkSweep(homework, now);
+      for (const rec of plan.archive) {
+        const idx = homework.findIndex((h) => h.id === rec.id);
+        if (idx === -1) continue;
+        const before = homework[idx];
+        homework[idx] = rec;
+        if (await persistHomework(rec, () => { const i = homework.findIndex((h) => h.id === rec.id); if (i >= 0) homework[i] = before; })) result.archived++;
+      }
+      const dryRun = process.env.HOMEWORK_PURGE_DRY_RUN === '1';
+      for (const target of plan.purge) {
+        if (dryRun) {
+          console.log(`[Homework] (dry run) would remove ${target.id} "${target.title}" archived over ${HOMEWORK_RETENTION_DAYS} days ago`);
+          continue;
+        }
+        const before = homework;
+        homework = homework.filter((h) => h.id !== target.id);
+        try {
+          await persistentStorage.deleteHomeworkRecord(target.id, homework);
+          result.purged++;
+        } catch (e: any) {
+          console.error('[Homework] auto-removal failed:', e?.message);
+          homework = before;
+        }
+      }
+      if (result.archived || result.purged) {
+        console.log(`[Homework] sweep: ${result.archived} archived, ${result.purged} removed (older than ${HOMEWORK_RETENTION_DAYS} days in the archive)`);
+        if (result.purged) logAudit('System', 'SUPER_ADMIN' as UserRole, 'HOMEWORK_AUTO_REMOVED', 'Homework', 'sweep', `Removed ${result.purged} homework archived more than ${HOMEWORK_RETENTION_DAYS} days ago`);
+        broadcastRealtimeEvent('HOMEWORK', 'UPDATE', { sweep: true }, { description: 'Homework archive updated' });
+      }
+    } catch (e: any) {
+      console.error('[Homework] sweep failed:', e?.message);
+    } finally {
+      homeworkSweeping = false;
+    }
+    return result;
+  }
+  setTimeout(() => { void runHomeworkSweep(); }, 60 * 1000).unref();
+  setInterval(() => { void runHomeworkSweep(); }, 10 * 60 * 1000).unref();
 
   // Study Materials / Curriculum & School Documents
   app.get('/api/study-materials', (req: Request, res: Response) => {

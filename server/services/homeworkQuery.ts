@@ -6,6 +6,20 @@
  * Old records (no `archived` field, duplicated className / subjectName, etc.) work unchanged.
  */
 
+import {
+  homeworkDueState,
+  homeworkInDateRange,
+  isHomeworkArchived,
+  isIsoDateString,
+  validateHomeworkDateRange,
+  type DueState,
+  type HomeworkClock,
+  type HomeworkDateField,
+} from '../../src/utils/homeworkLifecycle.ts';
+
+export type { DueState, HomeworkClock, HomeworkDateField };
+
+/** "CURRENT" is the Active tab: homework that has not expired (before 5:00 PM on its due date) and is not archived. */
 export type HomeworkWhen = 'CURRENT' | 'ALL' | 'ARCHIVED';
 export type HomeworkStatusFilter = '' | 'ACTIVE' | 'DUE_TODAY' | 'COMPLETED';
 
@@ -18,6 +32,10 @@ export interface HomeworkListParams {
   section: string; // upper-case; '' = any
   subject: string; // lower-case subject id or name; '' = any
   search: string; // lower-case
+  /** Date-wise filter: which date to compare, and the inclusive range ('' = open). */
+  dateField: HomeworkDateField;
+  from: string;
+  to: string;
 }
 
 export const MAX_PAGE_SIZE = 50;
@@ -39,6 +57,9 @@ export function parseHomeworkListParams(q: Record<string, any>, classKeysFor: (v
   const s = one(q.status).toUpperCase();
   const status: HomeworkStatusFilter = ['ACTIVE', 'DUE_TODAY', 'COMPLETED'].includes(s) ? (s as HomeworkStatusFilter) : '';
   const classId = one(q.classId);
+  const from = one(q.from);
+  const to = one(q.to);
+  const dateOk = validateHomeworkDateRange(from, to) === null;
   return {
     page,
     pageSize,
@@ -48,25 +69,25 @@ export function parseHomeworkListParams(q: Record<string, any>, classKeysFor: (v
     section: one(q.section).toUpperCase(),
     subject: one(q.subjectId).toLowerCase(),
     search: one(q.search || q.q).toLowerCase().slice(0, 100),
+    dateField: one(q.dateField).toUpperCase() === 'DUE' ? 'DUE' : 'ASSIGNED',
+    from: dateOk && isIsoDateString(from) ? from : '',
+    to: dateOk && isIsoDateString(to) ? to : '',
   };
 }
 
-export type DueState = 'DUE_TODAY' | 'ACTIVE' | 'OVERDUE' | 'NONE';
-
-/** Due-date state in the school calendar (YYYY-MM-DD, Asia/Kolkata). */
-export function dueState(dueDate: any, today: string): DueState {
-  const d = String(dueDate || '').substring(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'NONE';
-  if (d === today) return 'DUE_TODAY';
-  return d > today ? 'ACTIVE' : 'OVERDUE';
+/** Error message when the request carries a bad date filter (the API answers 400), otherwise null. */
+export function homeworkDateFilterError(q: Record<string, any>): string | null {
+  return validateHomeworkDateRange(one(q.from), one(q.to));
 }
 
+/** Due-date state in the school calendar (Asia/Kolkata). A date string means "that day, before 5:00 PM". */
+export const dueState = (dueDate: any, clock: HomeworkClock): DueState => homeworkDueState(dueDate, clock);
+
 /**
- * Archived = archived by hand OR past its due date. A homework whose due date has passed moves to the
- * Archive automatically; nothing is written to the database for that, it is worked out when listing, so the
- * stored records stay exactly as they are and the move happens at midnight (school calendar) by itself.
+ * Archived = archived by hand OR past its due time (5:00 PM India time on the due date). Nothing is written to
+ * the database for that, it is worked out when listing; the scheduled sweep later stores the flag.
  */
-export const isArchivedHomework = (h: any, today: string): boolean => h?.archived === true || dueState(h?.dueDate, today) === 'OVERDUE';
+export const isArchivedHomework = (h: any, clock: HomeworkClock): boolean => isHomeworkArchived(h, clock);
 
 export interface HomeworkSummary {
   active: number;
@@ -75,7 +96,7 @@ export interface HomeworkSummary {
 }
 
 /** One pass over the scoped list: counts for the summary cards (not affected by filters or search). */
-export function summarizeHomework(scoped: any[], today: string): HomeworkSummary {
+export function summarizeHomework(scoped: any[], today: HomeworkClock): HomeworkSummary {
   const out: HomeworkSummary = { active: 0, dueToday: 0, archived: 0 };
   for (const h of scoped) {
     if (isArchivedHomework(h, today)) {
@@ -88,7 +109,7 @@ export function summarizeHomework(scoped: any[], today: string): HomeworkSummary
   return out;
 }
 
-function matches(h: any, p: HomeworkListParams, today: string): boolean {
+function matches(h: any, p: HomeworkListParams, today: HomeworkClock): boolean {
   const arch = isArchivedHomework(h, today);
   // CURRENT = not archived; ARCHIVED = archived or past due; ALL = everything.
   const wantArchived = p.when === 'ARCHIVED' || p.status === 'COMPLETED';
@@ -107,6 +128,7 @@ function matches(h: any, p: HomeworkListParams, today: string): boolean {
   }
   if (p.section && String(h.section || '').toUpperCase() !== p.section) return false;
   if (p.subject && String(h.subjectId || '').toLowerCase() !== p.subject && String(h.subjectName || '').toLowerCase() !== p.subject) return false;
+  if (!homeworkInDateRange(h, p.dateField, p.from, p.to)) return false;
   if (p.search) {
     const hay = `${h.title || ''} ${h.subjectName || ''} ${h.className || ''} ${h.instructions ?? h.description ?? ''}`.toLowerCase();
     if (!hay.includes(p.search)) return false;
@@ -132,7 +154,7 @@ export interface HomeworkPage<T> {
   hasMore: boolean;
 }
 
-export function pageHomework<T = any>(scoped: any[], p: HomeworkListParams, today: string, project: (h: any) => T): HomeworkPage<T> {
+export function pageHomework<T = any>(scoped: any[], p: HomeworkListParams, today: HomeworkClock, project: (h: any) => T): HomeworkPage<T> {
   const filtered = scoped.filter((h) => matches(h, p, today)).sort(byAssignedDesc);
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / p.pageSize));

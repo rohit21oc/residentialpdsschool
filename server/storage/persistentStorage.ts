@@ -1299,6 +1299,29 @@ class PersistentStorageManager {
     }
   }
 
+  /**
+   * Undo what an approved staff leave wrote (only rows tagged with that leave): rows that had a mark before get it
+   * back (and lose the leave tags), rows the leave created are removed. Throws when MongoDB is connected and the
+   * write fails, so the caller can report it instead of showing a state that was not saved.
+   */
+  public async restoreStaffAttendanceAfterLeave(restore: StaffAttendanceRecord[], removeIds: string[]): Promise<void> {
+    if (mongoose.connection.readyState !== 1) return;
+    const ops = restore.map((r) => {
+      const { _id, id, ...rest } = r as any;
+      delete rest.leaveId;
+      delete rest.previousStatus;
+      delete rest.previousRemarks;
+      return {
+        updateOne: {
+          filter: { id },
+          update: { $set: rest, $unset: { leaveId: '', previousStatus: '', previousRemarks: '' } },
+        },
+      };
+    });
+    if (ops.length) await StaffAttendanceModel.bulkWrite(ops, { ordered: false });
+    if (removeIds.length) await StaffAttendanceModel.deleteMany({ id: { $in: removeIds }, leaveId: { $exists: true } });
+  }
+
   public saveStaffAttendanceToDisk(records: StaffAttendanceRecord[]): void {
     this.saveJsonData('staffAttendance.json', records);
   }

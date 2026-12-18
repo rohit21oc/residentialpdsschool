@@ -91,15 +91,27 @@ const hwC2 = r[1].id;
 r = await call('POST', '/api/homework', tok2, { classId: 'c-2', section: 'A', subjectId: 's-2', title: `T2 homework ${stamp}`, instructions: 'Read page 10.', dueDate: plus(1) });
 check('teacher 2 creates for own class', r[0] === 201, `${r[0]} ${r[1].error || ''}`);
 const hwT2 = r[1].id;
+// admin posts homework for teacher 1's own class: teacher 1 must NOT see it (teachers see only what they created)
+r = await call('POST', '/api/homework', adminTok, { classId: 'c-1', section: 'A', subjectId: 's-5', title: `Admin Hindi ${stamp}`, instructions: 'Posted by the admin.', dueDate: plus(2) });
+check('admin creates homework in teacher 1\'s class', r[0] === 201, r[1].error);
+const hwAdminC1 = r[1].id;
+// due today after 5:00 PM India time is already closed, so it is refused (before 5 PM it is accepted)
+const istMinutes = new Date(Date.now() + 5.5 * 3600e3).getUTCHours() * 60 + new Date(Date.now() + 5.5 * 3600e3).getUTCMinutes();
+r = await call('POST', '/api/homework', tok1, { ...good, title: `Due today ${stamp}`, dueDate: today });
+check('homework due today: accepted before 5 PM, refused after', istMinutes >= 17 * 60 ? r[0] === 400 : r[0] === 201, `${r[0]} ${r[1].error || ''}`);
+const hwDueToday = r[0] === 201 ? r[1].id : null;
+r = await call('POST', '/api/homework', tok1, { ...good, title: `Past due ${stamp}`, assignedDate: plus(-5), dueDate: plus(-1) });
+check('homework with a due date already passed -> 400', r[0] === 400, r[1].error);
 
 // ---- visibility
 const ids = async (tok) => { const [s, b] = await call('GET', '/api/homework', tok); return [s, Array.isArray(b) ? b.map((x) => x.id) : b]; };
 let [sv, v] = await ids(tok1);
 check('teacher 1 sees own class homework, not Class 2-A', sv === 200 && v.includes(hwId) && v.includes(hwFileId) && !v.includes(hwC2) && !v.includes(hwT2));
+check('teacher 1 does not see the admin\'s homework for the same class', !v.includes(hwAdminC1));
 [sv, v] = await ids(tok2);
 check('teacher 2 sees Class 2-A homework, not Class 1-A', v.includes(hwC2) && v.includes(hwT2) && !v.includes(hwId));
 [sv, v] = await ids(tokS);
-check('student (1-A) sees only Class 1-A homework', sv === 200 && v.includes(hwId) && !v.includes(hwC2) && !v.includes(hwT2));
+check('student (1-A) sees only Class 1-A homework', sv === 200 && v.includes(hwId) && v.includes(hwAdminC1) && !v.includes(hwC2) && !v.includes(hwT2));
 [sv, v] = await ids(tokS2);
 check('student (2-A) sees only Class 2-A homework', v.includes(hwC2) && v.includes(hwT2) && !v.includes(hwId));
 [sv, v] = await ids(tokP);
@@ -113,6 +125,18 @@ check('teacher list marks own items manageable', tList.find((x) => x.id === hwId
 check('instructions field present on every item', tList.every((x) => typeof x.instructions === 'string'));
 const [fs, fb] = await call('GET', `/api/homework?classId=c-1&section=A`, adminTok);
 check('filters work (class+section)', fs === 200 && fb.every((x) => x.classId === 'c-1' && x.section === 'A') && fb.length >= 2);
+
+// ---- date-wise filters
+let [ds, db] = await call('GET', `/api/homework?page=1&when=ARCHIVED&from=2026-13-01`, adminTok);
+check('bad From date -> 400', ds === 400, JSON.stringify(db).slice(0, 120));
+[ds, db] = await call('GET', `/api/homework?page=1&from=${plus(5)}&to=${plus(1)}`, adminTok);
+check('From after To -> 400', ds === 400);
+[ds, db] = await call('GET', `/api/homework?page=1&pageSize=50&dateField=due&from=${plus(2)}&to=${plus(2)}`, adminTok);
+check('due-date filter returns only homework due that day', ds === 200 && db.items.length >= 1 && db.items.every((x) => x.dueDate === plus(2)) && db.items.some((x) => x.id === hwId), `${ds} ${db.items?.length}`);
+[ds, db] = await call('GET', `/api/homework?page=1&pageSize=50&from=${plus(10)}`, adminTok);
+check('assigned-date filter in the future returns nothing', ds === 200 && db.items.length === 0);
+[ds, db] = await call('GET', `/api/homework?page=1&pageSize=50`, tok1);
+check('teacher paged list holds only own homework', ds === 200 && db.items.every((x) => x.teacherId === t1.id) && !db.items.some((x) => x.id === hwAdminC1));
 
 // ---- edit
 r = await call('PUT', `/api/homework/${hwId}`, tok1, { title: `Hindi poem EDITED ${stamp}`, dueDate: plus(4), instructions: 'Learn five lines.' });
@@ -141,13 +165,13 @@ r = await call('DELETE', `/api/homework/${hwId}`, tokS); check('student cannot d
 r = await call('DELETE', `/api/homework/${hwId}`, null); check('no token cannot delete', r[0] === 401);
 r = await call('DELETE', `/api/homework/${hwId}`, tok1); check('owner deletes', r[0] === 200);
 r = await call('DELETE', `/api/homework/${hwId}`, tok1); check('second delete -> 404', r[0] === 404);
-for (const id of [hwFileId, hwC2, hwT2]) await call('DELETE', `/api/homework/${id}`, adminTok);
+for (const id of [hwFileId, hwC2, hwT2, hwAdminC1, hwDueToday].filter(Boolean)) await call('DELETE', `/api/homework/${id}`, adminTok);
 [sv, v] = await ids(tokS);
 check('student no longer sees deleted homework', !v.includes(hwId));
 
 
 // ---- persistence in MongoDB
-const pr = await fetch(`${B}/api/homework`, { method: 'POST', headers: H(adminTok), body: JSON.stringify({ classId: 'c-8', section: 'A', subjectId: 's-3', title: 'Persist check', instructions: 'Read chapter 2.', dueDate: today, attachmentFileKey: 'school/homework/p.pdf', attachmentName: 'p.pdf', attachmentSize: 10 }) });
+const pr = await fetch(`${B}/api/homework`, { method: 'POST', headers: H(adminTok), body: JSON.stringify({ classId: 'c-8', section: 'A', subjectId: 's-3', title: 'Persist check', instructions: 'Read chapter 2.', dueDate: plus(1), attachmentFileKey: 'school/homework/p.pdf', attachmentName: 'p.pdf', attachmentSize: 10 }) });
 const hwp = await pr.json();
 const col = mongo.db('pds_school_erp').collection('homework');
 await new Promise((x) => setTimeout(x, 800));

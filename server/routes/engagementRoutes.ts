@@ -21,6 +21,7 @@ import {
 } from '../services/engagementRules.ts';
 import { audience, type PushService } from '../services/pushService.ts';
 import { Store } from '../services/memoryStore.ts';
+import { planStudentLeaveAttendance } from '../services/leaveAttendance.ts';
 import { isOffRollStaff } from '../services/teachingAssignmentRules.ts';
 
 /**
@@ -45,6 +46,10 @@ export interface EngagementDeps {
   getAttendance: () => any[];
   setAttendance: (records: any[]) => void;
   saveAttendance: (records: any[]) => Promise<void>;
+  /** School Working Days from Settings (weekly offs are not leave days). Defaults to Monday-Saturday. */
+  getWorkingDays?: () => string[] | undefined;
+  /** Tells open screens that attendance rows changed (realtime). Optional so tests can run without it. */
+  broadcastAttendance?: (records: any[], description: string) => void;
   getEvents: () => any[];
   saveEvents: (events: any[]) => Promise<void>;
   getSchoolName: () => string;
@@ -200,7 +205,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     if (!(isApprover || ((role === 'STUDENT' || role === 'PARENT') && canAccessStudent(a, stu)))) {
       return res.status(403).json({ success: false, error: 'You can only apply leave for yourself or your own child.' });
     }
-    const dates = leaveWorkingDates(body.startDate, body.endDate, d.getHolidays());
+    const dates = leaveDatesOf(body.startDate, body.endDate);
     const invalid = validateLeaveInput(body, dates.length);
     if (invalid) return res.status(400).json({ success: false, error: invalid });
     await studentLeaves.ready();
@@ -239,37 +244,54 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     res.status(201).json({ success: true, leave });
   });
 
+  /** Holidays of the current academic session (a holiday of another session is not a holiday today). */
+  const sessionHolidays = () => {
+    const session = d.getAcademicSession();
+    return d.getHolidays().filter((h) => !h.academicSession || h.academicSession === session);
+  };
+  const leaveDatesOf = (startDate: string, endDate: string) => leaveWorkingDates(startDate, endDate, sessionHolidays(), d.getWorkingDays?.());
+
   async function approveStudentLeave(leave: any, a: Auth, remarks?: string) {
+    // Mark the working days as LEAVE in the attendance register (see services/leaveAttendance.ts for the rules:
+    // Present / Late / Half day / Excused / Holiday days are kept, an Absent day becomes Leave with its old status
+    // remembered, a day without a row gets one new row, never two).
+    const stu = findStudent(leave.studentId);
+    const att = d.getAttendance();
+    const plan = planStudentLeaveAttendance({
+      leave,
+      student: {
+        id: leave.studentId,
+        name: stu?.name || leave.studentName,
+        classId: stu?.classId || leave.classId,
+        className: stu?.className || leave.className,
+        section: stu?.section || leave.section,
+        rollNumber: stu?.rollNumber,
+        admissionNumber: stu?.admissionNumber || leave.admissionNumber,
+      },
+      dates: leaveDatesOf(leave.startDate, leave.endDate),
+      existing: att,
+      academicSession: d.getAcademicSession(),
+      decidedBy: a.user.name,
+      nowIso: nowIso(),
+      newId: () => `att-${leave.studentId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    });
+    if (plan.records.length) {
+      const next = att.slice();
+      for (const rec of plan.records) {
+        const idx = next.findIndex((r) => r.id === rec.id);
+        if (idx !== -1) next[idx] = rec;
+        else next.push(rec);
+      }
+      // Saved first; the leave itself is marked approved only after its attendance is in place, so a failure
+      // here leaves the leave PENDING and approving again simply finishes the job (nothing is duplicated).
+      await d.saveAttendance(plan.records);
+      d.setAttendance(next);
+      d.broadcastAttendance?.(plan.records, `Approved leave for ${leave.studentName}: ${leave.startDate} to ${leave.endDate}`);
+    }
     leave.status = 'APPROVED';
     leave.approvedBy = a.user.name;
     leave.approvedAt = nowIso();
     if (remarks !== undefined) leave.remarks = remarks;
-    // Mark the working days as LEAVE. A day already marked PRESENT/LATE is left as it is.
-    const att = d.getAttendance();
-    const changed: any[] = [];
-    for (const date of leaveWorkingDates(leave.startDate, leave.endDate, d.getHolidays())) {
-      const idx = att.findIndex((r) => r.studentId === leave.studentId && String(r.date).slice(0, 10) === date);
-      if (idx !== -1 && ['PRESENT', 'LATE', 'HALF_DAY'].includes(att[idx].status)) continue;
-      const rec = {
-        ...(idx !== -1 ? att[idx] : { id: `att-${leave.studentId}-${date}-${Math.random().toString(36).slice(2, 6)}` }),
-        studentId: leave.studentId,
-        studentName: leave.studentName,
-        admissionNumber: leave.admissionNumber,
-        classId: leave.classId,
-        className: leave.className,
-        section: leave.section,
-        date,
-        status: 'LEAVE',
-        remarks: `Approved leave (${leave.leaveType})`,
-        markedBy: a.user.name,
-        academicSession: d.getAcademicSession(),
-      };
-      if (idx !== -1) att[idx] = rec;
-      else att.push(rec);
-      changed.push(rec);
-    }
-    d.setAttendance(att);
-    if (changed.length) await d.saveAttendance(changed);
     await studentLeaves.upsert(leave);
   }
 
