@@ -2,17 +2,20 @@
  * Academic session lifecycle rules. One module for the server (the authority) and the Academics screen
  * (which only displays what the server decides), so both always agree. No browser or server imports.
  *
- *  - ACTIVE   the one running session the whole ERP is bound to. At most one, and one whenever any session exists.
- *  - INACTIVE an upcoming session: it starts after the active session.
- *  - ARCHIVE  a past session: it ended, or it comes before the active session. Kept for history.
+ *  - ACTIVE   the one session the whole ERP is bound to (School Settings' current session). Exactly one.
+ *  - INACTIVE a session that is not in use: upcoming, or taken out of archive.
+ *  - ARCHIVE  a completed session kept for history.
  *
- * Categories follow the tenure dates; the only manual choice is WHICH session is active. Nothing here
- * changes or removes a student, attendance, fee or exam record: a session is only a label they point to.
+ * The status is STORED (MongoDB, school settings) and changes only when an admin changes it. Reading the
+ * sessions never rewrites them, dates never flip a status, and no student, attendance, fee or exam record
+ * is touched: a session is only a label those records point to.
  */
 import { sessionKey, findSavedSession } from './academicSession';
 
 export type SessionStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVE';
 export type SessionTenure = 'RUNNING' | 'UPCOMING' | 'COMPLETED';
+
+export const STATUS_LABEL: Record<SessionStatus, string> = { ACTIVE: 'Active', INACTIVE: 'Inactive', ARCHIVE: 'Archive' };
 
 export interface SessionRecord {
   id: string;
@@ -33,6 +36,14 @@ export function isIsoDate(v: unknown): v is string {
 
 const day = (v?: string | null) => String(v ?? '').slice(0, 10);
 
+/** The stored status as one of the three known values. Anything unknown (legacy data) reads as INACTIVE. */
+export function normalizeStatus(raw: unknown): SessionStatus {
+  const v = String(raw ?? '').trim().toUpperCase();
+  if (v === 'ACTIVE') return 'ACTIVE';
+  if (v === 'ARCHIVE' || v === 'ARCHIVED') return 'ARCHIVE';
+  return 'INACTIVE';
+}
+
 /** Where today falls in a session's dates (by date only; says nothing about which session is active). */
 export function sessionTenure(s: Pick<SessionRecord, 'startDate' | 'endDate'>, today: string): SessionTenure {
   const start = day(s.startDate);
@@ -42,51 +53,79 @@ export function sessionTenure(s: Pick<SessionRecord, 'startDate' | 'endDate'>, t
   return 'RUNNING';
 }
 
-/**
- * The session that is active. In order: the session named `preferredName` (School Settings'
- * current session), then one already marked ACTIVE, then the one whose dates contain today, then the
- * latest one that has started, then the earliest. Returns null only when there are no sessions.
- */
-export function pickActiveSession<T extends SessionRecord>(sessions: T[], today: string, preferredName?: string | null): T | null {
-  const list = (sessions || []).filter((s) => s && s.name);
-  if (!list.length) return null;
-  const byName = preferredName ? list.find((s) => s.name === preferredName) || list.find((s) => sessionKey(s.name) === sessionKey(preferredName)) : undefined;
-  if (byName) return byName;
-  const marked = list.filter((s) => String(s.status || '').toUpperCase() === 'ACTIVE');
-  if (marked.length === 1) return marked[0];
-  const pool = marked.length ? marked : list;
-  const running = pool.find((s) => day(s.startDate) <= today && today <= day(s.endDate));
-  if (running) return running;
-  const started = pool.filter((s) => day(s.startDate) <= today).sort((a, b) => day(b.startDate).localeCompare(day(a.startDate)));
-  if (started.length) return started[0];
-  return [...pool].sort((a, b) => day(a.startDate).localeCompare(day(b.startDate)))[0];
+export interface ResolvedSessions<T extends SessionRecord> {
+  /** Every session with its status as it should be SHOWN. Nothing here is saved. */
+  sessions: Array<T & { status: SessionStatus }>;
+  /** The session the ERP is bound to, or null when there are no sessions. */
+  activeId: string | null;
+  /** Plain-words problems in the stored data (empty when the data is consistent). */
+  warnings: string[];
+  /** True when the stored statuses disagree with the current session, so the admin should confirm it with Set Active. */
+  needsRepair: boolean;
 }
 
 /**
- * Gives every session its category. Exactly one is ACTIVE. Any other session is ARCHIVE when it has
- * ended or starts before the active session, and INACTIVE (upcoming) otherwise.
+ * Read-only view of the saved sessions. The session named by School Settings' current session is the active
+ * one (that is what the whole ERP already uses); failing that, the one saved as ACTIVE. Stored statuses are
+ * never changed here: when they are inconsistent the view shows one active session and reports a warning.
  */
-export function categorizeSessions<T extends SessionRecord>(
-  sessions: T[],
-  today: string,
-  preferredActiveName?: string | null
-): Array<T & { status: SessionStatus }> {
-  const active = pickActiveSession(sessions, today, preferredActiveName);
-  return (sessions || []).map((s) => {
-    let status: SessionStatus;
-    if (active && s.id === active.id) status = 'ACTIVE';
-    else if (day(s.endDate) && day(s.endDate) < today) status = 'ARCHIVE';
-    else if (active && day(s.startDate) && day(s.startDate) < day(active.startDate)) status = 'ARCHIVE';
-    else status = 'INACTIVE';
+export function resolveSessions<T extends SessionRecord>(sessions: T[], preferredName?: string | null): ResolvedSessions<T> {
+  const list = (sessions || []).filter((s) => s && s.id && s.name);
+  const warnings: string[] = [];
+  if (!list.length) return { sessions: [], activeId: null, warnings, needsRepair: false };
+
+  const marked = list.filter((s) => normalizeStatus(s.status) === 'ACTIVE');
+  const byName = preferredName ? list.find((s) => s.name === preferredName) || list.find((s) => sessionKey(s.name) === sessionKey(preferredName)) : undefined;
+  let active: T | undefined = byName;
+  if (!active && marked.length) active = [...marked].sort((a, b) => day(b.startDate).localeCompare(day(a.startDate)))[0];
+
+  let needsRepair = false;
+  if (!active) {
+    warnings.push('No session is marked Active. Use Set Active on the session the school is running.');
+    needsRepair = true;
+  } else {
+    if (marked.length > 1) warnings.push(`${marked.length} sessions are saved as Active. ${active.name} is shown as the active one.`);
+    if (marked.length === 0) warnings.push(`No session is saved as Active; ${active.name} is the current session in School Settings.`);
+    if (marked.length === 1 && marked[0].id !== active.id) warnings.push(`School Settings uses ${active.name} but ${marked[0].name} is saved as Active.`);
+    needsRepair = warnings.length > 0;
+  }
+  const out = list.map((s) => {
+    const stored = normalizeStatus(s.status);
+    const status: SessionStatus = active && s.id === active.id ? 'ACTIVE' : stored === 'ACTIVE' ? 'INACTIVE' : stored;
     return { ...s, status };
   });
+  return { sessions: out, activeId: active?.id || null, warnings, needsRepair };
 }
 
-/** True when categorizing changed any session's stored status. */
-export function categoriesChanged(before: SessionRecord[], after: SessionRecord[]): boolean {
+/** True when `after` has a different stored status for any session. */
+export function statusesChanged(before: SessionRecord[], after: SessionRecord[]): boolean {
   if (before.length !== after.length) return true;
-  const was = new Map(before.map((s) => [s.id, String(s.status || '').toUpperCase()]));
-  return after.some((s) => was.get(s.id) !== s.status);
+  const was = new Map(before.map((s) => [s.id, normalizeStatus(s.status)]));
+  return after.some((s) => was.get(s.id) !== normalizeStatus(s.status));
+}
+
+export interface StatusChange {
+  id: string;
+  name: string;
+  from: SessionStatus;
+  to: SessionStatus;
+}
+
+/**
+ * What happens to the sessions when `targetId` becomes active: the target becomes ACTIVE, the session that was
+ * active becomes ARCHIVE when it has ended and INACTIVE otherwise. Every other session keeps its status.
+ * `sessions` must be the resolved view (statuses as shown). Returns the changes in the order they apply.
+ */
+export function planActivation<T extends SessionRecord>(sessions: Array<T & { status: SessionStatus }>, targetId: string, today: string): StatusChange[] {
+  const changes: StatusChange[] = [];
+  for (const s of sessions) {
+    if (s.id === targetId) {
+      if (s.status !== 'ACTIVE') changes.push({ id: s.id, name: s.name, from: s.status, to: 'ACTIVE' });
+    } else if (s.status === 'ACTIVE') {
+      changes.push({ id: s.id, name: s.name, from: 'ACTIVE', to: sessionTenure(s, today) === 'COMPLETED' ? 'ARCHIVE' : 'INACTIVE' });
+    }
+  }
+  return changes.sort((a, b) => (a.to === 'ACTIVE' ? 1 : 0) - (b.to === 'ACTIVE' ? 1 : 0));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -206,14 +245,44 @@ export function evaluateDelete(session: SessionRecord, status: SessionStatus, en
   return yes();
 }
 
-/** A session that has already ended cannot become the active one; an earlier session that is still running can. */
-export function evaluateActivation(session: SessionRecord, status: SessionStatus, today: string): Decision {
-  if (status === 'ACTIVE') return no('ALREADY_ACTIVE', `Session ${session.name} is already the active session.`);
-  if (sessionTenure(session, today) === 'COMPLETED') {
-    return no('SESSION_COMPLETED', `Session ${session.name} ended on ${day(session.endDate)}. Completed sessions stay in the archive and cannot be made active.`);
+/**
+ * Manual status change. Allowed moves:
+ *  - Inactive -> Active   (not for a session that has already ended)
+ *  - Active   -> Inactive / Archive: never directly. One session must always stay active, so the admin makes
+ *    ANOTHER session active and this one is moved for them (see planActivation).
+ *  - Inactive -> Archive  (only a session that has ended; upcoming sessions stay Inactive)
+ *  - Archive  -> Inactive (takes a session out of the archive; it must then be set Active as a second step)
+ * `needsRepair` lets the shown-active session be confirmed again when the stored statuses disagree with it.
+ */
+export function evaluateTransition(session: SessionRecord, from: SessionStatus, to: SessionStatus, today: string, needsRepair = false): Decision {
+  const tenure = sessionTenure(session, today);
+  if (from === to) {
+    if (to === 'ACTIVE' && needsRepair) return yes();
+    return no('UNCHANGED', `Session ${session.name} is already ${STATUS_LABEL[to]}.`);
+  }
+  if (to === 'ACTIVE') {
+    if (from === 'ARCHIVE') return no('ARCHIVED', `Session ${session.name} is archived. Set it Inactive first, then make it Active.`);
+    if (tenure === 'COMPLETED') {
+      return no('SESSION_COMPLETED', `Session ${session.name} ended on ${day(session.endDate)}. A completed session cannot be made active; it belongs in the archive.`);
+    }
+    return yes();
+  }
+  if (from === 'ACTIVE') {
+    return no(
+      'LAST_ACTIVE',
+      `Session ${session.name} is the active session. One session must always stay active, so make another session active instead; ${session.name} is then moved out of Active for you.`
+    );
+  }
+  if (to === 'ARCHIVE') {
+    if (tenure !== 'COMPLETED') {
+      return no('NOT_COMPLETED', `Session ${session.name} has not ended yet (ends ${day(session.endDate)}). Only completed sessions can be archived; upcoming or running sessions stay Inactive.`);
+    }
+    return yes();
   }
   return yes();
 }
+
+export type TransitionMap = Record<SessionStatus, { ok: boolean; reason: string }>;
 
 export interface EditPatch extends SessionInput {
   description?: string;
@@ -253,6 +322,8 @@ export interface SessionRow extends SessionRecord {
   studentCount: number;
   history: SessionHistory;
   isCurrent: boolean;
+  /** For each target status: whether this session may move there now, and why not. */
+  transitions: TransitionMap;
   canActivate: boolean;
   activateBlock: string;
   canDelete: boolean;
@@ -264,9 +335,12 @@ export interface SessionOverview {
   activeSession: SessionRow | null;
   sessions: SessionRow[];
   counts: { total: number; active: number; inactive: number; archive: number };
+  /** Problems in the stored statuses (empty when consistent). Shown to the admin; never auto-fixed. */
+  warnings: string[];
+  needsRepair: boolean;
 }
 
-/** The Academic Sessions screen's data, newest session first. */
+/** The Academic Sessions screen's data, newest session first. Reads only: nothing is saved or changed. */
 export function buildSessionOverview(args: {
   sessions: SessionRecord[];
   students: Array<{ academicSession?: string | null }>;
@@ -274,15 +348,16 @@ export function buildSessionOverview(args: {
   today: string;
   currentName?: string | null;
 }): SessionOverview {
-  const categorized = categorizeSessions(args.sessions, args.today, args.currentName);
-  const active = categorized.find((s) => s.status === 'ACTIVE') || null;
-  const enrolled = enrolledBySession(args.students, categorized, active?.name);
-  const att = countBySession(args.history?.attendance || [], categorized);
-  const fee = countBySession(args.history?.fees || [], categorized);
-  const exm = countBySession(args.history?.exams || [], categorized);
-  const mrk = countBySession(args.history?.marks || [], categorized);
+  const resolved = resolveSessions(args.sessions, args.currentName);
+  const view = resolved.sessions;
+  const active = view.find((s) => s.id === resolved.activeId) || null;
+  const enrolled = enrolledBySession(args.students, view, active?.name || args.currentName);
+  const att = countBySession(args.history?.attendance || [], view);
+  const fee = countBySession(args.history?.fees || [], view);
+  const exm = countBySession(args.history?.exams || [], view);
+  const mrk = countBySession(args.history?.marks || [], view);
 
-  const rows: SessionRow[] = categorized.map((s) => {
+  const rows: SessionRow[] = view.map((s) => {
     const history: SessionHistory = {
       attendance: att.get(s.id) || 0,
       fees: fee.get(s.id) || 0,
@@ -290,7 +365,12 @@ export function buildSessionOverview(args: {
       marks: mrk.get(s.id) || 0,
     };
     const studentCount = enrolled.get(s.id) || 0;
-    const act = evaluateActivation(s, s.status, args.today);
+    const repair = resolved.needsRepair && s.id === resolved.activeId;
+    const transitions = {} as TransitionMap;
+    (['ACTIVE', 'INACTIVE', 'ARCHIVE'] as SessionStatus[]).forEach((to) => {
+      const d = evaluateTransition(s, s.status, to, args.today, repair);
+      transitions[to] = { ok: d.ok, reason: d.ok ? '' : d.message };
+    });
     const del = evaluateDelete(s, s.status, studentCount, history);
     return {
       ...s,
@@ -298,8 +378,9 @@ export function buildSessionOverview(args: {
       studentCount,
       history,
       isCurrent: s.status === 'ACTIVE',
-      canActivate: act.ok,
-      activateBlock: act.ok ? '' : act.message,
+      transitions,
+      canActivate: transitions.ACTIVE.ok,
+      activateBlock: transitions.ACTIVE.reason,
       canDelete: del.ok,
       deleteBlock: del.ok ? '' : del.message,
     };
@@ -316,5 +397,7 @@ export function buildSessionOverview(args: {
       inactive: rows.filter((r) => r.status === 'INACTIVE').length,
       archive: rows.filter((r) => r.status === 'ARCHIVE').length,
     },
+    warnings: resolved.warnings,
+    needsRepair: resolved.needsRepair,
   };
 }

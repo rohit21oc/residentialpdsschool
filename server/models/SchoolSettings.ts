@@ -45,7 +45,7 @@ const AcademicSessionSchema = new Schema(
     name: { type: String, required: true },
     startDate: { type: String, required: true },
     endDate: { type: String, required: true },
-    status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'INACTIVE' },
+    status: { type: String, enum: ['ACTIVE', 'INACTIVE', 'ARCHIVE'], default: 'INACTIVE' },
     description: { type: String },
     isDefault: { type: Boolean, default: false },
     createdAt: { type: String },

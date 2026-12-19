@@ -605,7 +605,8 @@ class PersistentStorageManager {
     } as SchoolSettings;
   }
 
-  public async saveSchoolSettings(settings: SchoolSettings): Promise<void> {
+  /** Saves to the JSON file and MongoDB. Resolves false only when MongoDB is connected but the write failed. */
+  public async saveSchoolSettings(settings: SchoolSettings): Promise<boolean> {
     const { _id, ...clean } = settings as any;
     this.saveJsonData('schoolSettings.json', clean);
     if (mongoose.connection.readyState === 1) {
@@ -617,8 +618,10 @@ class PersistentStorageManager {
         );
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving school settings to MongoDB:', err?.message);
+        return false;
       }
     }
+    return true;
   }
 
   public saveSchoolSettingsToDisk(settings: SchoolSettings): void {
