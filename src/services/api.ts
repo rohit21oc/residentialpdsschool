@@ -3,6 +3,7 @@
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
 import { clearAllStaffDrafts } from '../utils/staffDraftStorage';
 import { isMonthOnOrAfterEnrollmentDate } from '../utils/feeDateHelper';
+import { uniqueSessions } from '../utils/academicSessionList';
 import type { SessionOverview, SessionStatus } from '../utils/academicSessionRules';
 
 // Shown only until the saved School Settings arrive from the server. No contact,
@@ -2007,8 +2008,9 @@ class SchoolApiService {
   getAcademicSessions(): AcademicSession[] {
     // Saved sessions only, as the server returned them. When none exist the list is empty (nothing is made up).
     if (!Array.isArray(this.cache.settings.academicSessions)) this.cache.settings.academicSessions = [];
+    // One entry per session for dropdowns (a session saved twice is listed once; nothing is changed or saved).
     // Return sorted chronologically by startDate or name descending
-    return [...this.cache.settings.academicSessions].sort((a, b) => {
+    return [...uniqueSessions(this.cache.settings.academicSessions, this.cache.settings.currentAcademicSession)].sort((a, b) => {
       if (a.startDate && b.startDate) {
         return b.startDate.localeCompare(a.startDate);
       }
