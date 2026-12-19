@@ -192,7 +192,8 @@ export interface AcademicSession {
   name: string; // e.g., "2026-2027"
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
-  status: 'ACTIVE' | 'INACTIVE';
+  /** ACTIVE: the one running session. INACTIVE: upcoming. ARCHIVE: past, kept for history. Set from the dates, see academicSessionRules. */
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVE';
   description?: string;
   isDefault?: boolean;
   createdAt?: string;

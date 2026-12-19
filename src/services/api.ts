@@ -3,6 +3,12 @@
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
 import { clearAllStaffDrafts } from '../utils/staffDraftStorage';
 import { isMonthOnOrAfterEnrollmentDate } from '../utils/feeDateHelper';
+import { categorizeSessions, type SessionOverview } from '../utils/academicSessionRules';
+
+/** Today as YYYY-MM-DD in India Standard Time, the school's calendar. */
+function localIsoToday(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
 
 // Shown only until the saved School Settings arrive from the server. No contact,
 // principal or bank details are invented here: screens show "Not configured" instead.
@@ -153,19 +159,12 @@ class SchoolApiService {
             },
           ];
         }
-        // Ensure only ONE session is ACTIVE, aligned with currentAcademicSession
-        const currentActiveName = this.cache.settings.currentAcademicSession || '2026-2027';
-        let foundActive = false;
-        this.cache.settings.academicSessions = this.cache.settings.academicSessions.map((ses) => {
-          if (!foundActive && (ses.name === currentActiveName || ses.status === 'ACTIVE')) {
-            foundActive = true;
-            return { ...ses, status: 'ACTIVE' as const };
-          }
-          return { ...ses, status: 'INACTIVE' as const };
-        });
-        if (!foundActive && this.cache.settings.academicSessions.length > 0) {
-          this.cache.settings.academicSessions[0].status = 'ACTIVE';
-        }
+        // Exactly one ACTIVE session (the one named by currentAcademicSession); the rest are Inactive (upcoming) or Archive (past).
+        this.cache.settings.academicSessions = categorizeSessions(
+          this.cache.settings.academicSessions,
+          localIsoToday(),
+          this.cache.settings.currentAcademicSession
+        ) as AcademicSession[];
         const finalActive = this.cache.settings.academicSessions.find((s) => s.status === 'ACTIVE');
         if (finalActive) {
           this.cache.settings.currentAcademicSession = finalActive.name;
@@ -2092,6 +2091,8 @@ class SchoolApiService {
       const list = await res.json().catch(() => null);
       if (!Array.isArray(list)) return false;
       this.cache.settings.academicSessions = list as AcademicSession[];
+      const active = (list as AcademicSession[]).find((x) => x.status === 'ACTIVE');
+      if (active) this.cache.settings.currentAcademicSession = active.name;
       this.persist();
       return true;
     } catch {
@@ -2107,261 +2108,100 @@ class SchoolApiService {
       sessions[0];
 
     if (active && (active.status !== 'ACTIVE' || this.cache.settings.currentAcademicSession !== active.name)) {
-      this.cache.settings.academicSessions = sessions.map((s) => ({
-        ...s,
-        status: s.id === active.id ? ('ACTIVE' as const) : ('INACTIVE' as const),
-      }));
+      // Repair a stale local copy: one ACTIVE session, the rest categorized by their dates.
+      this.cache.settings.academicSessions = categorizeSessions(sessions, localIsoToday(), active.name) as AcademicSession[];
       this.cache.settings.currentAcademicSession = active.name;
       this.persist();
     }
     return active;
   }
 
-  createAcademicSession(sessionData: {
-    name: string;
-    startDate: string;
-    endDate: string;
-    status: 'ACTIVE' | 'INACTIVE';
-    description?: string;
-  }): AcademicSession {
-    const trimmedName = sessionData.name.trim();
-    if (!trimmedName) {
-      throw new Error('Session name is required (e.g. 2026-2027)');
+  /**
+   * Session changes go to the server, which enforces the rules (one active session, dates decide
+   * Active / Inactive / Archive, no deleting a session that has students). The local copy is replaced by
+   * what the server saved, so the ERP context (currentAcademicSession) is never set by the browser alone.
+   */
+  private async sessionRequest<T = any>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+    if (!getAuthToken()) {
+      throw new Error('Authentication required: Admin login token is missing or expired. Please log in again.');
     }
-
-    const sessions = this.getAcademicSessions();
-    if (sessions.some((s) => s.name.toLowerCase() === trimmedName.toLowerCase())) {
-      throw new Error(`Academic session "${trimmedName}" already exists.`);
-    }
-
-    const newSession: AcademicSession = {
-      id: `ses-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      name: trimmedName,
-      startDate: sessionData.startDate,
-      endDate: sessionData.endDate,
-      status: sessionData.status,
-      description: sessionData.description?.trim(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    let updatedSessions = [...sessions];
-
-    if (newSession.status === 'ACTIVE') {
-      // Deactivate all others
-      updatedSessions = updatedSessions.map((s) => ({ ...s, status: 'INACTIVE' as const }));
-      this.cache.settings.currentAcademicSession = newSession.name;
-    }
-
-    updatedSessions.push(newSession);
-    this.cache.settings.academicSessions = updatedSessions;
-    this.addAudit(
-      'SESSION_CREATED',
-      'AcademicSession',
-      newSession.id,
-      `Created academic session ${newSession.name} (${newSession.status})`
-    );
-    this.persist();
-
-    // Async sync to backend
-    fetch(getApiUrl('/api/settings'), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(this.cache.settings),
-    }).catch(() => {});
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('academic-session-changed', {
-          detail: { session: this.cache.settings.currentAcademicSession },
-        })
-      );
-    }
-
-    return newSession;
-  }
-
-  updateAcademicSession(id: string, updateData: Partial<AcademicSession>): AcademicSession {
-    const sessions = this.getAcademicSessions();
-    const idx = sessions.findIndex((s) => s.id === id);
-    if (idx === -1) {
-      throw new Error('Academic session not found.');
-    }
-
-    const current = { ...sessions[idx] };
-    const willBeActive = updateData.status === 'ACTIVE';
-
-    if (updateData.name && updateData.name.trim() !== current.name) {
-      const trimmed = updateData.name.trim();
-      if (sessions.some((s) => s.id !== id && s.name.toLowerCase() === trimmed.toLowerCase())) {
-        throw new Error(`Academic session "${trimmed}" already exists.`);
-      }
-      current.name = trimmed;
-    }
-
-    if (updateData.startDate) current.startDate = updateData.startDate;
-    if (updateData.endDate) current.endDate = updateData.endDate;
-    if (updateData.description !== undefined) current.description = updateData.description.trim();
-    current.updatedAt = new Date().toISOString();
-
-    let updatedSessions = [...sessions];
-
-    if (willBeActive) {
-      current.status = 'ACTIVE';
-      updatedSessions = updatedSessions.map((s) =>
-        s.id === id ? current : { ...s, status: 'INACTIVE' as const }
-      );
-      this.cache.settings.currentAcademicSession = current.name;
-    } else if (updateData.status === 'INACTIVE') {
-      current.status = 'INACTIVE';
-      // If deactivating active session, pick another to be active if available
-      const other = updatedSessions.find((s) => s.id !== id);
-      if (other) {
-        other.status = 'ACTIVE';
-        this.cache.settings.currentAcademicSession = other.name;
-      }
-      updatedSessions = updatedSessions.map((s) => {
-        if (s.id === id) return current;
-        if (other && s.id === other.id) return { ...s, status: 'ACTIVE' as const };
-        return s;
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(path), {
+        method,
+        headers: getAuthHeaders(),
+        body: body === undefined ? undefined : JSON.stringify(body),
       });
-    } else {
-      updatedSessions = updatedSessions.map((s) => (s.id === id ? current : s));
+    } catch {
+      throw new Error('Could not reach the server. Check your connection and try again.');
     }
-
-    if (current.status === 'ACTIVE') {
-      this.cache.settings.currentAcademicSession = current.name;
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false) {
+      const err: any = new Error(data?.error || data?.message || `Request failed (HTTP ${res.status})`);
+      err.code = data?.code;
+      err.status = res.status;
+      throw err;
     }
+    return data as T;
+  }
 
-    this.cache.settings.academicSessions = updatedSessions;
-    this.addAudit(
-      'SESSION_UPDATED',
-      'AcademicSession',
-      id,
-      `Updated academic session ${current.name} (Status: ${current.status})`
-    );
-    this.persist();
-
-    fetch(getApiUrl('/api/settings'), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(this.cache.settings),
-    }).catch(() => {});
-
+  /** Pulls the server's sessions into this browser and tells every screen which session is active. */
+  private async adoptServerSessions(): Promise<void> {
+    const before = this.cache.settings.currentAcademicSession;
+    await this.refreshAcademicSessions();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('academic-session-changed', {
-          detail: { session: this.cache.settings.currentAcademicSession },
+          detail: { session: this.cache.settings.currentAcademicSession, activeChanged: before !== this.cache.settings.currentAcademicSession },
         })
       );
     }
-
-    return current;
   }
 
-  setActiveAcademicSession(id: string): AcademicSession {
-    const sessions = this.getAcademicSessions();
-    const target = sessions.find((s) => s.id === id);
-    if (!target) {
-      throw new Error('Academic session not found.');
+  /** The Academic Sessions screen's data: category, enrolled students and allowed actions per session. */
+  async fetchAcademicSessionOverview(): Promise<SessionOverview> {
+    const data = await this.sessionRequest<SessionOverview & { success: boolean }>('/api/academic-sessions/overview', 'GET');
+    const active = data.sessions.find((x) => x.status === 'ACTIVE');
+    if (active && this.cache.settings.currentAcademicSession !== active.name) {
+      this.cache.settings.currentAcademicSession = active.name;
     }
-
-    const updatedSessions = sessions.map((s) => ({
-      ...s,
-      status: s.id === id ? ('ACTIVE' as const) : ('INACTIVE' as const),
-      updatedAt: s.id === id ? new Date().toISOString() : s.updatedAt,
-    }));
-
-    this.cache.settings.academicSessions = updatedSessions;
-    this.cache.settings.currentAcademicSession = target.name;
-
-    this.addAudit(
-      'SESSION_ACTIVATED',
-      'AcademicSession',
-      target.id,
-      `Switched active academic session to ${target.name}`
+    this.cache.settings.academicSessions = data.sessions.map(
+      ({ studentCount, history, tenure, isCurrent, canActivate, activateBlock, canDelete, deleteBlock, ...ses }) => ses as AcademicSession
     );
     this.persist();
-
-    fetch(getApiUrl('/api/settings'), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(this.cache.settings),
-    }).catch(() => {});
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('academic-session-changed', {
-          detail: { session: target.name },
-        })
-      );
-    }
-
-    return target;
+    return data;
   }
 
-  deactivateAcademicSession(id: string): { success: boolean; message?: string } {
-    const sessions = this.getAcademicSessions();
-    const target = sessions.find((s) => s.id === id);
-    if (!target) {
-      throw new Error('Academic session not found.');
-    }
-
-    if (target.status !== 'ACTIVE') {
-      return { success: true, message: 'Session is already inactive.' };
-    }
-
-    const other = sessions.find((s) => s.id !== id);
-    if (!other) {
-      throw new Error('Cannot deactivate the only academic session. You must create or activate another session first.');
-    }
-
-    this.setActiveAcademicSession(other.id);
-    return {
-      success: true,
-      message: `Deactivated ${target.name}. Active academic session switched to ${other.name}.`,
-    };
+  async createAcademicSession(sessionData: { name: string; startDate: string; endDate: string; description?: string }): Promise<AcademicSession> {
+    const created = await this.sessionRequest<AcademicSession>('/api/academic-sessions', 'POST', sessionData);
+    await this.adoptServerSessions();
+    return created;
   }
 
-  deleteAcademicSession(id: string): { success: boolean; message?: string } {
-    const sessions = this.getAcademicSessions();
-    const target = sessions.find((s) => s.id === id);
-    if (!target) {
-      throw new Error('Academic session not found.');
-    }
+  async updateAcademicSession(
+    id: string,
+    updateData: { name?: string; startDate?: string; endDate?: string; description?: string }
+  ): Promise<AcademicSession> {
+    const updated = await this.sessionRequest<AcademicSession>(`/api/academic-sessions/${encodeURIComponent(id)}`, 'PUT', updateData);
+    await this.adoptServerSessions();
+    return updated;
+  }
 
-    if (target.status === 'ACTIVE') {
-      throw new Error('Cannot delete the currently ACTIVE academic session. Set another session as active first.');
-    }
-
-    if (sessions.length <= 1) {
-      throw new Error('Cannot delete the only academic session.');
-    }
-
-    this.cache.settings.academicSessions = sessions.filter((s) => s.id !== id);
-    this.addAudit(
-      'SESSION_DELETED',
-      'AcademicSession',
-      id,
-      `Deleted inactive academic session ${target.name}`
+  /** Makes one session the active one. The server moves every other session to Inactive or Archive. */
+  async setActiveAcademicSession(id: string): Promise<{ session: AcademicSession; activatedStudents: number }> {
+    const res = await this.sessionRequest<{ activeSession: AcademicSession; activatedStudents?: number }>(
+      `/api/academic-sessions/${encodeURIComponent(id)}/activate`,
+      'POST'
     );
-    this.persist();
+    await this.adoptServerSessions();
+    return { session: res.activeSession, activatedStudents: Number(res.activatedStudents) || 0 };
+  }
 
-    fetch(getApiUrl('/api/settings'), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(this.cache.settings),
-    }).catch(() => {});
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('academic-session-changed', {
-          detail: { session: this.cache.settings.currentAcademicSession },
-        })
-      );
-    }
-
-    return { success: true, message: `Academic session ${target.name} has been deleted.` };
+  /** Deletes an empty session. The server refuses one that has students or records. */
+  async deleteAcademicSession(id: string): Promise<{ success: boolean }> {
+    const res = await this.sessionRequest<{ success: boolean }>(`/api/academic-sessions/${encodeURIComponent(id)}`, 'DELETE');
+    await this.adoptServerSessions();
+    return res;
   }
 
   // Dashboard Metrics
