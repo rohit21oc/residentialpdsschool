@@ -18,13 +18,24 @@ export interface HomeworkItem {
   teacherName?: string;
   attachmentName?: string;
   attachmentFileKey?: string;
+  attachmentSize?: number;
   canManage?: boolean;
   archived?: boolean;
+  /** Worked out by the server (India time, 5:00 PM on the due date). */
+  state?: 'ACTIVE' | 'DUE_TODAY' | 'ARCHIVED';
+  /** The due time was reached, so the server moved it to Completed. */
+  completed?: boolean;
+  /** For archived homework: the date it is removed (30 days after it was archived). */
+  autoDeleteOn?: string;
 }
 
 export interface HomeworkSummary {
+  /** Everything the caller can see (older servers do not send the fields marked optional). */
+  total?: number;
   active: number;
+  pending?: number;
   dueToday: number;
+  completed?: number;
   archived: number;
 }
 
@@ -40,15 +51,62 @@ export interface HomeworkPage {
   today?: string;
 }
 
-/** The three status tabs on the phone: everything, still open, and archived (past its due date moves there by itself). */
-export type StatusTab = 'ALL' | 'ACTIVE' | 'COMPLETED';
+/**
+ * The status tabs on the phone. The server works out every state (India time, 5:00 PM on the due date):
+ * ACTIVE = open, PENDING = open and due after today, DUE_TODAY = open and due today,
+ * COMPLETED = due time reached (automatic), ARCHIVED = the whole archive (completed + archived by hand).
+ */
+export type HomeworkTab = 'ALL' | 'ACTIVE' | 'PENDING' | 'DUE_TODAY' | 'COMPLETED' | 'ARCHIVED';
+/** @deprecated kept so older imports compile; use HomeworkTab. */
+export type StatusTab = HomeworkTab;
 export const HOMEWORK_PAGE_SIZE = 10;
 
-/** Query for a status tab. "All" = everything, "Active" = not yet due-passed, "Completed" = the archive. */
-export function pageQueryForTab(tab: StatusTab): { when: 'CURRENT' | 'ALL' | 'ARCHIVED'; status: '' | 'ACTIVE' } {
-  if (tab === 'ACTIVE') return { when: 'CURRENT', status: 'ACTIVE' };
-  if (tab === 'COMPLETED') return { when: 'ARCHIVED', status: '' };
-  return { when: 'ALL', status: '' };
+export type PageWhen = 'CURRENT' | 'ALL' | 'ARCHIVED';
+export type PageStatus = '' | 'ACTIVE' | 'PENDING' | 'DUE_TODAY' | 'COMPLETED';
+
+/** Query for a tab. */
+export function pageQueryForTab(tab: HomeworkTab): { when: PageWhen; status: PageStatus } {
+  switch (tab) {
+    case 'ACTIVE': return { when: 'CURRENT', status: 'ACTIVE' };
+    case 'PENDING': return { when: 'CURRENT', status: 'PENDING' };
+    case 'DUE_TODAY': return { when: 'CURRENT', status: 'DUE_TODAY' };
+    case 'COMPLETED': return { when: 'ALL', status: 'COMPLETED' };
+    case 'ARCHIVED': return { when: 'ARCHIVED', status: '' };
+    default: return { when: 'ALL', status: '' };
+  }
+}
+
+export type CardStatus = 'ACTIVE' | 'DUE_TODAY' | 'COMPLETED' | 'ARCHIVED';
+
+/** What a card shows. Completed = due time reached (automatic); Archived = archived by hand. */
+export function cardStatus(h: Pick<HomeworkItem, 'state' | 'completed' | 'archived' | 'dueDate'>, today: string): CardStatus {
+  if (h.state === 'DUE_TODAY') return 'DUE_TODAY';
+  if (h.state === 'ARCHIVED') return h.completed || h.archived !== true ? 'COMPLETED' : 'ARCHIVED';
+  if (h.state === 'ACTIVE') return 'ACTIVE';
+  // Older server without `state`: fall back to the date.
+  if (h.archived === true) return 'ARCHIVED';
+  const d = dueStatus(h.dueDate, today);
+  return d === 'DUE_TODAY' ? 'DUE_TODAY' : d === 'PAST_DUE' ? 'COMPLETED' : 'ACTIVE';
+}
+
+/** Name of the Lucide icon for the subject tile (by subject name only; nothing stored changes). */
+export type SubjectIconName = 'calculator' | 'code' | 'flask-conical' | 'pencil' | 'languages' | 'globe' | 'palette' | 'book-open';
+export function subjectIconName(name?: string): SubjectIconName {
+  const n = String(name || '').toLowerCase();
+  if (/math/.test(n)) return 'calculator';
+  if (/computer|coding|\bit\b/.test(n)) return 'code';
+  if (/physic|chem|bio|science|lab/.test(n)) return 'flask-conical';
+  if (/essay|writing|compos/.test(n)) return 'pencil';
+  if (/english|hindi|sanskrit|urdu|grammar|language|literature/.test(n)) return 'languages';
+  if (/social|history|civics|geograph|evs/.test(n)) return 'globe';
+  if (/art|draw|craft/.test(n)) return 'palette';
+  return 'book-open';
+}
+
+/** "2.4 MB" / "245 KB" for the attachment line. */
+export function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 /** Append the next page to what is already shown, never showing the same homework twice. */

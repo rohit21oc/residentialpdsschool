@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, Alert, Linking } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, Alert } from 'react-native';
 import { KeyboardFrame } from '../components/ui/KeyboardFrame';
 import { KScrollView as ScrollView } from '../components/ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
-import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
+import { BRAND_COLORS } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { createSubmitGuard } from '../utils/submitGuard';
 import {
@@ -14,13 +14,12 @@ import {
   HomeworkForm,
   HomeworkPage,
   HomeworkSummary,
-  DueStatus,
   HOMEWORK_PAGE_SIZE,
-  StatusTab,
+  HomeworkTab,
   addDays,
   buildHomeworkPayload,
   canAssignHomework,
-  dueStatus,
+  cardStatus,
   formatDisplayDate,
   mergeHomeworkPages,
   pageQueryForTab,
@@ -29,6 +28,8 @@ import {
   todayInIndia,
   validateHomeworkForm,
 } from '../utils/homeworkRules';
+import { Icon } from '../components/teacher-home/Icon';
+import { AttachmentRow, DateRow, GOLD, HomeworkDetailsModal, NAVY, ROYAL, STATUS_UI, StatTile, StatusPill, SubjectTile, TabChips } from '../components/homework/HomeworkParts';
 
 interface Props {
   user: User;
@@ -37,20 +38,14 @@ interface Props {
   onOpenProfile?: () => void;
 }
 
-// Left-border colour + pill per due state (matches the web table: Active / Due today / Archived).
-const STATUS_UI: Record<DueStatus, { label: string; bg: string; fg: string; edge: string }> = {
-  DUE_TODAY: { label: 'Due today', bg: BRAND_COLORS.warningLight, fg: BRAND_COLORS.warning, edge: '#F79009' },
-  UPCOMING: { label: 'Active', bg: BRAND_COLORS.successLight, fg: BRAND_COLORS.success, edge: '#12B76A' },
-  PAST_DUE: { label: 'Archived', bg: '#F2F4F7', fg: '#475467', edge: '#98A2B3' },
-  NO_DUE_DATE: { label: 'Active', bg: BRAND_COLORS.successLight, fg: BRAND_COLORS.success, edge: '#12B76A' },
-};
-
-const TABS: { id: StatusTab; label: string }[] = [
+const TABS: { id: HomeworkTab; label: string }[] = [
   { id: 'ALL', label: 'All' },
   { id: 'ACTIVE', label: 'Active' },
-  { id: 'COMPLETED', label: 'Archived' },
+  { id: 'PENDING', label: 'Pending' },
+  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'ARCHIVED', label: 'Archived' },
 ];
-const EMPTY_SUMMARY: HomeworkSummary = { active: 0, dueToday: 0, archived: 0 };
+const EMPTY_SUMMARY: HomeworkSummary = { total: 0, active: 0, pending: 0, dueToday: 0, completed: 0, archived: 0 };
 
 const emptyForm = (today: string): HomeworkForm => ({
   classId: '',
@@ -76,64 +71,72 @@ const Chip: React.FC<{ label: string; active: boolean; onPress: () => void; disa
   </TouchableOpacity>
 );
 
-type ShownHomework = HomeworkItem & { status: keyof typeof STATUS_UI };
+type ShownHomework = HomeworkItem & { status: ReturnType<typeof cardStatus> };
 
 /**
- * One homework card. Memoised so typing in the homework form (same screen) does not redraw every card in the list;
- * a card is redrawn only when its own homework changes.
+ * One homework card (design: subject tile, class chip, status pill, dates, Edit / View Details / Delete).
+ * Memoised so typing in the homework form (same screen) does not redraw every card in the list.
+ * There is no View Submissions anywhere: homework is not submitted online.
  */
 const HomeworkCard = React.memo(function HomeworkCard({
   h,
   canWrite,
   onEdit,
   onDelete,
-  onAttach,
+  onView,
+  onMenu,
 }: {
   h: ShownHomework;
   canWrite: boolean;
   onEdit: (h: HomeworkItem) => void;
   onDelete: (h: HomeworkItem) => void;
-  onAttach: (key?: string) => void;
+  onView: (h: HomeworkItem) => void;
+  onMenu: (h: ShownHomework) => void;
 }) {
   const ui = STATUS_UI[h.status];
+  const manage = canWrite && h.canManage;
   return (
     <View style={[styles.card, { borderLeftColor: ui.edge }]}>
-      <Text style={styles.subject} numberOfLines={1}>
-        {h.subjectName} · {h.className} {h.section}
-      </Text>
-      <Text style={styles.title} numberOfLines={2}>{h.title}</Text>
-      {!!h.instructions && <Text style={styles.body} numberOfLines={2}>{h.instructions}</Text>}
-      <View style={styles.cardBottom}>
-        <Text style={[styles.meta, h.status === 'DUE_TODAY' && { color: BRAND_COLORS.warning, fontWeight: '700' }]}>
-          {h.status === 'DUE_TODAY' ? 'Due today' : `Due ${formatDisplayDate(h.dueDate)}`}
-        </Text>
-        <View style={[styles.pill, { backgroundColor: ui.bg }]}>
-          <Text style={[styles.pillText, { color: ui.fg }]}>{ui.label}</Text>
+      <View style={styles.cardTop}>
+        <SubjectTile name={h.subjectName} />
+        <View style={{ flex: 1 }}>
+          <View style={styles.cardHead}>
+            <View style={styles.cardHeadLeft}>
+              <Text style={styles.subject} numberOfLines={1}>{h.subjectName}</Text>
+              <View style={styles.classChip}><Text style={styles.classChipText}>{h.className} {h.section}</Text></View>
+            </View>
+            <StatusPill status={h.status} />
+            {manage && (
+              <TouchableOpacity onPress={() => onMenu(h)} style={styles.dots} accessibilityRole="button" accessibilityLabel={`More actions for ${h.title}`}>
+                <Icon name="ellipsis-vertical" size={20} color="#344054" />
+              </TouchableOpacity>
+            )}
+          </View>
+          <Text style={styles.title}>{h.title}</Text>
+          {!!h.instructions && <Text style={styles.body} numberOfLines={2}>{h.instructions}</Text>}
         </View>
       </View>
-      {!!h.attachmentName && (
-        <TouchableOpacity
-          onPress={() => onAttach(h.attachmentFileKey)}
-          disabled={!h.attachmentFileKey}
-          accessibilityRole="button"
-          accessibilityLabel={`Open attachment ${h.attachmentName}`}
-          style={styles.attachRow}
-        >
-          <Text style={[styles.attachText, !h.attachmentFileKey && { color: BRAND_COLORS.textMuted }]} numberOfLines={1}>
-            📎 {h.attachmentName}
-          </Text>
+      <DateRow h={h} />
+      <AttachmentRow h={h} />
+      {h.state === 'ARCHIVED' && !!h.autoDeleteOn && <Text style={styles.meta}>Removed on {formatDisplayDate(h.autoDeleteOn)}</Text>}
+      <View style={styles.actionRow}>
+        {manage && (
+          <TouchableOpacity style={styles.actBtn} onPress={() => onEdit(h)} accessibilityRole="button" accessibilityLabel={`Edit ${h.title}`}>
+            <Icon name="pencil" size={16} color={ROYAL} />
+            <Text style={[styles.actText, { color: ROYAL }]}>Edit</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity style={styles.actBtn} onPress={() => onView(h)} accessibilityRole="button" accessibilityLabel={`View details of ${h.title}`}>
+          <Icon name="eye" size={16} color="#142440" />
+          <Text style={[styles.actText, { color: '#142440' }]}>View Details</Text>
         </TouchableOpacity>
-      )}
-      {canWrite && h.canManage && (
-        <View style={styles.actionRow}>
-          <TouchableOpacity style={styles.smallBtn} onPress={() => onEdit(h)} accessibilityRole="button" accessibilityLabel={`Edit ${h.title}`}>
-            <Text style={styles.secondaryBtnText}>Edit</Text>
+        {manage && (
+          <TouchableOpacity style={styles.actBtn} onPress={() => onDelete(h)} accessibilityRole="button" accessibilityLabel={`Delete ${h.title}`}>
+            <Icon name="trash-2" size={16} color={BRAND_COLORS.error} />
+            <Text style={[styles.actText, { color: BRAND_COLORS.error }]}>Delete</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.smallBtn, styles.dangerBtn]} onPress={() => onDelete(h)} accessibilityRole="button" accessibilityLabel={`Delete ${h.title}`}>
-            <Text style={[styles.secondaryBtnText, { color: BRAND_COLORS.error }]}>Delete</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+        )}
+      </View>
     </View>
   );
 });
@@ -157,7 +160,12 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const [tab, setTab] = useState<StatusTab>('ALL');
+  const [tab, setTab] = useState<HomeworkTab>('ALL');
+  const [fClass, setFClass] = useState('');
+  const [fSection, setFSection] = useState('');
+  const [fSubject, setFSubject] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [detail, setDetail] = useState<HomeworkItem | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
 
@@ -177,7 +185,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
     async (nextPage: number, fresh = false) => {
       const seq = ++loadSeq.current;
       const q = pageQueryForTab(tab);
-      const res = await apiService.getHomeworkPage({ page: nextPage, pageSize: HOMEWORK_PAGE_SIZE, when: q.when, status: q.status, search }, { fresh });
+      const res = await apiService.getHomeworkPage({ page: nextPage, pageSize: HOMEWORK_PAGE_SIZE, when: q.when, status: q.status, search, classId: fClass || undefined, section: fSection || undefined, subjectId: fSubject || undefined }, { fresh });
       if (seq !== loadSeq.current) return false; // a newer request (tab / search change) superseded this one
       if (!res.ok || !res.data) {
         if (nextPage === 1) {
@@ -197,7 +205,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
       setSummary(d.summary || EMPTY_SUMMARY);
       return true;
     },
-    [tab, search]
+    [tab, search, fClass, fSection, fSubject]
   );
 
   // First page (and the form options) whenever the tab or the search text changes.
@@ -232,7 +240,12 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
     setLoadingMore(false);
   };
 
-  const shown = useMemo(() => items.map((h) => ({ ...h, status: dueStatus(h.dueDate, today) })), [items, today]);
+  const shown = useMemo(() => items.map((h) => ({ ...h, status: cardStatus(h, today) })), [items, today]);
+
+  // Filter panel choices (class -> section -> subject), from what the server says this teacher may use.
+  const filterSections = sectionsFor(options, fClass);
+  const filterSubjects = subjectsFor(options, fClass, fSection);
+  const activeFilters = [fClass, fSection, fSubject].filter(Boolean).length;
 
   const formSections = sectionsFor(options, form.classId);
   const formSubjects = subjectsFor(options, form.classId, form.section);
@@ -319,18 +332,38 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
     ]);
   };
 
-  const openAttachment = (key?: string) => {
-    if (!key) return;
-    Linking.openURL(resolveFileUrl(key)).catch(() => setNotice({ type: 'error', text: 'Could not open the attachment.' }));
+  // Archive / restore from the card menu. A homework past its due time cannot be restored as it is:
+  // edit it and set a new due date.
+  const openMenu = (h: ShownHomework) => {
+    const byHand = h.archived === true && !h.completed;
+    if (h.status === 'COMPLETED') {
+      Alert.alert(h.title, 'This homework was completed automatically at its due time. Edit it and set a new due date to bring it back.', [{ text: 'OK' }]);
+      return;
+    }
+    Alert.alert(h.title, undefined, [
+      {
+        text: byHand ? 'Restore' : 'Archive',
+        onPress: async () => {
+          const res = await apiService.setHomeworkArchived(h.id, !byHand);
+          if (res.ok && res.success) {
+            setNotice({ type: 'success', text: byHand ? 'Homework restored.' : 'Homework archived. It is kept for 30 days, then removed.' });
+            load(true);
+          } else {
+            setNotice({ type: 'error', text: res.error || 'Could not update homework.' });
+          }
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   // Stable handlers for the memoised cards. They always call the newest version of the functions above, so a card
   // never acts on an old tab/search state, but their identity does not change when the form is typed into.
-  const cardHandlers = useRef({ openEdit, confirmDelete, openAttachment });
-  cardHandlers.current = { openEdit, confirmDelete, openAttachment };
+  const cardHandlers = useRef({ openEdit, confirmDelete, openMenu });
+  cardHandlers.current = { openEdit, confirmDelete, openMenu };
   const onEditCard = useCallback((h: HomeworkItem) => cardHandlers.current.openEdit(h), []);
   const onDeleteCard = useCallback((h: HomeworkItem) => cardHandlers.current.confirmDelete(h), []);
-  const onAttachCard = useCallback((key?: string) => cardHandlers.current.openAttachment(key), []);
+  const onMenuCard = useCallback((h: ShownHomework) => cardHandlers.current.openMenu(h), []);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -341,7 +374,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
         onOpenMenu={onOpenMenu}
         onOpenProfile={onOpenProfile}
         title="Homework"
-        subtitle={canWrite ? (user.role === 'TEACHER' ? 'Your classes and subjects' : 'All classes') : 'Your class and section'}
+        subtitle="Manage your class assignments"
       />
 
       <ScrollView
@@ -361,14 +394,14 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
       >
         {canWrite && (
           <TouchableOpacity
-            style={[styles.primaryBtn, options.length === 0 && { opacity: 0.5 }]}
+            style={[styles.assignBtn, options.length === 0 && { opacity: 0.5 }]}
             onPress={openCreate}
             disabled={options.length === 0}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel="Assign homework"
           >
-            <Text style={styles.primaryBtnText}>+ Assign Homework</Text>
+            <Text style={styles.assignBtnText}>+  Assign Homework</Text>
           </TouchableOpacity>
         )}
         {canWrite && optionsError && (
@@ -387,37 +420,39 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
           </View>
         )}
 
-        {/* Summary (counts for every page, from the server) */}
+        {/* Statistics (counts for every page, from the server; they follow the 5:00 PM India-time rule) */}
         <View style={styles.summaryRow}>
-          <View style={styles.summaryCard}>
-            <Text style={[styles.summaryValue, { color: BRAND_COLORS.success }]}>{summary.active}</Text>
-            <Text style={styles.summaryLabel}>Active</Text>
-          </View>
-          <View style={styles.summaryCard}>
-            <Text style={[styles.summaryValue, { color: BRAND_COLORS.warning }]}>{summary.dueToday}</Text>
-            <Text style={styles.summaryLabel}>Due today</Text>
-          </View>
-          <View style={styles.summaryCard}>
-            <Text style={[styles.summaryValue, { color: '#475467' }]}>{summary.archived}</Text>
-            <Text style={styles.summaryLabel}>Archived</Text>
-          </View>
+          <StatTile label="Active Homework" value={summary.active} accent="#12B76A" bg="#E8F8EE" icon="circle-check" active={tab === 'ACTIVE'} onPress={() => { setTab('ACTIVE'); setLoading(true); }} />
+          <StatTile label="Due Today" value={summary.dueToday} accent={GOLD} bg="#FFF1D6" icon="clock" active={tab === 'DUE_TODAY'} onPress={() => { setTab('DUE_TODAY'); setLoading(true); }} />
+          <StatTile label="Archived" value={summary.archived} accent={NAVY} bg="#EEF1F6" icon="archive" active={tab === 'ARCHIVED'} onPress={() => { setTab('ARCHIVED'); setLoading(true); }} />
         </View>
 
-        <View style={styles.filterRow}>
-          {TABS.filter((t) => canWrite || t.id !== 'COMPLETED').map((t) => (
-            <Chip key={t.id} label={t.label} active={tab === t.id} onPress={() => { setTab(t.id); setLoading(true); }} />
-          ))}
+        <TabChips tabs={TABS} value={tab} onChange={(t) => { setTab(t); setLoading(true); }} />
+
+        <View style={styles.searchRow}>
+          <View style={styles.searchWrap}>
+            <Icon name="search" size={18} color={BRAND_COLORS.textMuted} />
+            <TextInput
+              style={styles.searchInput}
+              value={searchInput}
+              onChangeText={(t) => { setSearchInput(t); setLoading(true); }}
+              placeholder="Search homework..."
+              placeholderTextColor={BRAND_COLORS.textMuted}
+              returnKeyType="search"
+              autoCorrect={false}
+              accessibilityLabel="Search homework"
+            />
+          </View>
+          <TouchableOpacity
+            style={[styles.filterBtn, activeFilters > 0 && { borderColor: ROYAL, backgroundColor: '#EAF0FC' }]}
+            onPress={() => setFilterOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Filter homework${activeFilters ? `, ${activeFilters} active` : ''}`}
+          >
+            <Icon name="funnel" size={16} color={ROYAL} />
+            <Text style={styles.filterBtnText}>Filter{activeFilters ? ` (${activeFilters})` : ''}</Text>
+          </TouchableOpacity>
         </View>
-        <TextInput
-          style={styles.search}
-          value={searchInput}
-          onChangeText={(t) => { setSearchInput(t); setLoading(true); }}
-          placeholder="Search homework..."
-          placeholderTextColor={BRAND_COLORS.textMuted}
-          returnKeyType="search"
-          autoCorrect={false}
-          accessibilityLabel="Search homework"
-        />
 
         {loading ? (
           <View style={styles.center}>
@@ -434,7 +469,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
           </View>
         ) : shown.length === 0 ? (
           <View style={styles.stateCard}>
-            <Text style={styles.stateTitle}>{search ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned yet' : tab === 'ACTIVE' ? 'No active homework' : 'No archived homework'}</Text>
+            <Text style={styles.stateTitle}>{search ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned yet' : tab === 'ARCHIVED' ? 'No archived homework' : tab === 'COMPLETED' ? 'No completed homework' : 'Nothing here'}</Text>
             <Text style={styles.muted}>
               {search
                 ? 'Try a different word.'
@@ -448,7 +483,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
         ) : (
           <>
             {shown.map((h) => (
-              <HomeworkCard key={h.id} h={h} canWrite={canWrite} onEdit={onEditCard} onDelete={onDeleteCard} onAttach={onAttachCard} />
+              <HomeworkCard key={h.id} h={h} canWrite={canWrite} onEdit={onEditCard} onDelete={onDeleteCard} onView={setDetail} onMenu={onMenuCard} />
             ))}
             <View style={styles.footerRow}>
               <Text style={styles.muted}>Showing {shown.length} of {total}</Text>
@@ -467,6 +502,56 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
           </>
         )}
       </ScrollView>
+
+      <HomeworkDetailsModal h={detail} status={detail ? cardStatus(detail, today) : undefined} showClass onClose={() => setDetail(null)} />
+
+      <Modal visible={filterOpen} transparent animationType="slide" onRequestClose={() => setFilterOpen(false)} statusBarTranslucent>
+        <View style={styles.filterBack}>
+          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setFilterOpen(false)} accessibilityLabel="Close filters" />
+          <View style={styles.filterSheet}>
+            <Text style={styles.formTitle}>Filter homework</Text>
+            <ScrollView contentContainerStyle={{ paddingVertical: 12 }}>
+              <Text style={styles.label}>Class</Text>
+              <View style={styles.chipWrap}>
+                <Chip label="All" active={!fClass} onPress={() => { setFClass(''); setFSection(''); setFSubject(''); setLoading(true); }} />
+                {options.map((c) => (
+                  <Chip key={c.classId} label={c.className} active={fClass === c.classId} onPress={() => { setFClass(c.classId); setFSection(''); setFSubject(''); setLoading(true); }} />
+                ))}
+              </View>
+              {!!fClass && (
+                <>
+                  <Text style={styles.label}>Section</Text>
+                  <View style={styles.chipWrap}>
+                    <Chip label="All" active={!fSection} onPress={() => { setFSection(''); setFSubject(''); setLoading(true); }} />
+                    {filterSections.map((x) => (
+                      <Chip key={x.name} label={x.name} active={fSection === x.name} onPress={() => { setFSection(x.name); setFSubject(''); setLoading(true); }} />
+                    ))}
+                  </View>
+                </>
+              )}
+              {!!fClass && !!fSection && (
+                <>
+                  <Text style={styles.label}>Subject</Text>
+                  <View style={styles.chipWrap}>
+                    <Chip label="All" active={!fSubject} onPress={() => { setFSubject(''); setLoading(true); }} />
+                    {filterSubjects.map((x) => (
+                      <Chip key={x.id} label={x.name} active={fSubject === x.id} onPress={() => { setFSubject(x.id); setLoading(true); }} />
+                    ))}
+                  </View>
+                </>
+              )}
+            </ScrollView>
+            <View style={styles.formFooter}>
+              <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={() => { setFClass(''); setFSection(''); setFSubject(''); setLoading(true); }}>
+                <Text style={styles.secondaryBtnText}>Clear</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, { flex: 1, marginTop: 0, marginBottom: 0 }]} onPress={() => setFilterOpen(false)}>
+                <Text style={styles.primaryBtnText}>Done</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={formOpen} animationType="slide" onRequestClose={closeForm} statusBarTranslucent navigationBarTranslucent>
         <SafeAreaView style={styles.safeArea}>
@@ -589,6 +674,21 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: BRAND_COLORS.surfaceSoft },
   content: { padding: 16, paddingBottom: 40 },
+  assignBtn: { minHeight: 54, borderRadius: 14, backgroundColor: ROYAL, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  assignBtnText: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
+  searchRow: { flexDirection: 'row', gap: 8, marginVertical: 12 },
+  filterBtn: { minHeight: 46, flexDirection: 'row', gap: 6, borderRadius: 12, borderWidth: 1, borderColor: BRAND_COLORS.borderColor, backgroundColor: '#FFFFFF', paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  filterBtnText: { fontSize: 14, fontWeight: '800', color: ROYAL },
+  filterBack: { flex: 1, backgroundColor: 'rgba(11,31,75,0.5)', justifyContent: 'flex-end' },
+  filterSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, maxHeight: '80%' },
+  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  cardHeadLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  classChip: { backgroundColor: '#DCE8FB', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  classChipText: { fontSize: 11, fontWeight: '800', color: ROYAL },
+  dots: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  dotsText: { fontSize: 20, fontWeight: '800', color: '#344054' },
+  actBtn: { flex: 1, minHeight: 44, flexDirection: 'row', gap: 6, borderRadius: 12, backgroundColor: '#F4F6FA', borderWidth: 1, borderColor: BRAND_COLORS.borderColor, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  actText: { fontSize: 13, fontWeight: '800' },
   primaryBtn: { minHeight: 48, borderRadius: 12, backgroundColor: BRAND_COLORS.primaryRoyal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginBottom: 12 },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   secondaryBtn: { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: BRAND_COLORS.borderDark, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
@@ -604,7 +704,8 @@ const styles = StyleSheet.create({
   summaryCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: BRAND_COLORS.borderColor, paddingVertical: 10, alignItems: 'center' },
   summaryValue: { fontSize: 22, fontWeight: '800' },
   summaryLabel: { fontSize: 11, fontWeight: '700', color: BRAND_COLORS.textSecondary, marginTop: 2 },
-  search: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: BRAND_COLORS.borderDark, backgroundColor: '#FFFFFF', paddingHorizontal: 14, fontSize: 14, color: BRAND_COLORS.textPrimary, marginBottom: 12 },
+  searchWrap: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, borderWidth: 1, borderColor: BRAND_COLORS.borderColor, backgroundColor: '#FFFFFF', paddingHorizontal: 12 },
+  searchInput: { flex: 1, fontSize: 14, color: BRAND_COLORS.textPrimary, paddingVertical: 8 },
   cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   smallBtn: { minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: BRAND_COLORS.borderDark, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   footerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 4 },
@@ -618,9 +719,9 @@ const styles = StyleSheet.create({
   muted: { fontSize: 12, color: BRAND_COLORS.textMuted, lineHeight: 18 },
   stateCard: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: BRAND_COLORS.borderColor, padding: 20, alignItems: 'center', gap: 8 },
   stateTitle: { fontSize: 15, fontWeight: '700', color: BRAND_COLORS.textPrimary, textAlign: 'center' },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderLeftWidth: 4, borderColor: BRAND_COLORS.borderColor, padding: 12, marginBottom: 10 },
-  cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  subject: { fontSize: 11, fontWeight: '800', color: BRAND_COLORS.success, textTransform: 'uppercase', letterSpacing: 0.4 },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderLeftWidth: 4, borderColor: BRAND_COLORS.borderColor, padding: 12, marginBottom: 10, gap: 8 },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  subject: { fontSize: 14, fontWeight: '800', color: NAVY },
   title: { fontSize: 15, fontWeight: '700', color: BRAND_COLORS.textPrimary, marginTop: 2 },
   pill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 },
   pillText: { fontSize: 10, fontWeight: '800' },
@@ -628,7 +729,7 @@ const styles = StyleSheet.create({
   meta: { fontSize: 12, color: BRAND_COLORS.textMuted },
   attachRow: { minHeight: 36, justifyContent: 'center', marginTop: 4 },
   attachText: { fontSize: 13, fontWeight: '600', color: BRAND_COLORS.primaryBright },
-  actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
   formHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: BRAND_COLORS.borderColor, backgroundColor: '#FFFFFF' },
   formTitle: { fontSize: 17, fontWeight: '800', color: BRAND_COLORS.textPrimary },
   closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

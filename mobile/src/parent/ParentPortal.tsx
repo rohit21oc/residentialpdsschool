@@ -141,7 +141,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
       case 'exams':
         return <ParentExamScheduleScreen onBack={back} onOpenChildren={openChildren} session={schoolSession} />;
       case 'homework':
-        return <ParentHomeworkScreen onBack={back} onOpenChildren={openChildren} />;
+        return <ParentHomeworkScreen onBack={back} onOpenChildren={openChildren} user={user} />;
       case 'notices':
         return <ParentNoticesScreen onBack={back} />;
       case 'documents':
