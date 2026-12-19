@@ -3,12 +3,7 @@
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
 import { clearAllStaffDrafts } from '../utils/staffDraftStorage';
 import { isMonthOnOrAfterEnrollmentDate } from '../utils/feeDateHelper';
-import { categorizeSessions, type SessionOverview } from '../utils/academicSessionRules';
-
-/** Today as YYYY-MM-DD in India Standard Time, the school's calendar. */
-function localIsoToday(): string {
-  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-}
+import type { SessionOverview, SessionStatus } from '../utils/academicSessionRules';
 
 // Shown only until the saved School Settings arrive from the server. No contact,
 // principal or bank details are invented here: screens show "Not configured" instead.
@@ -148,26 +143,9 @@ class SchoolApiService {
         if (!this.cache.adminAccounts || !Array.isArray(this.cache.adminAccounts)) {
           this.cache.adminAccounts = [];
         }
-        if (!this.cache.settings.academicSessions || !Array.isArray(this.cache.settings.academicSessions) || this.cache.settings.academicSessions.length === 0) {
-          this.cache.settings.academicSessions = [
-            {
-              id: 'session-2026-2027',
-              name: this.cache.settings.currentAcademicSession || '2026-2027',
-              startDate: '2026-04-01',
-              endDate: '2027-03-31',
-              status: 'ACTIVE',
-            },
-          ];
-        }
-        // Exactly one ACTIVE session (the one named by currentAcademicSession); the rest are Inactive (upcoming) or Archive (past).
-        this.cache.settings.academicSessions = categorizeSessions(
-          this.cache.settings.academicSessions,
-          localIsoToday(),
-          this.cache.settings.currentAcademicSession
-        ) as AcademicSession[];
-        const finalActive = this.cache.settings.academicSessions.find((s) => s.status === 'ACTIVE');
-        if (finalActive) {
-          this.cache.settings.currentAcademicSession = finalActive.name;
+        // Sessions come from the server (MongoDB). The browser never invents or re-labels them: an empty list stays empty.
+        if (!Array.isArray(this.cache.settings.academicSessions)) {
+          this.cache.settings.academicSessions = [];
         }
         if (!this.cache.staffLeaves || !Array.isArray(this.cache.staffLeaves)) {
           this.cache.staffLeaves = [];
@@ -2027,18 +2005,8 @@ class SchoolApiService {
   // Academic Sessions Management
   // ==========================================
   getAcademicSessions(): AcademicSession[] {
-    if (!this.cache.settings.academicSessions || !Array.isArray(this.cache.settings.academicSessions) || this.cache.settings.academicSessions.length === 0) {
-      this.cache.settings.academicSessions = [
-        {
-          id: 'session-2026-2027',
-          name: this.cache.settings.currentAcademicSession || '2026-2027',
-          startDate: '2026-04-01',
-          endDate: '2027-03-31',
-          status: 'ACTIVE',
-        },
-      ];
-      this.persist();
-    }
+    // Saved sessions only, as the server returned them. When none exist the list is empty (nothing is made up).
+    if (!Array.isArray(this.cache.settings.academicSessions)) this.cache.settings.academicSessions = [];
     // Return sorted chronologically by startDate or name descending
     return [...this.cache.settings.academicSessions].sort((a, b) => {
       if (a.startDate && b.startDate) {
@@ -2102,24 +2070,18 @@ class SchoolApiService {
 
   getActiveAcademicSession(): AcademicSession {
     const sessions = this.getAcademicSessions();
-    const active =
-      sessions.find((s) => s.status === 'ACTIVE') ||
-      sessions.find((s) => s.name === this.cache.settings.currentAcademicSession) ||
-      sessions[0];
-
-    if (active && (active.status !== 'ACTIVE' || this.cache.settings.currentAcademicSession !== active.name)) {
-      // Repair a stale local copy: one ACTIVE session, the rest categorized by their dates.
-      this.cache.settings.academicSessions = categorizeSessions(sessions, localIsoToday(), active.name) as AcademicSession[];
-      this.cache.settings.currentAcademicSession = active.name;
-      this.persist();
-    }
-    return active;
+    const current = this.cache.settings.currentAcademicSession;
+    // School Settings' current session is what the whole ERP runs on; the session marked Active is the fallback.
+    const found = sessions.find((x) => x.name === current) || sessions.find((x) => x.status === 'ACTIVE');
+    if (found) return found;
+    // No session saved yet: name the current session only. It is not stored and not added to the list.
+    return { id: '', name: current || '', startDate: '', endDate: '', status: 'ACTIVE' };
   }
 
   /**
-   * Session changes go to the server, which enforces the rules (one active session, dates decide
-   * Active / Inactive / Archive, no deleting a session that has students). The local copy is replaced by
-   * what the server saved, so the ERP context (currentAcademicSession) is never set by the browser alone.
+   * Session changes go to the server, which enforces the rules (one active session, manual Active / Inactive /
+   * Archive with validation, no deleting a session that has students). The local copy is replaced by what the
+   * server saved, so the ERP context (currentAcademicSession) is never set by the browser alone.
    */
   private async sessionRequest<T = any>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
     if (!getAuthToken()) {
@@ -2166,7 +2128,7 @@ class SchoolApiService {
       this.cache.settings.currentAcademicSession = active.name;
     }
     this.cache.settings.academicSessions = data.sessions.map(
-      ({ studentCount, history, tenure, isCurrent, canActivate, activateBlock, canDelete, deleteBlock, ...ses }) => ses as AcademicSession
+      ({ studentCount, history, tenure, isCurrent, transitions, canActivate, activateBlock, canDelete, deleteBlock, ...ses }) => ses as AcademicSession
     );
     this.persist();
     return data;
@@ -2195,6 +2157,20 @@ class SchoolApiService {
     );
     await this.adoptServerSessions();
     return { session: res.activeSession, activatedStudents: Number(res.activatedStudents) || 0 };
+  }
+
+  /**
+   * Manual status change: Set Active, Set Inactive or Archive. Activating moves the session that was active to
+   * Archive (ended) or Inactive (not ended). Nothing else changes; the server refuses an invalid move.
+   */
+  async setAcademicSessionStatus(id: string, status: SessionStatus): Promise<{ session: AcademicSession; activatedStudents: number; unchanged: boolean }> {
+    const res = await this.sessionRequest<{ session: AcademicSession; activatedStudents?: number; unchanged?: boolean }>(
+      `/api/academic-sessions/${encodeURIComponent(id)}/status`,
+      'POST',
+      { status }
+    );
+    await this.adoptServerSessions();
+    return { session: res.session, activatedStudents: Number(res.activatedStudents) || 0, unchanged: !!res.unchanged };
   }
 
   /** Deletes an empty session. The server refuses one that has students or records. */

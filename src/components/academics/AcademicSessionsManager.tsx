@@ -12,6 +12,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   Users,
   X,
@@ -19,9 +20,10 @@ import {
 import { api } from '../../services/api';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import {
-  categorizeSessions,
   evaluateEdit,
+  planActivation,
   validateSessionInput,
+  STATUS_LABEL,
   type SessionOverview,
   type SessionRow,
   type SessionStatus,
@@ -35,8 +37,6 @@ interface AcademicSessionsManagerProps {
 }
 
 type Filter = 'ALL' | SessionStatus;
-
-const STATUS_LABEL: Record<SessionStatus, string> = { ACTIVE: 'Active', INACTIVE: 'Inactive', ARCHIVE: 'Archive' };
 
 const formatDate = (iso?: string) => {
   if (!iso) return 'N/A';
@@ -110,7 +110,8 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
   const [viewing, setViewing] = useState<SessionRow | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<SessionRow | null>(null);
-  const [toActivate, setToActivate] = useState<SessionRow | null>(null);
+  const [statusChange, setStatusChange] = useState<{ row: SessionRow; to: SessionStatus } | null>(null);
+  const [query, setQuery] = useState('');
   const [toDelete, setToDelete] = useState<SessionRow | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', startDate: '', endDate: '', description: '' });
@@ -146,7 +147,12 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
   const rows = overview?.sessions || [];
   const active = overview?.activeSession || null;
   const counts = overview?.counts || { total: 0, active: 0, inactive: 0, archive: 0 };
-  const visible = useMemo(() => rows.filter((r) => filter === 'ALL' || r.status === filter), [rows, filter]);
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter(
+      (r) => (filter === 'ALL' || r.status === filter) && (!q || r.name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q))
+    );
+  }, [rows, filter, query]);
   const activeEnded = !!active && active.tenure === 'COMPLETED';
 
   // ---- Create / edit ---------------------------------------------------------------------------
@@ -177,15 +183,6 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
   const editLock = editing ? evaluateEdit(editing, editing.status, { name: '__lock_probe__' }, editing.studentCount, editing.history) : null;
   const nameLocked = !!editing && (editing.status === 'ARCHIVE' || !!(editLock && !editLock.ok));
   const datesLocked = !!editing && editing.status === 'ARCHIVE';
-
-  /** What the saved session will be called by its dates, shown before saving. */
-  const predicted = useMemo(() => {
-    if (!formOpen || validateSessionInput(form, rows, editing?.id).length) return null;
-    const draft = { id: editing?.id || '__new__', name: form.name.trim(), startDate: form.startDate, endDate: form.endDate };
-    const others = rows.filter((r) => r.id !== draft.id);
-    const result = categorizeSessions([...others, draft], overview?.today || '', active?.name).find((x) => x.id === draft.id);
-    return result?.status || null;
-  }, [formOpen, form, rows, editing, overview?.today, active?.name]);
 
   const saveForm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,37 +222,60 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
     }
   };
 
-  // ---- Set active ------------------------------------------------------------------------------
-  /** Where each session lands if `target` becomes active, so the admin sees the effect first. */
+  // ---- Status changes (Set Active / Set Inactive / Archive) ---------------------------------------
+  /** Where each session lands if the change is confirmed, so the admin sees the effect first. */
   const switchPreview = useMemo(() => {
-    if (!toActivate || !overview) return [];
-    const next = categorizeSessions(rows, overview.today, toActivate.name);
-    return next
-      .map((n) => ({ name: n.name, from: rows.find((r) => r.id === n.id)!.status, to: n.status }))
-      .filter((p) => p.from !== p.to);
-  }, [toActivate, overview, rows]);
+    if (!statusChange || !overview) return [];
+    const { row, to } = statusChange;
+    if (to !== 'ACTIVE') return [{ name: row.name, from: row.status, to }];
+    return planActivation(rows, row.id, overview.today).map((c) => ({ name: c.name, from: c.from, to: c.to }));
+  }, [statusChange, overview, rows]);
 
-  const confirmActivate = async () => {
-    if (!toActivate) return;
+  const confirmStatusChange = async () => {
+    if (!statusChange) return;
+    const { row, to } = statusChange;
     setBusy(true);
     try {
-      const { session, activatedStudents } = await api.setActiveAcademicSession(toActivate.id);
-      onSelectSession(session.name);
-      onSessionActivated?.(session.name);
+      const { session, activatedStudents, unchanged } = await api.setAcademicSessionStatus(row.id, to);
+      if (to === 'ACTIVE') {
+        onSelectSession(session.name);
+        onSessionActivated?.(session.name);
+      }
       say(
         'ok',
-        `${session.name} is now the active session.` +
-          (activatedStudents ? ` ${formatCount(activatedStudents)} advance-admitted students became active.` : '')
+        unchanged
+          ? `${session.name} is already ${STATUS_LABEL[to]}.`
+          : to === 'ACTIVE'
+            ? `${session.name} is now the active session.` + (activatedStudents ? ` ${formatCount(activatedStudents)} advance-admitted students became active.` : '')
+            : `${session.name} is now ${STATUS_LABEL[to]}.`
       );
-      setToActivate(null);
+      setStatusChange(null);
       await load();
     } catch (err: any) {
-      setToActivate(null);
-      say('error', err?.message || 'The session could not be activated.');
+      setStatusChange(null);
+      say('error', err?.message || 'The session status could not be changed.');
       await load();
     } finally {
       setBusy(false);
     }
+  };
+
+  /** The status buttons a row offers, from what the server says is allowed. A refused move stays visible, disabled, with the reason. */
+  const statusButtons = (r: SessionRow): Array<{ to: SessionStatus; label: string; ok: boolean; reason: string; tone: 'go' | 'plain' }> => {
+    if (r.status === 'ACTIVE') {
+      const out: Array<{ to: SessionStatus; label: string; ok: boolean; reason: string; tone: 'go' | 'plain' }> = [];
+      if (overview?.needsRepair && r.transitions.ACTIVE.ok) out.push({ to: 'ACTIVE', label: 'Confirm Active', ok: true, reason: '', tone: 'go' });
+      out.push({ to: 'INACTIVE', label: 'Set Inactive', ok: r.transitions.INACTIVE.ok, reason: r.transitions.INACTIVE.reason, tone: 'plain' });
+      return out;
+    }
+    if (r.status === 'ARCHIVE') {
+      return [{ to: 'INACTIVE', label: 'Set Inactive', ok: r.transitions.INACTIVE.ok, reason: r.transitions.INACTIVE.reason, tone: 'plain' }];
+    }
+    const out: Array<{ to: SessionStatus; label: string; ok: boolean; reason: string; tone: 'go' | 'plain' }> = [
+      { to: 'ACTIVE', label: 'Set Active', ok: r.transitions.ACTIVE.ok, reason: r.transitions.ACTIVE.reason, tone: 'go' },
+    ];
+    if (r.tenure === 'COMPLETED') out.push({ to: 'ARCHIVE', label: 'Archive', ok: r.transitions.ARCHIVE.ok, reason: r.transitions.ARCHIVE.reason, tone: 'plain' });
+    return out;
   };
 
   // ---- Delete ----------------------------------------------------------------------------------
@@ -292,15 +312,23 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
 
   const rowActions = (r: SessionRow) => (
     <div className="flex items-center justify-end gap-1.5 flex-wrap">
-      {canManage && r.status !== 'ACTIVE' && r.canActivate && (
-        <button
-          type="button"
-          onClick={() => setToActivate(r)}
-          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors"
-        >
-          Set Active
-        </button>
-      )}
+      {canManage &&
+        statusButtons(r).map((b) => (
+          <button
+            key={b.to}
+            type="button"
+            disabled={!b.ok}
+            title={b.ok ? undefined : b.reason}
+            onClick={() => setStatusChange({ row: r, to: b.to })}
+            className={
+              b.tone === 'go'
+                ? 'px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold transition-colors'
+                : 'px-2.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:text-slate-400 disabled:bg-slate-50 disabled:cursor-not-allowed rounded-lg text-xs font-semibold transition-colors'
+            }
+          >
+            {b.label}
+          </button>
+        ))}
       <button
         type="button"
         onClick={() => setViewing(r)}
@@ -410,6 +438,17 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
                 ))}
               </select>
             </div>
+            <div className="relative w-full lg:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden />
+              <input
+                type="search"
+                aria-label="Search session name or notes"
+                placeholder="Search session name or notes..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filter sessions by category">
               {filterPills.map((p) => (
                 <button
@@ -428,6 +467,14 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
               ))}
             </div>
           </div>
+
+          {overview.warnings.length > 0 && (
+            <div role="status" className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
+              <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden /> Session data needs attention</p>
+              {overview.warnings.map((w) => <p key={w}>{w}</p>)}
+              <p>Nothing was changed automatically. {canManage ? 'Use the Confirm Active or Set Active button on the correct session to fix it.' : 'Ask an administrator to fix it.'}</p>
+            </div>
+          )}
 
           {/* The active session, prominent */}
           {active ? (
@@ -547,8 +594,8 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
               <p className="font-bold">Important Notes:</p>
               <ul className="space-y-1 text-blue-900/90">
                 <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Only sessions with 0 students and no saved records can be deleted.</li>
-                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Previous sessions move to Archive. Students, attendance, fees and exam history stay as they were.</li>
-                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Only one session can be Active at a time. Sessions that start later are Inactive until they are set Active.</li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> When you set another session Active, the previous one moves to Archive if it has ended, or Inactive if it has not. Only completed sessions can be archived. Students, attendance, fees and exam history stay as they were.</li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Only one session can be Active at a time, and one always stays Active. Upcoming sessions stay Inactive until you set them Active.</li>
               </ul>
             </div>
           </div>
@@ -638,10 +685,11 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
               <label htmlFor="ses-note" className="block text-slate-700 font-bold mb-1">Note (optional)</label>
               <textarea id="ses-note" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
-            {!editing && predicted && (
+            {!editing && (
               <p className="text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded-lg p-2.5">
-                From these dates the session will be saved as <strong>{STATUS_LABEL[predicted]}</strong>.
-                {predicted === 'ACTIVE' ? ' It is the first session, so it becomes active.' : ' To make it the active session, use Set Active after saving.'}
+                {rows.length === 0
+                  ? 'This is the first session. It is saved as Active only when it is the session already set in School Settings; otherwise it is saved as Inactive and you can use Set Active.'
+                  : 'A new session is saved as Inactive. The active session does not change; use Set Active when you want to switch.'}
               </p>
             )}
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
@@ -654,14 +702,26 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
         </Dialog>
       )}
 
-      {/* Confirm set active */}
-      {toActivate && (
-        <Dialog label={`Set ${toActivate.name} active`} onClose={() => !busy && setToActivate(null)}>
+      {/* Confirm a status change */}
+      {statusChange && (
+        <Dialog label={`Change status of ${statusChange.row.name}`} onClose={() => !busy && setStatusChange(null)}>
           <div className="p-6 space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><CheckCircle2 className="w-6 h-6" aria-hidden /></div>
             <div className="text-center">
-              <h3 className="text-base font-bold text-blue-950">Set {toActivate.name} as the active session?</h3>
-              <p className="text-sm text-slate-600 mt-1.5">Admissions, attendance, fees, timetable and exams will use {toActivate.name} from now on.</p>
+              <h3 className="text-base font-bold text-blue-950">
+                {statusChange.to === 'ACTIVE'
+                  ? `Set ${statusChange.row.name} as the active session?`
+                  : statusChange.to === 'ARCHIVE'
+                    ? `Archive session ${statusChange.row.name}?`
+                    : `Set session ${statusChange.row.name} Inactive?`}
+              </h3>
+              <p className="text-sm text-slate-600 mt-1.5">
+                {statusChange.to === 'ACTIVE'
+                  ? `Admissions, attendance, fees, timetable and exams will use ${statusChange.row.name} from now on. The current active session is moved out of Active.`
+                  : statusChange.to === 'ARCHIVE'
+                    ? 'The session stays available for history and reports. You can take it out of the archive later.'
+                    : 'The session is taken out of the archive. It can then be set Active if it has not ended.'}
+              </p>
             </div>
             {switchPreview.length > 0 && (
               <ul className="text-sm border border-slate-200 rounded-xl divide-y divide-slate-100">
@@ -677,9 +737,10 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
               No history changes. Students, attendance, fees and exam results keep the session they were saved under.
             </p>
             <div className="flex items-center justify-center gap-3">
-              <button type="button" disabled={busy} onClick={() => setToActivate(null)} className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 text-sm">Cancel</button>
-              <button type="button" disabled={busy} onClick={confirmActivate} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-sm inline-flex items-center gap-2">
-                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Set Active
+              <button type="button" disabled={busy} onClick={() => setStatusChange(null)} className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 text-sm">Cancel</button>
+              <button type="button" disabled={busy} onClick={confirmStatusChange} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-sm inline-flex items-center gap-2">
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}{' '}
+                {statusChange.to === 'ACTIVE' ? 'Set Active' : statusChange.to === 'ARCHIVE' ? 'Archive' : 'Set Inactive'}
               </button>
             </div>
           </div>

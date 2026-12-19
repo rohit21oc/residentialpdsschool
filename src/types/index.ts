@@ -192,7 +192,7 @@ export interface AcademicSession {
   name: string; // e.g., "2026-2027"
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
-  /** ACTIVE: the one running session. INACTIVE: upcoming. ARCHIVE: past, kept for history. Set from the dates, see academicSessionRules. */
+  /** ACTIVE: the one session the ERP runs on. INACTIVE: not in use (upcoming). ARCHIVE: completed, kept for history. Changed only by an admin, see academicSessionRules. */
   status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVE';
   description?: string;
   isDefault?: boolean;

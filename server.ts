@@ -214,14 +214,16 @@ import {
   validatePromotionSession,
 } from './src/utils/academicSession.ts';
 import {
-  categorizeSessions,
-  categoriesChanged,
+  resolveSessions,
   buildSessionOverview,
   validateSessionInput,
-  evaluateActivation,
+  evaluateTransition,
   evaluateDelete,
   evaluateEdit,
-  type SessionRecord,
+  planActivation,
+  normalizeStatus,
+  sessionTenure,
+  type SessionStatus,
 } from './src/utils/academicSessionRules.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
@@ -7615,8 +7617,6 @@ async function startServer() {
   });
 
   app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
-    // Session categories follow the calendar, so a session that ended since the last save shows as Archive.
-    normalizeSessionSettings();
     // Public visitors get the school profile; the principal's signature image is for signed-in staff only.
     if (getAuthContext(req).user) return res.json(schoolSettings);
     const { principalSignature, principalSignatureFileKey, examControllerSignature, examControllerSignatureFileKey, ...publicSettings } = schoolSettings as any;
@@ -7723,36 +7723,41 @@ async function startServer() {
   });
 
   // Academic Sessions
-  // The rules (one active session, date-based Active / Inactive / Archive, delete and rename guards) live in
-  // src/utils/academicSessionRules.ts. The settings endpoint ignores academicSessions and
-  // currentAcademicSession, so these endpoints are the only way to change them.
+  // Sessions live in the school settings document in MongoDB (school_settings.academicSessions); nothing is
+  // seeded or generated, and reading them never changes them. Every status is set by an admin through these
+  // endpoints, where the rules in src/utils/academicSessionRules.ts are enforced: exactly one Active session,
+  // upcoming sessions stay Inactive, only completed sessions can be archived, and a session that has students
+  // or records is never deleted. The settings endpoint ignores academicSessions and currentAcademicSession.
   const SESSION_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'];
+  const SESSION_TARGET_STATUSES: SessionStatus[] = ['ACTIVE', 'INACTIVE', 'ARCHIVE'];
 
-  /** Applies the categories to the saved sessions and keeps currentAcademicSession on the active one. True when anything changed. */
-  function normalizeSessionSettings(): boolean {
-    const list = (schoolSettings.academicSessions || []) as any[];
-    if (!list.length) return false;
-    const next = categorizeSessions(list as SessionRecord[], todayIstServer(), schoolSettings.currentAcademicSession);
-    const active = next.find((x) => x.status === 'ACTIVE');
-    let changed = categoriesChanged(list, next);
-    if (changed) schoolSettings.academicSessions = next.map((x) => ({ ...x })) as any;
-    if (active && schoolSettings.currentAcademicSession !== active.name) {
-      schoolSettings.currentAcademicSession = active.name;
-      changed = true;
-    }
-    return changed;
+  /** Session changes run one at a time, so two admins clicking together cannot interleave an activation. */
+  let sessionQueue: Promise<unknown> = Promise.resolve();
+  function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = sessionQueue.then(fn, fn);
+    sessionQueue = run.catch(() => undefined);
+    return run;
   }
 
-  async function saveSessionSettings(): Promise<void> {
-    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
-    if (mongoService.isConnected()) {
-      try {
-        await mongoService.saveSchoolSettings(schoolSettings);
-      } catch (err) {
-        console.warn('[server] Error syncing academic sessions to MongoDB:', err);
-      }
+  /** Saves the settings to the JSON file and MongoDB and waits for MongoDB. False when MongoDB is up but the write failed. */
+  async function saveSessionSettings(): Promise<boolean> {
+    try {
+      return await persistentStorage.saveSchoolSettings(schoolSettings);
+    } catch (err) {
+      console.warn('[server] Error saving academic sessions:', err);
+      return false;
     }
   }
+
+  const snapshotSessions = () => ({
+    academicSessions: JSON.parse(JSON.stringify(schoolSettings.academicSessions || [])),
+    currentAcademicSession: schoolSettings.currentAcademicSession,
+  });
+  const restoreSessions = (snap: ReturnType<typeof snapshotSessions>) => {
+    schoolSettings.academicSessions = snap.academicSessions;
+    schoolSettings.currentAcademicSession = snap.currentAcademicSession;
+  };
+  const SAVE_FAILED = { success: false, code: 'SAVE_FAILED', error: 'The change could not be saved to the database, so nothing was changed. Please try again.' };
 
   function sessionOverviewNow() {
     const sessions = (schoolSettings.academicSessions || []) as any[];
@@ -7779,155 +7784,184 @@ async function startServer() {
 
   const findSessionOr404 = (id: string) => ((schoolSettings.academicSessions || []) as any[]).find((x) => x.id === id);
 
+  // The saved sessions exactly as MongoDB holds them (one Active shown), or an empty list. Never generated here.
   app.get('/api/academic-sessions', (req: Request, res: Response) => {
-    let usedFallback = false;
-    if (!schoolSettings.academicSessions || schoolSettings.academicSessions.length === 0) {
-      usedFallback = true;
-      schoolSettings.academicSessions = [
-        {
-          id: 'ses-1',
-          name: '2026-2027',
-          startDate: '2026-04-01',
-          endDate: '2027-03-31',
-          status: 'ACTIVE',
-          description: 'Current regular academic session (Active)',
-          isDefault: true,
-          createdAt: new Date().toISOString(),
-        },
-        {
-          id: 'ses-2',
-          name: '2025-2026',
-          startDate: '2025-04-01',
-          endDate: '2026-03-31',
-          status: 'INACTIVE',
-          description: 'Preceding academic session (Archived)',
-          isDefault: false,
-          createdAt: new Date().toISOString(),
-        },
-        {
-          id: 'ses-3',
-          name: '2027-2028',
-          startDate: '2027-04-01',
-          endDate: '2028-03-31',
-          status: 'INACTIVE',
-          description: 'Upcoming academic session (Planned)',
-          isDefault: false,
-          createdAt: new Date().toISOString(),
-        },
-      ];
-    }
-    if (normalizeSessionSettings() && !usedFallback) void saveSessionSettings();
-    res.json(schoolSettings.academicSessions);
+    res.json(resolveSessions((schoolSettings.academicSessions || []) as any[], schoolSettings.currentAcademicSession).sessions);
   });
 
-  // Everything the Academic Sessions screen shows: categories, enrolled students and what each action allows.
+  // Everything the Academic Sessions screen shows: status, enrolled students and what each action allows.
   app.get('/api/academic-sessions/overview', requireAuth, (req: Request, res: Response) => {
-    if (normalizeSessionSettings()) void saveSessionSettings();
     res.json({ success: true, ...sessionOverviewNow() });
   });
 
-  app.post('/api/academic-sessions', requireRole(SESSION_ADMIN_ROLES), async (req: Request, res: Response) => {
-    const { user } = getAuthContext(req);
-    const { name, startDate, endDate, description } = req.body || {};
-    const existing = (schoolSettings.academicSessions || []) as any[];
-    const errors = validateSessionInput({ name, startDate, endDate }, existing);
-    if (errors.length) return res.status(400).json({ success: false, error: errors[0], errors });
-    const newSession: any = {
-      id: `ses-${Date.now()}`,
-      name: String(name).trim(),
-      startDate,
-      endDate,
-      status: 'INACTIVE',
-      description: typeof description === 'string' ? description.trim().slice(0, 500) : undefined,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    schoolSettings.academicSessions = [...existing, newSession];
-    // The first session becomes active; otherwise the dates decide Inactive (upcoming) or Archive (past).
-    normalizeSessionSettings();
-    await saveSessionSettings();
-    const saved = findSessionOr404(newSession.id);
-    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_CREATED', 'AcademicSession', newSession.id, `Created academic session ${newSession.name} (${saved?.status})`);
-    broadcastRealtimeEvent('SESSION', 'CREATE', sessionBroadcastPayload(), { academicSession: newSession.name, description: `Created academic session ${newSession.name}` });
-    res.json(saved);
-  });
+  app.post('/api/academic-sessions', requireRole(SESSION_ADMIN_ROLES), (req: Request, res: Response) =>
+    withSessionLock(async () => {
+      const { user } = getAuthContext(req);
+      const { name, startDate, endDate, description } = req.body || {};
+      const existing = (schoolSettings.academicSessions || []) as any[];
+      const errors = validateSessionInput({ name, startDate, endDate }, existing);
+      if (errors.length) return res.status(400).json({ success: false, error: errors[0], errors });
+      const trimmed = String(name).trim();
+      const snap = snapshotSessions();
+      // A new session is Inactive. The one exception is the very first session when it is the session School Settings already uses.
+      const isCurrentName = !existing.length && !!schoolSettings.currentAcademicSession && sameSession(trimmed, schoolSettings.currentAcademicSession);
+      const newSession: any = {
+        id: `ses-${Date.now()}`,
+        name: trimmed,
+        startDate,
+        endDate,
+        status: isCurrentName ? 'ACTIVE' : 'INACTIVE',
+        description: typeof description === 'string' ? description.trim().slice(0, 500) : undefined,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      schoolSettings.academicSessions = [...existing, newSession];
+      if (!(await saveSessionSettings())) {
+        restoreSessions(snap);
+        return res.status(503).json(SAVE_FAILED);
+      }
+      logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_CREATED', 'AcademicSession', newSession.id, `Created academic session ${newSession.name} (${newSession.status})`);
+      broadcastRealtimeEvent('SESSION', 'CREATE', sessionBroadcastPayload(), { academicSession: newSession.name, description: `Created academic session ${newSession.name}` });
+      res.json(newSession);
+    })
+  );
 
-  app.put('/api/academic-sessions/:id', requireRole(SESSION_ADMIN_ROLES), async (req: Request, res: Response) => {
-    const { user } = getAuthContext(req);
-    const { id } = req.params;
-    const ses = findSessionOr404(id);
-    if (!ses) return res.status(404).json({ success: false, error: 'Session not found' });
-    const { name, startDate, endDate, description, status } = req.body || {};
-    if (status !== undefined && String(status).toUpperCase() !== String(ses.status).toUpperCase()) {
-      return res.status(400).json({ success: false, error: 'A session\'s status follows its dates. To change the active session, use Set as Active.' });
+  app.put('/api/academic-sessions/:id', requireRole(SESSION_ADMIN_ROLES), (req: Request, res: Response) =>
+    withSessionLock(async () => {
+      const { user } = getAuthContext(req);
+      const { id } = req.params;
+      const ses = findSessionOr404(id);
+      if (!ses) return res.status(404).json({ success: false, error: 'Session not found' });
+      const { name, startDate, endDate, description, status } = req.body || {};
+      if (status !== undefined) {
+        return res.status(400).json({ success: false, error: 'Status cannot be changed while editing. Use Set Active, Set Inactive or Archive on the session.' });
+      }
+      const overview = sessionOverviewNow();
+      const row = overview.sessions.find((r) => r.id === id)!;
+      const patch = { name: name ?? ses.name, startDate: startDate ?? ses.startDate, endDate: endDate ?? ses.endDate };
+      const touchesNameOrDates =
+        String(patch.name).trim() !== ses.name || String(patch.startDate).slice(0, 10) !== String(ses.startDate).slice(0, 10) || String(patch.endDate).slice(0, 10) !== String(ses.endDate).slice(0, 10);
+      // A note-only edit never fails on a legacy name or date format.
+      const errors = touchesNameOrDates ? validateSessionInput(patch, (schoolSettings.academicSessions || []) as any[], id) : [];
+      if (errors.length) return res.status(400).json({ success: false, error: errors[0], errors });
+      const decision = evaluateEdit(ses, row.status, { ...patch, description }, row.studentCount, row.history);
+      if (!decision.ok) return res.status(409).json({ success: false, code: decision.code, error: decision.message });
+
+      const snap = snapshotSessions();
+      const previousName = ses.name;
+      ses.name = String(patch.name).trim();
+      ses.startDate = patch.startDate;
+      ses.endDate = patch.endDate;
+      if (description !== undefined) ses.description = typeof description === 'string' ? description.trim().slice(0, 500) : ses.description;
+      ses.updatedAt = new Date().toISOString();
+      if (schoolSettings.currentAcademicSession === previousName) schoolSettings.currentAcademicSession = ses.name;
+      if (!(await saveSessionSettings())) {
+        restoreSessions(snap);
+        return res.status(503).json(SAVE_FAILED);
+      }
+      logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_UPDATED', 'AcademicSession', id, `Updated academic session ${ses.name}`);
+      broadcastRealtimeEvent('SESSION', 'UPDATE', sessionBroadcastPayload(), { academicSession: ses.name, description: `Updated academic session ${ses.name}` });
+      res.json(ses);
+    })
+  );
+
+  /**
+   * Manual status change for one session (Set Active, Set Inactive, Archive). Activating moves the session that was
+   * active to Archive (it has ended) or Inactive (it has not), and nothing else is touched: no student, attendance,
+   * fee or exam record changes, they keep the session they were saved under.
+   */
+  function changeSessionStatus(req: Request, res: Response, id: string, to: SessionStatus) {
+    return withSessionLock(async () => {
+      const { user } = getAuthContext(req);
+      const ses = findSessionOr404(id);
+      if (!ses) return res.status(404).json({ success: false, error: 'Session not found' });
+      const today = todayIstServer();
+      const overview = sessionOverviewNow();
+      const row = overview.sessions.find((r) => r.id === id)!;
+      const decision = evaluateTransition(ses, row.status, to, today, overview.needsRepair && row.status === 'ACTIVE');
+      if (!decision.ok) {
+        if (decision.code === 'UNCHANGED') return res.json({ success: true, unchanged: true, session: ses, activeSession: row.status === 'ACTIVE' ? ses : overview.activeSession, activatedStudents: 0 });
+        return res.status(409).json({ success: false, code: decision.code, error: decision.message });
+      }
+
+      const snap = snapshotSessions();
+      const list = (schoolSettings.academicSessions || []) as any[];
+      const now = new Date().toISOString();
+      const previousActive = overview.activeSession?.name;
+      const changes: Array<{ id: string; name: string; from: SessionStatus; to: SessionStatus }> = [];
+      const setStatus = (x: any, next: SessionStatus) => {
+        const from = normalizeStatus(x.status);
+        if (from !== next || x.status !== next) {
+          x.status = next;
+          x.updatedAt = now;
+        }
+        if (from !== next) changes.push({ id: x.id, name: x.name, from, to: next });
+      };
+      if (to === 'ACTIVE') {
+        const plan = planActivation(resolveSessions(list, schoolSettings.currentAcademicSession).sessions, id, today);
+        const moveTo = new Map(plan.map((c) => [c.id, c.to]));
+        for (const x of list) {
+          if (x.id === id) setStatus(x, 'ACTIVE');
+          else if (moveTo.has(x.id)) setStatus(x, moveTo.get(x.id)!);
+          // Anything else that was wrongly saved as Active is moved out of Active; other statuses are left alone.
+          else if (normalizeStatus(x.status) === 'ACTIVE') setStatus(x, sessionTenure(x, today) === 'COMPLETED' ? 'ARCHIVE' : 'INACTIVE');
+        }
+        schoolSettings.currentAcademicSession = ses.name;
+      } else {
+        setStatus(ses, to);
+      }
+      if (!(await saveSessionSettings())) {
+        restoreSessions(snap);
+        return res.status(503).json(SAVE_FAILED);
+      }
+      // Students admitted in advance for a session start when it becomes active.
+      const activatedStudents = to === 'ACTIVE' && previousActive !== ses.name ? activateAdvanceAdmissionsServer(ses.name) : 0;
+      const verb = to === 'ACTIVE' ? 'SESSION_ACTIVATED' : to === 'ARCHIVE' ? 'SESSION_ARCHIVED' : 'SESSION_DEACTIVATED';
+      logAudit(
+        user?.name || 'Administrator',
+        user?.role || 'SUPER_ADMIN',
+        verb,
+        'AcademicSession',
+        id,
+        `Academic session ${ses.name} set ${to}` + (changes.length > 1 ? ` (${changes.filter((c) => c.id !== id).map((c) => `${c.name}: ${c.from} to ${c.to}`).join(', ')})` : '')
+      );
+      broadcastRealtimeEvent('SESSION', to === 'ACTIVE' ? 'ACTIVATE' : 'UPDATE', sessionBroadcastPayload(), { academicSession: ses.name, description: `Academic session ${ses.name} set ${to}` });
+      res.json({ success: true, session: ses, activeSession: findSessionOr404(id), changes, activatedStudents });
+    });
+  }
+
+  app.post('/api/academic-sessions/:id/activate', requireRole(SESSION_ADMIN_ROLES), (req: Request, res: Response) =>
+    changeSessionStatus(req, res, req.params.id, 'ACTIVE')
+  );
+
+  app.post('/api/academic-sessions/:id/status', requireRole(SESSION_ADMIN_ROLES), (req: Request, res: Response) => {
+    const to = String(req.body?.status ?? '').trim().toUpperCase() as SessionStatus;
+    if (!SESSION_TARGET_STATUSES.includes(to)) {
+      return res.status(400).json({ success: false, error: 'status must be ACTIVE, INACTIVE or ARCHIVE.' });
     }
-    const overview = sessionOverviewNow();
-    const row = overview.sessions.find((r) => r.id === id)!;
-    const patch = { name: name ?? ses.name, startDate: startDate ?? ses.startDate, endDate: endDate ?? ses.endDate };
-    const touchesNameOrDates =
-      String(patch.name).trim() !== ses.name || String(patch.startDate).slice(0, 10) !== String(ses.startDate).slice(0, 10) || String(patch.endDate).slice(0, 10) !== String(ses.endDate).slice(0, 10);
-    // A note-only edit never fails on a legacy name or date format.
-    const errors = touchesNameOrDates ? validateSessionInput(patch, (schoolSettings.academicSessions || []) as any[], id) : [];
-    if (errors.length) return res.status(400).json({ success: false, error: errors[0], errors });
-    const decision = evaluateEdit(ses, row.status, { ...patch, description }, row.studentCount, row.history);
-    if (!decision.ok) return res.status(409).json({ success: false, code: decision.code, error: decision.message });
-
-    const wasActiveName = ses.name;
-    ses.name = String(patch.name).trim();
-    ses.startDate = patch.startDate;
-    ses.endDate = patch.endDate;
-    if (description !== undefined) ses.description = typeof description === 'string' ? description.trim().slice(0, 500) : ses.description;
-    ses.updatedAt = new Date().toISOString();
-    if (schoolSettings.currentAcademicSession === wasActiveName) schoolSettings.currentAcademicSession = ses.name;
-    normalizeSessionSettings();
-    await saveSessionSettings();
-    const saved = findSessionOr404(id);
-    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_UPDATED', 'AcademicSession', id, `Updated academic session ${saved.name}`);
-    broadcastRealtimeEvent('SESSION', 'UPDATE', sessionBroadcastPayload(), { academicSession: saved.name, description: `Updated academic session ${saved.name}` });
-    res.json(saved);
+    return changeSessionStatus(req, res, req.params.id, to);
   });
 
-  // Only one session is active. Switching moves the others to Inactive (upcoming) or Archive (past); no student,
-  // attendance, fee or exam record is changed, they keep the session they were saved under.
-  app.post('/api/academic-sessions/:id/activate', requireRole(SESSION_ADMIN_ROLES), async (req: Request, res: Response) => {
-    const { user } = getAuthContext(req);
-    const { id } = req.params;
-    const ses = findSessionOr404(id);
-    if (!ses) return res.status(404).json({ success: false, error: 'Session not found' });
-    const row = sessionOverviewNow().sessions.find((r) => r.id === id)!;
-    const decision = evaluateActivation(ses, row.status, todayIstServer());
-    if (!decision.ok) return res.status(decision.code === 'ALREADY_ACTIVE' ? 200 : 409).json(
-      decision.code === 'ALREADY_ACTIVE'
-        ? { success: true, unchanged: true, activeSession: ses, activatedStudents: 0 }
-        : { success: false, code: decision.code, error: decision.message }
-    );
-    const previous = schoolSettings.currentAcademicSession;
-    schoolSettings.currentAcademicSession = ses.name;
-    ses.updatedAt = new Date().toISOString();
-    normalizeSessionSettings();
-    await saveSessionSettings();
-    // Students admitted in advance for this session start now.
-    const activatedStudents = activateAdvanceAdmissionsServer(ses.name);
-    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_ACTIVATED', 'AcademicSession', id, `Activated academic session ${ses.name} (was ${previous})`);
-    broadcastRealtimeEvent('SESSION', 'ACTIVATE', sessionBroadcastPayload(), { academicSession: ses.name, description: `Activated academic session ${ses.name}` });
-    res.json({ success: true, activeSession: findSessionOr404(id), activatedStudents });
-  });
-
-  app.delete('/api/academic-sessions/:id', requireRole(SESSION_ADMIN_ROLES), async (req: Request, res: Response) => {
-    const { user } = getAuthContext(req);
-    const { id } = req.params;
-    const ses = findSessionOr404(id);
-    if (!ses) return res.status(404).json({ success: false, error: 'Session not found' });
-    const row = sessionOverviewNow().sessions.find((r) => r.id === id)!;
-    const decision = evaluateDelete(ses, row.status, row.studentCount, row.history);
-    if (!decision.ok) return res.status(409).json({ success: false, code: decision.code, error: decision.message, studentCount: row.studentCount });
-    schoolSettings.academicSessions = ((schoolSettings.academicSessions || []) as any[]).filter((x) => x.id !== id) as any;
-    normalizeSessionSettings();
-    await saveSessionSettings();
-    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_DELETED', 'AcademicSession', id, `Deleted empty academic session ${ses.name}`);
-    broadcastRealtimeEvent('SESSION', 'DELETE', sessionBroadcastPayload(), { description: `Deleted academic session ${ses.name}` });
-    res.json({ success: true });
-  });
+  app.delete('/api/academic-sessions/:id', requireRole(SESSION_ADMIN_ROLES), (req: Request, res: Response) =>
+    withSessionLock(async () => {
+      const { user } = getAuthContext(req);
+      const { id } = req.params;
+      const ses = findSessionOr404(id);
+      if (!ses) return res.status(404).json({ success: false, error: 'Session not found' });
+      const row = sessionOverviewNow().sessions.find((r) => r.id === id)!;
+      const decision = evaluateDelete(ses, row.status, row.studentCount, row.history);
+      if (!decision.ok) return res.status(409).json({ success: false, code: decision.code, error: decision.message, studentCount: row.studentCount });
+      const snap = snapshotSessions();
+      schoolSettings.academicSessions = ((schoolSettings.academicSessions || []) as any[]).filter((x) => x.id !== id) as any;
+      if (!(await saveSessionSettings())) {
+        restoreSessions(snap);
+        return res.status(503).json(SAVE_FAILED);
+      }
+      logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_DELETED', 'AcademicSession', id, `Deleted empty academic session ${ses.name}`);
+      broadcastRealtimeEvent('SESSION', 'DELETE', sessionBroadcastPayload(), { description: `Deleted academic session ${ses.name}` });
+      res.json({ success: true });
+    })
+  );
 
   // ---- Advance admission (next session) ----
   // A session whose start year is after the current session's.
