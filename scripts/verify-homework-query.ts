@@ -30,6 +30,7 @@ check('dueState', dueState('2026-12-06', today) === 'DUE_TODAY' && dueState('202
 const sum = summarizeHomework(list, today);
 // h3 is past due and h4 is archived by hand: both are in the archive. The 30 bulk rows + h1 + h2 are active.
 check('summary: active / due today / archived (past due counts as archived)', sum.dueToday === 1 && sum.archived === 2 && sum.active === list.length - 2 && !('overdue' in sum), JSON.stringify(sum));
+check('summary: total, pending and completed add up', sum.total === list.length && sum.pending === sum.active - sum.dueToday && sum.completed === 1 && sum.active + sum.archived === sum.total, JSON.stringify(sum));
 check('isArchivedHomework: by hand OR due date passed', isArchivedHomework(list[2], today) && isArchivedHomework(list[3], today) && !isArchivedHomework(list[0], today));
 
 const cur = pageHomework(list, P({ page: 1, pageSize: 10 }), today, (h) => h);
@@ -42,7 +43,9 @@ check('page beyond the end is clamped', pageHomework(list, P({ page: 999, pageSi
 check('pageSize capped at 50, floor 1', P({ pageSize: 9999 }).pageSize === 50 && P({ pageSize: 0 }).pageSize === 10 && P({ pageSize: -3 }).pageSize === 1);
 check('When=ALL includes everything', pageHomework(list, P({ when: 'ALL', pageSize: 50 }), today, (h) => h).total === list.length);
 check('When=ARCHIVED = past-due + hand-archived', pageHomework(list, P({ when: 'ARCHIVED' }), today, (h) => h).items.map((h: any) => h.id).sort().join() === 'h3,h4');
-check('status COMPLETED = the archive', pageHomework(list, P({ status: 'COMPLETED' }), today, (h) => h).total === 2);
+check('status COMPLETED = due time reached (automatic); archived by hand is not completed', pageHomework(list, P({ status: 'COMPLETED' }), today, (h) => h).items.map((h: any) => h.id).join() === 'h3');
+check('status PENDING = open and due after today', pageHomework(list, P({ status: 'PENDING', pageSize: 50 }), today, (h) => h).total === list.length - 3 && !pageHomework(list, P({ status: 'PENDING', pageSize: 50 }), today, (h) => h).items.some((h: any) => h.id === 'h1'));
+check('Due today turns Completed from 5:00 PM India time', pageHomework(list, P({ status: 'COMPLETED' }), Date.parse('2026-12-06T17:00:00+05:30'), (h) => h).items.some((h: any) => h.id === 'h1') && pageHomework(list, P({ status: 'DUE_TODAY' }), Date.parse('2026-12-06T16:59:00+05:30'), (h) => h).total === 1);
 check('status DUE_TODAY', pageHomework(list, P({ status: 'DUE_TODAY' }), today, (h) => h).items.map((h: any) => h.id).join() === 'h1');
 check('unknown status (old OVERDUE) is ignored, not an error', P({ status: 'OVERDUE' }).status === '');
 check('status ACTIVE excludes archived', pageHomework(list, P({ status: 'ACTIVE', when: 'ALL', pageSize: 50 }), today, (h) => h).items.every((h: any) => h.id !== 'h3' && h.id !== 'h4'));

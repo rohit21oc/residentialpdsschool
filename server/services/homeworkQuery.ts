@@ -10,6 +10,7 @@ import {
   homeworkDueState,
   homeworkInDateRange,
   isHomeworkArchived,
+  isHomeworkExpired,
   isIsoDateString,
   validateHomeworkDateRange,
   type DueState,
@@ -21,7 +22,13 @@ export type { DueState, HomeworkClock, HomeworkDateField };
 
 /** "CURRENT" is the Active tab: homework that has not expired (before 5:00 PM on its due date) and is not archived. */
 export type HomeworkWhen = 'CURRENT' | 'ALL' | 'ARCHIVED';
-export type HomeworkStatusFilter = '' | 'ACTIVE' | 'DUE_TODAY' | 'COMPLETED';
+/**
+ * ACTIVE    = open (due today or later).
+ * PENDING   = open and due after today (the work is still to come).
+ * DUE_TODAY = open and due today (until 5:00 PM India time).
+ * COMPLETED = the due time has been reached (automatic); it sits in the archive.
+ */
+export type HomeworkStatusFilter = '' | 'ACTIVE' | 'PENDING' | 'DUE_TODAY' | 'COMPLETED';
 
 export interface HomeworkListParams {
   page: number;
@@ -55,7 +62,7 @@ export function parseHomeworkListParams(q: Record<string, any>, classKeysFor: (v
   const w = one(q.when).toUpperCase();
   const when: HomeworkWhen = w === 'ALL' || w === 'ARCHIVED' ? (w as HomeworkWhen) : 'CURRENT';
   const s = one(q.status).toUpperCase();
-  const status: HomeworkStatusFilter = ['ACTIVE', 'DUE_TODAY', 'COMPLETED'].includes(s) ? (s as HomeworkStatusFilter) : '';
+  const status: HomeworkStatusFilter = ['ACTIVE', 'PENDING', 'DUE_TODAY', 'COMPLETED'].includes(s) ? (s as HomeworkStatusFilter) : '';
   const classId = one(q.classId);
   const from = one(q.from);
   const to = one(q.to);
@@ -90,21 +97,32 @@ export const dueState = (dueDate: any, clock: HomeworkClock): DueState => homewo
 export const isArchivedHomework = (h: any, clock: HomeworkClock): boolean => isHomeworkArchived(h, clock);
 
 export interface HomeworkSummary {
+  /** Everything the caller can see (open + archive). */
+  total: number;
+  /** Open homework (due today or later). */
   active: number;
+  /** Open homework due after today. */
+  pending: number;
   dueToday: number;
+  /** Homework whose due time has been reached (automatically completed). */
+  completed: number;
+  /** Everything in the archive: completed homework plus homework archived by hand. */
   archived: number;
 }
 
 /** One pass over the scoped list: counts for the summary cards (not affected by filters or search). */
 export function summarizeHomework(scoped: any[], today: HomeworkClock): HomeworkSummary {
-  const out: HomeworkSummary = { active: 0, dueToday: 0, archived: 0 };
+  const out: HomeworkSummary = { total: 0, active: 0, pending: 0, dueToday: 0, completed: 0, archived: 0 };
   for (const h of scoped) {
+    out.total++;
     if (isArchivedHomework(h, today)) {
       out.archived++;
+      if (isHomeworkExpired(h, today)) out.completed++;
       continue;
     }
     out.active++;
     if (dueState(h.dueDate, today) === 'DUE_TODAY') out.dueToday++;
+    else out.pending++;
   }
   return out;
 }
@@ -119,8 +137,10 @@ function matches(h: any, p: HomeworkListParams, today: HomeworkClock): boolean {
     return false;
   }
   const s = dueState(h.dueDate, today);
-  if (p.status === 'ACTIVE' && arch) return false;
-  if (p.status === 'DUE_TODAY' && s !== 'DUE_TODAY') return false;
+  if (p.status === 'COMPLETED' && !isHomeworkExpired(h, today)) return false; // archived by hand is not "completed"
+  if ((p.status === 'ACTIVE' || p.status === 'PENDING') && arch) return false;
+  if (p.status === 'PENDING' && s !== 'ACTIVE') return false;
+  if (p.status === 'DUE_TODAY' && (arch || s !== 'DUE_TODAY')) return false;
   if (p.classKeys.length) {
     const a = String(h.classId || '').toLowerCase();
     const b = String(h.className || '').toLowerCase();

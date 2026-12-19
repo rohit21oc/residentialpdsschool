@@ -102,6 +102,7 @@ import {
   homeworkRowState,
   isHomeworkExpired,
   isHomeworkOwnedByTeacher,
+  isHomeworkPurgeable,
   planHomeworkSweep,
 } from './src/utils/homeworkLifecycle.ts';
 import { planStaffLeaveAttendance, planStaffLeaveReversal } from './server/services/leaveAttendance.ts';
@@ -22651,8 +22652,16 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     // `state` is worked out here (5:00 PM rule included) so every screen shows the same thing the lists use.
     const state = homeworkRowState(h, now);
     // `description` is no longer stored for new homework; it is still sent so older app versions keep working.
-    return { ...rest, instructions, description: instructions, state, ...(state === 'ARCHIVED' ? { autoDeleteOn: homeworkPurgeDate(h, now) } : {}) };
+    // `completed` = the due time was reached (automatic). Archived by hand is archived, not completed.
+    const completed = isHomeworkExpired(h, now);
+    return { ...rest, instructions, description: instructions, state, completed, ...(state === 'ARCHIVED' ? { autoDeleteOn: homeworkPurgeDate(h, now) } : {}) };
   };
+  /**
+   * What students and parents may see: open homework and homework that completed automatically at its due time
+   * (kept 30 days). Homework a teacher archived by hand, or that went with a deleted class, stays hidden from them.
+   */
+  const homeworkVisibleToLearners = (h: any, nowMs: number): boolean =>
+    !isHomeworkPurgeable(h, nowMs) && (h?.archived !== true || (h.archivedBy === 'auto-expiry' && isHomeworkExpired(h, nowMs)));
 
   /** Homework the caller may manage (edit / archive / delete): a teacher only the homework they created. */
   function canManageHomework(user: User | null, session: ServerSession | null, hw: any): boolean {
@@ -22829,7 +22838,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   });
 
   /** Homework the signed-in user may see (RBAC unchanged). Archived items are included; callers filter. */
-  function scopedHomeworkFor(user: User | null, session: ServerSession): { ok: true; list: any[] } | { ok: false; status: number; error: string } {
+  function scopedHomeworkFor(user: User | null, session: ServerSession, onlyStudentId?: string): { ok: true; list: any[] } | { ok: false; status: number; error: string } {
     const role = session.role;
     if (HOMEWORK_ADMIN_ROLES.includes(role)) return { ok: true, list: homework };
     if (role === 'TEACHER') {
@@ -22839,7 +22848,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       return { ok: true, list: homework.filter((h) => isHomeworkOwnedByTeacher(h, teacher)) };
     }
     if (role === 'STUDENT' || role === 'PARENT') {
-      const mine = students.filter((s) => studentIdCardAccessError(user, session, s) === null);
+      let mine = students.filter((s) => studentIdCardAccessError(user, session, s) === null);
+      // A parent with several children can ask for one of them (the child selector). Only a child the
+      // parent may already see can be chosen: anything else leaves the list empty, never wider.
+      if (onlyStudentId) mine = mine.filter((s) => s.id === onlyStudentId);
       const targets = mine.map((s) => ({
         keys: new Set([...homeworkClassKeys(s.classId), ...homeworkClassKeys(s.className)]),
         section: String(s.section || 'A').trim().toUpperCase(),
@@ -22860,7 +22872,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const { user, session } = getAuthContext(req);
     if (!session) return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
     const role = session.role;
-    const scope = scopedHomeworkFor(user, session);
+    const onlyChild = typeof req.query.studentId === 'string' && ['PARENT', 'STUDENT'].includes(role) ? req.query.studentId : undefined;
+    const scope = scopedHomeworkFor(user, session, onlyChild);
     if (scope.ok === false) return res.status(scope.status).json({ success: false, error: scope.error });
     const staffView = HOMEWORK_WRITE_ROLES.includes(role);
     const q = req.query;
@@ -22871,8 +22884,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (wantsPagedHomework(q)) {
       const now = Date.now();
       const today = todayIST();
-      const archivedVisible = staffView; // students / parents never see the archive (hand-archived or past due)
-      const scoped = archivedVisible ? scope.list : scope.list.filter((h) => !isArchivedHomework(h, now));
+      // Staff see the whole archive. Students / parents see completed homework (past its due time) as history,
+      // but never homework a teacher archived by hand.
+      const scoped = staffView ? scope.list : scope.list.filter((h) => homeworkVisibleToLearners(h, now));
       const params = parseHomeworkListParams(q as any, homeworkClassKeys);
       const pageOut = pageHomework(scoped, params, now, (h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)));
       const body = { success: true, ...pageOut, summary: summarizeHomework(scoped, now), today };
@@ -22914,7 +22928,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     if (scope.ok === false) return res.status(scope.status).json({ success: false, error: scope.error });
     const staffView = HOMEWORK_WRITE_ROLES.includes(session.role);
     const nowOne = Date.now();
-    const hw = scope.list.find((h) => h.id === req.params.id && (staffView || !isArchivedHomework(h, nowOne)));
+    const hw = scope.list.find((h) => h.id === req.params.id && (staffView || homeworkVisibleToLearners(h, nowOne)));
     if (!hw) return res.status(404).json({ success: false, error: 'Homework not found' });
     res.json(staffView ? { ...homeworkItem(hw), canManage: canManageHomework(user, session, hw) } : homeworkItem(hw));
   });
