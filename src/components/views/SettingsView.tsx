@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   Building,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
 import { api } from '../../services/api';
+import { sameSession } from '../../utils/academicSession';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService, UploadResult } from '../../services/fileUploadService';
 import { BackendStatusModal } from '../common/BackendStatusModal';
@@ -77,6 +78,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   }, []);
 
+  // The active session is chosen from the saved sessions (not typed). Archived sessions cannot be made active.
+  const sessionOptions = useMemo(
+    () => api.getAcademicSessions().filter((s) => s.status !== 'ARCHIVE'),
+    [settings.currentAcademicSession, settings.academicSessions]
+  );
+  const activeSessionName = settings.currentAcademicSession;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
@@ -85,7 +93,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSuccessMsg(null);
 
     try {
-      const updated = await api.updateSettingsAsync(formData);
+      // Switching the active session goes through the server's session rules (one Active session, the old one moves
+      // to Inactive / Archive), the same as Set Active on the Academic Sessions screen. If the server refuses, the
+      // message is shown and nothing else is saved.
+      if (!sameSession(formData.currentAcademicSession, activeSessionName)) {
+        const target = api.getAcademicSessions().find((s) => sameSession(s.name, formData.currentAcademicSession));
+        if (!target) throw new Error('Select the active academic session from the list.');
+        await api.setActiveAcademicSession(target.id);
+      }
+      const updated = await api.updateSettingsAsync({ ...formData, currentAcademicSession: api.getSettings().currentAcademicSession });
+      setFormData((f) => ({ ...f, currentAcademicSession: updated.currentAcademicSession }));
       onUpdateSettings(updated);
       setSuccessMsg('Central school profile settings updated and persisted successfully!');
       setTimeout(() => setSuccessMsg(null), 4000);
@@ -428,14 +445,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Active Academic Session</label>
-              <input
-                type="text"
-                value={formData.currentAcademicSession}
+              <select
+                value={sessionOptions.find((s) => sameSession(s.name, formData.currentAcademicSession))?.name || ''}
                 onChange={(e) =>
                   setFormData({ ...formData, currentAcademicSession: e.target.value })
                 }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold text-emerald-700"
-              />
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold text-emerald-700 bg-white"
+              >
+                {!sessionOptions.some((s) => sameSession(s.name, formData.currentAcademicSession)) && (
+                  <option value="" disabled>
+                    Select academic session
+                  </option>
+                )}
+                {sessionOptions.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name}
+                    {sameSession(s.name, activeSessionName) ? ' (Active now)' : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500 font-normal">
+                Choose from the sessions in Academics → Academic Sessions. Changing it switches the active session everywhere.
+              </p>
             </div>
 
             <div className="sm:col-span-3">

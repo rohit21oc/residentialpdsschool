@@ -17,6 +17,22 @@ export interface DedupedClasses<C extends ClassLike> {
   idsByClass: Map<string, string[]>;
 }
 
+/**
+ * The classes that belong to the session being viewed. A class without a session belongs to the active session.
+ * If the ACTIVE session matches no class at all (old data saved under another name) the list is kept as it is, so the
+ * screen is never blank; another session simply shows what it has.
+ */
+export function classesForSession<C extends ClassLike & { academicSession?: string | null }>(
+  classes: C[] | null | undefined,
+  session: string,
+  isActiveSession: boolean,
+  sameSession: (a?: string | null, b?: string | null) => boolean
+): C[] {
+  const list = classes || [];
+  const mine = list.filter((c) => (c.academicSession ? sameSession(c.academicSession, session) : isActiveSession));
+  return mine.length === 0 && isActiveSession ? list : mine;
+}
+
 const nameKey = (c: ClassLike) => String(c.name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**

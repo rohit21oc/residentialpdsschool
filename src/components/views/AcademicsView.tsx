@@ -1,5 +1,6 @@
 import { qualifiedSectionsForClass } from '../../utils/teacherSubjects';
-import { dedupeClassesForDisplay, studentsOfClass } from '../../utils/classDisplay';
+import { classesForSession, dedupeClassesForDisplay, studentsOfClass } from '../../utils/classDisplay';
+import { sameSession } from '../../utils/academicSession';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   AlertCircle,
@@ -258,9 +259,15 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   // A class saved twice (same id or same name, e.g. two "Class 7") is listed once. Display only: nothing is
   // deleted, and students saved under the hidden copy are still counted with the class that is shown.
+  // Only the classes of the session being viewed (by default the active one) are listed, so a class saved for an
+  // older / inactive session no longer shows next to the active one.
+  const sessionClasses = useMemo(
+    () => classesForSession(scopedClasses, selectedSession, sameSession(selectedSession, activeSessionObj?.name), sameSession),
+    [scopedClasses, selectedSession, activeSessionObj?.name]
+  );
   const { classes: visibleClasses, idsByClass } = useMemo(
-    () => dedupeClassesForDisplay(scopedClasses, students),
-    [scopedClasses, students]
+    () => dedupeClassesForDisplay(sessionClasses, students),
+    [sessionClasses, students]
   );
 
   const visibleSubjects = useMemo(() => {
