@@ -2,7 +2,7 @@
   "expo": {
     "name": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
     "slug": "residentialpdsschool",
-    "version": "1.0.0",
+    "version": "1.0.20",
     "orientation": "portrait",
     "platforms": [
       "android",
@@ -33,7 +33,7 @@
         "POST_NOTIFICATIONS"
       ],
 
-            "versionCode": 14,
+            "versionCode": 20,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -93,7 +93,7 @@
       ],
       "./plugins/withReleaseSigning"
     ],
-    "runtimeVersion": "1.0.1",
+    "runtimeVersion": "1.0.20",
     "updates": {
       "enabled": false
     }
