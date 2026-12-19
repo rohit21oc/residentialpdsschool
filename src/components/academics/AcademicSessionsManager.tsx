@@ -1,23 +1,31 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Calendar,
+  AlertTriangle,
+  Archive,
   CalendarDays,
   CheckCircle2,
   Clock,
   Edit2,
+  Eye,
+  GraduationCap,
   Info,
+  Loader2,
   Plus,
-  Search,
-  ShieldCheck,
+  RefreshCw,
   Trash2,
+  Users,
   X,
-  AlertTriangle,
-  RotateCcw,
-  Check,
 } from 'lucide-react';
-import { AcademicSession } from '../../types';
 import { api } from '../../services/api';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import {
+  categorizeSessions,
+  evaluateEdit,
+  validateSessionInput,
+  type SessionOverview,
+  type SessionRow,
+  type SessionStatus,
+} from '../../utils/academicSessionRules';
 
 interface AcademicSessionsManagerProps {
   onSessionActivated?: (sessionName: string) => void;
@@ -26,776 +34,688 @@ interface AcademicSessionsManagerProps {
   canManage?: boolean;
 }
 
+type Filter = 'ALL' | SessionStatus;
+
+const STATUS_LABEL: Record<SessionStatus, string> = { ACTIVE: 'Active', INACTIVE: 'Inactive', ARCHIVE: 'Archive' };
+
+const formatDate = (iso?: string) => {
+  if (!iso) return 'N/A';
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+};
+const formatCount = (n: number) => n.toLocaleString('en-IN');
+
+const StatusBadge: React.FC<{ status: SessionStatus }> = ({ status }) => {
+  if (status === 'ACTIVE') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full font-bold text-xs">
+        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />
+        Active
+      </span>
+    );
+  }
+  if (status === 'ARCHIVE') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 text-slate-700 rounded-full font-semibold text-xs">
+        <Archive className="w-3.5 h-3.5" aria-hidden />
+        Archive
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 text-blue-800 rounded-full font-semibold text-xs">
+      <Clock className="w-3.5 h-3.5" aria-hidden />
+      Inactive
+    </span>
+  );
+};
+
+/** Centered dialog: Escape and the backdrop close it. */
+const Dialog: React.FC<{ label: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ label, onClose, children, wide }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className={`bg-white rounded-2xl border border-slate-200 shadow-xl w-full ${wide ? 'max-w-lg' : 'max-w-md'} max-h-[90vh] overflow-y-auto`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
 export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = ({
   onSessionActivated,
   selectedSession,
   onSelectSession,
   canManage = true,
 }) => {
-  const [sessions, setSessions] = useState<AcademicSession[]>(() => api.getAcademicSessions());
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [overview, setOverview] = useState<SessionOverview | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('ALL');
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  // Modal states
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [editingSession, setEditingSession] = useState<AcademicSession | null>(null);
-  const [sessionToDelete, setSessionToDelete] = useState<AcademicSession | null>(null);
-  const [sessionToActivate, setSessionToActivate] = useState<AcademicSession | null>(null);
-
-  // Form states for Create/Edit
-  const [formData, setFormData] = useState({
-    name: '',
-    startDate: '',
-    endDate: '',
-    status: 'INACTIVE' as 'ACTIVE' | 'INACTIVE',
-    description: '',
-  });
+  const [viewing, setViewing] = useState<SessionRow | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<SessionRow | null>(null);
+  const [toActivate, setToActivate] = useState<SessionRow | null>(null);
+  const [toDelete, setToDelete] = useState<SessionRow | null>(null);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: '', startDate: '', endDate: '', description: '' });
   const [formError, setFormError] = useState<string | null>(null);
-  const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
-  const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
+  const noticeTimer = useRef<number | undefined>(undefined);
 
-  const reloadSessions = () => {
-    const updated = api.getAcademicSessions();
-    setSessions(updated);
+  const say = (kind: 'ok' | 'error', text: string) => {
+    setNotice({ kind, text });
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), kind === 'ok' ? 4500 : 7000);
   };
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
-  // Real-time synchronization for academic sessions across browser tabs/clients
+  const load = useCallback(async () => {
+    try {
+      const data = await api.fetchAcademicSessionOverview();
+      setOverview(data);
+      setLoadError(null);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Could not load academic sessions.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Another admin (or tab) changed a session: show the new state.
   useRealtimeListener(['SESSION', 'SETTINGS'], () => {
-    reloadSessions();
+    void load();
   });
 
-  const showNotification = (msg: string) => {
-    setActionSuccessMsg(msg);
-    setTimeout(() => {
-      setActionSuccessMsg(null);
-    }, 4000);
-  };
+  const rows = overview?.sessions || [];
+  const active = overview?.activeSession || null;
+  const counts = overview?.counts || { total: 0, active: 0, inactive: 0, archive: 0 };
+  const visible = useMemo(() => rows.filter((r) => filter === 'ALL' || r.status === filter), [rows, filter]);
+  const activeEnded = !!active && active.tenure === 'COMPLETED';
 
-  const showErrorNotification = (msg: string) => {
-    setActionErrorMsg(msg);
-    setTimeout(() => {
-      setActionErrorMsg(null);
-    }, 5000);
-  };
-
-  const activeSession = sessions.find((s) => s.status === 'ACTIVE') || sessions[0];
-  const totalSessions = sessions.length;
-  const inactiveSessions = sessions.filter((s) => s.status === 'INACTIVE').length;
-
-  // Filtered list
-  const filteredSessions = sessions.filter((ses) => {
-    if (!ses) return false;
-    const q = (searchQuery || '').trim().toLowerCase();
-    const sesName = (ses.name || '').toLowerCase();
-    const sesDesc = (ses.description || '').toLowerCase();
-    const matchesSearch = !q || sesName.includes(q) || sesDesc.includes(q);
-    const matchesStatus = statusFilter === 'ALL' || ses.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
-
-  const openCreateModal = () => {
+  // ---- Create / edit ---------------------------------------------------------------------------
+  const openCreate = () => {
     if (!canManage) return;
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const defaultStart = `${currentYear}-04-01`;
-    const defaultEnd = `${currentYear + 1}-03-31`;
-    const defaultName = `${currentYear}-${currentYear + 1}`;
-
-    setFormData({
-      name: defaultName,
-      startDate: defaultStart,
-      endDate: defaultEnd,
-      status: 'INACTIVE',
-      description: '',
-    });
+    const latestStartYear = rows.reduce((m, r) => Math.max(m, Number(String(r.startDate).slice(0, 4)) || 0), 0);
+    const [y, mo] = (overview?.today || new Date().toISOString().slice(0, 10)).split('-').map(Number);
+    const year = latestStartYear ? latestStartYear + 1 : mo >= 4 ? y : y - 1;
+    setEditing(null);
+    setForm({ name: `${year}-${year + 1}`, startDate: `${year}-04-01`, endDate: `${year + 1}-03-31`, description: '' });
     setFormError(null);
-    setIsCreateModalOpen(true);
+    setFormOpen(true);
   };
 
-  const openEditModal = (ses: AcademicSession) => {
+  const openEdit = (r: SessionRow) => {
     if (!canManage) return;
-    setEditingSession(ses);
-    setFormData({
-      name: ses.name,
-      startDate: ses.startDate,
-      endDate: ses.endDate,
-      status: ses.status,
-      description: ses.description || '',
-    });
+    setEditing(r);
+    setForm({ name: r.name, startDate: r.startDate, endDate: r.endDate, description: r.description || '' });
     setFormError(null);
-    setIsCreateModalOpen(true);
+    setFormOpen(true);
   };
 
-  const handleSaveSession = (e: React.FormEvent) => {
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditing(null);
+  };
+
+  const editLock = editing ? evaluateEdit(editing, editing.status, { name: '__lock_probe__' }, editing.studentCount, editing.history) : null;
+  const nameLocked = !!editing && (editing.status === 'ARCHIVE' || !!(editLock && !editLock.ok));
+  const datesLocked = !!editing && editing.status === 'ARCHIVE';
+
+  /** What the saved session will be called by its dates, shown before saving. */
+  const predicted = useMemo(() => {
+    if (!formOpen || validateSessionInput(form, rows, editing?.id).length) return null;
+    const draft = { id: editing?.id || '__new__', name: form.name.trim(), startDate: form.startDate, endDate: form.endDate };
+    const others = rows.filter((r) => r.id !== draft.id);
+    const result = categorizeSessions([...others, draft], overview?.today || '', active?.name).find((x) => x.id === draft.id);
+    return result?.status || null;
+  }, [formOpen, form, rows, editing, overview?.today, active?.name]);
+
+  const saveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-
-    const trimmedName = formData.name.trim();
-    if (!trimmedName) {
-      setFormError('Session name is required (e.g., 2026-2027).');
+    const changedFields = !editing || form.name.trim() !== editing.name || form.startDate !== editing.startDate || form.endDate !== editing.endDate;
+    const errors = changedFields ? validateSessionInput(form, rows, editing?.id) : [];
+    if (errors.length) {
+      setFormError(errors[0]);
       return;
     }
-
-    if (!formData.startDate || !formData.endDate) {
-      setFormError('Both start date and end date are required.');
-      return;
-    }
-
-    if (new Date(formData.startDate) >= new Date(formData.endDate)) {
-      setFormError('End date must be chronologically after start date.');
-      return;
-    }
-
+    setBusy(true);
     try {
-      if (editingSession) {
-        const updated = api.updateAcademicSession(editingSession.id, {
-          name: trimmedName,
-          startDate: formData.startDate,
-          endDate: formData.endDate,
-          status: formData.status,
-          description: formData.description,
+      if (editing) {
+        const saved = await api.updateAcademicSession(editing.id, {
+          name: form.name.trim(),
+          startDate: form.startDate,
+          endDate: form.endDate,
+          description: form.description,
         });
-        reloadSessions();
-        showNotification(`Session "${updated.name}" updated successfully.`);
-        if (updated.status === 'ACTIVE' && onSessionActivated) {
-          onSessionActivated(updated.name);
-        }
+        say('ok', `Session ${saved.name} updated.`);
+        if (saved.name !== editing.name && editing.status === 'ACTIVE') onSessionActivated?.(saved.name);
       } else {
-        const created = api.createAcademicSession({
-          name: trimmedName,
-          startDate: formData.startDate,
-          endDate: formData.endDate,
-          status: formData.status,
-          description: formData.description,
+        const saved = await api.createAcademicSession({
+          name: form.name.trim(),
+          startDate: form.startDate,
+          endDate: form.endDate,
+          description: form.description,
         });
-        reloadSessions();
-        showNotification(`Academic session "${created.name}" created successfully.`);
-        if (created.status === 'ACTIVE' && onSessionActivated) {
-          onSessionActivated(created.name);
-        }
+        say('ok', `Session ${saved.name} created.`);
       }
-      setIsCreateModalOpen(false);
-      setEditingSession(null);
+      closeForm();
+      await load();
     } catch (err: any) {
-      setFormError(err.message || 'An error occurred while saving the session.');
+      setFormError(err?.message || 'The session could not be saved.');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const confirmActivate = (ses: AcademicSession) => {
+  // ---- Set active ------------------------------------------------------------------------------
+  /** Where each session lands if `target` becomes active, so the admin sees the effect first. */
+  const switchPreview = useMemo(() => {
+    if (!toActivate || !overview) return [];
+    const next = categorizeSessions(rows, overview.today, toActivate.name);
+    return next
+      .map((n) => ({ name: n.name, from: rows.find((r) => r.id === n.id)!.status, to: n.status }))
+      .filter((p) => p.from !== p.to);
+  }, [toActivate, overview, rows]);
+
+  const confirmActivate = async () => {
+    if (!toActivate) return;
+    setBusy(true);
     try {
-      const activated = api.setActiveAcademicSession(ses.id);
-      reloadSessions();
-      onSelectSession(activated.name);
-      if (onSessionActivated) {
-        onSessionActivated(activated.name);
-      }
-      showNotification(`Academic session "${activated.name}" is now the ACTIVE session across the entire portal.`);
-      setSessionToActivate(null);
+      const { session, activatedStudents } = await api.setActiveAcademicSession(toActivate.id);
+      onSelectSession(session.name);
+      onSessionActivated?.(session.name);
+      say(
+        'ok',
+        `${session.name} is now the active session.` +
+          (activatedStudents ? ` ${formatCount(activatedStudents)} advance-admitted students became active.` : '')
+      );
+      setToActivate(null);
+      await load();
     } catch (err: any) {
-      showErrorNotification(err.message || 'Failed to activate session.');
+      setToActivate(null);
+      say('error', err?.message || 'The session could not be activated.');
+      await load();
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleDeactivate = (ses: AcademicSession) => {
+  // ---- Delete ----------------------------------------------------------------------------------
+  const askDelete = (r: SessionRow) => {
+    if (!canManage) return;
+    if (!r.canDelete) setBlocked(r.deleteBlock);
+    else setToDelete(r);
+  };
+
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    setBusy(true);
     try {
-      const res = api.deactivateAcademicSession(ses.id);
-      reloadSessions();
-      const currentActive = api.getActiveAcademicSession();
-      onSelectSession(currentActive.name);
-      if (onSessionActivated) {
-        onSessionActivated(currentActive.name);
-      }
-      showNotification(res.message || `Session ${ses.name} deactivated.`);
+      await api.deleteAcademicSession(toDelete.id);
+      say('ok', `Session ${toDelete.name} deleted.`);
+      setToDelete(null);
+      await load();
     } catch (err: any) {
-      showErrorNotification(err.message || 'Failed to deactivate session.');
+      setToDelete(null);
+      setBlocked(err?.message || 'The session could not be deleted.');
+      await load();
+    } finally {
+      setBusy(false);
     }
   };
 
-  const confirmDelete = () => {
-    if (!sessionToDelete) return;
-    try {
-      const res = api.deleteAcademicSession(sessionToDelete.id);
-      reloadSessions();
-      showNotification(res.message || `Session ${sessionToDelete.name} deleted.`);
-      setSessionToDelete(null);
-    } catch (err: any) {
-      showErrorNotification(err.message || 'Failed to delete session.');
-    }
-  };
+  // ---- Render ----------------------------------------------------------------------------------
+  const filterPills: Array<{ key: Filter; label: string; count: number; dot: string; on: string }> = [
+    { key: 'ALL', label: 'All Sessions', count: counts.total, dot: 'bg-blue-600', on: 'bg-blue-50 text-blue-900 border-blue-300' },
+    { key: 'ACTIVE', label: 'Active', count: counts.active, dot: 'bg-emerald-600', on: 'bg-emerald-50 text-emerald-900 border-emerald-300' },
+    { key: 'INACTIVE', label: 'Inactive', count: counts.inactive, dot: 'bg-blue-400', on: 'bg-blue-50 text-blue-900 border-blue-300' },
+    { key: 'ARCHIVE', label: 'Archive', count: counts.archive, dot: 'bg-slate-500', on: 'bg-slate-100 text-slate-900 border-slate-300' },
+  ];
 
-  const formatDateString = (dateStr: string) => {
-    if (!dateStr) return 'N/A';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-    } catch {
-      return dateStr;
-    }
-  };
+  const rowActions = (r: SessionRow) => (
+    <div className="flex items-center justify-end gap-1.5 flex-wrap">
+      {canManage && r.status !== 'ACTIVE' && r.canActivate && (
+        <button
+          type="button"
+          onClick={() => setToActivate(r)}
+          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors"
+        >
+          Set Active
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setViewing(r)}
+        aria-label={`View session ${r.name}`}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-blue-200 text-blue-800 hover:bg-blue-50 rounded-lg text-xs font-semibold transition-colors"
+      >
+        <Eye className="w-3.5 h-3.5" aria-hidden /> View
+      </button>
+      {canManage && (
+        <>
+          <button
+            type="button"
+            onClick={() => openEdit(r)}
+            aria-label={`Edit session ${r.name}`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-blue-200 text-blue-800 hover:bg-blue-50 rounded-lg text-xs font-semibold transition-colors"
+          >
+            <Edit2 className="w-3.5 h-3.5" aria-hidden /> Edit
+          </button>
+          <button
+            type="button"
+            onClick={() => askDelete(r)}
+            aria-label={`Delete session ${r.name}`}
+            className="p-2 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden />
+          </button>
+        </>
+      )}
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Success notification */}
-      {actionSuccessMsg && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs font-semibold text-emerald-900 shadow-xs animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{actionSuccessMsg}</span>
+    <div className="space-y-5">
+      {/* Title and create */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 bg-blue-50 text-blue-800 rounded-xl">
+            <GraduationCap className="w-6 h-6" aria-hidden />
           </div>
-          <button
-            onClick={() => setActionSuccessMsg(null)}
-            className="text-emerald-700 hover:text-emerald-900 ml-4"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Error notification */}
-      {actionErrorMsg && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between text-xs font-semibold text-red-900 shadow-xs animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-            <span>{actionErrorMsg}</span>
-          </div>
-          <button
-            onClick={() => setActionErrorMsg(null)}
-            className="text-red-700 hover:text-red-900 ml-4"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Top 3 KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Active Session Card */}
-        <div className="bg-white rounded-2xl p-5 border-2 border-emerald-200 shadow-xs relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              Active Portal Session
-            </span>
-            <span className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-100 text-emerald-800 text-[11px] font-extrabold rounded-full">
-              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-              ACTIVE
-            </span>
-          </div>
-          <div className="mt-3">
-            <h3 className="text-2xl font-black text-slate-900 tracking-tight">
-              {activeSession?.name || '2026-2027'}
-            </h3>
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1 font-medium">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span>
-                {formatDateString(activeSession?.startDate)} – {formatDateString(activeSession?.endDate)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Total Sessions */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Total Sessions Configured
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
-              <CalendarDays className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <h3 className="text-2xl font-black text-slate-900 tracking-tight">{totalSessions}</h3>
-            <p className="text-xs text-slate-500 mt-1 font-medium">
-              1 Active Tenure • {inactiveSessions} Inactive / Archived
-            </p>
-          </div>
-        </div>
-
-        {/* Selected Context Card */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Currently Selected Context
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <h3 className="text-2xl font-black text-indigo-950 tracking-tight">
-              {selectedSession}
-            </h3>
-            <p className="text-xs text-slate-500 mt-1 font-medium">
-              {selectedSession === activeSession?.name ? (
-                <span className="text-emerald-700 font-bold">Matches current Active Session</span>
-              ) : (
-                <span className="text-amber-700 font-bold">Viewing historical / planned records</span>
-              )}
-            </p>
-            <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-[11px] text-slate-500">Module Scope:</span>
-              <button
-                onClick={() => {
-                  if (activeSession) {
-                    onSelectSession(activeSession.name);
-                  }
-                }}
-                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline"
-              >
-                Reset to Active ({activeSession?.name})
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Section: Search, Filters & Action Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold text-slate-900">
-                Academic Sessions & Institutional Tenures
-              </h3>
-              <span className="text-[11px] font-bold px-2 py-0.5 bg-blue-50 text-blue-800 rounded-full border border-blue-200">
-                Single Active Policy Enforced
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {canManage ? (
-              <button
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create New Session</span>
-              </button>
-            ) : (
-              <span className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200">
-                Read Only
-              </span>
-            )}
+            <h3 className="text-lg font-bold text-blue-950">Academic Sessions</h3>
+            <p className="text-xs text-slate-500">Manage academic sessions for your school</p>
           </div>
         </div>
-
-        {/* Filter Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="Search session name or notes..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <span className="text-xs font-bold text-slate-500">Status:</span>
-            <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
-              <button
-                onClick={() => setStatusFilter('ALL')}
-                className={`px-3 py-1 rounded-lg transition-colors ${
-                  statusFilter === 'ALL'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                All ({sessions.length})
-              </button>
-              <button
-                onClick={() => setStatusFilter('ACTIVE')}
-                className={`px-3 py-1 rounded-lg transition-colors ${
-                  statusFilter === 'ACTIVE'
-                    ? 'bg-white text-emerald-800 font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Active (1)
-              </button>
-              <button
-                onClick={() => setStatusFilter('INACTIVE')}
-                className={`px-3 py-1 rounded-lg transition-colors ${
-                  statusFilter === 'INACTIVE'
-                    ? 'bg-white text-slate-900 font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Inactive ({inactiveSessions})
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Sessions Table */}
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold">
-                <th className="py-3 px-4">Academic Session</th>
-                <th className="py-3 px-4">Tenure Start Date</th>
-                <th className="py-3 px-4">Tenure End Date</th>
-                <th className="py-3 px-4">Portal Status</th>
-                <th className="py-3 px-4">Description / Notes</th>
-                {canManage && <th className="py-3 px-4 text-right">Actions</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredSessions.length === 0 ? (
-                <tr>
-                  <td colSpan={canManage ? 6 : 5} className="py-8 text-center text-slate-400">
-                    No academic sessions found matching your criteria.
-                  </td>
-                </tr>
-              ) : (
-                filteredSessions.map((ses) => {
-                  const isActive = ses.status === 'ACTIVE';
-                  const isContextSelected = selectedSession === ses.name;
-
-                  return (
-                    <tr
-                      key={ses.id}
-                      className={`hover:bg-slate-50/80 transition-colors ${
-                        isActive ? 'bg-emerald-50/30 font-medium' : ''
-                      }`}
-                    >
-                      {/* Session Name */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm font-bold text-slate-900">
-                            {ses.name}
-                          </span>
-                          {isActive && (
-                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-extrabold rounded-full">
-                              CURRENT
-                            </span>
-                          )}
-                          {isContextSelected && !isActive && (
-                            <span className="px-2 py-0.5 bg-indigo-100 text-indigo-800 text-[10px] font-bold rounded-full">
-                              VIEWING
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Start Date */}
-                      <td className="py-3 px-4 text-slate-700">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{formatDateString(ses.startDate)}</span>
-                        </div>
-                      </td>
-
-                      {/* End Date */}
-                      <td className="py-3 px-4 text-slate-700">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{formatDateString(ses.endDate)}</span>
-                        </div>
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3 px-4">
-                        {isActive ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full font-bold text-[11px]">
-                            <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full font-semibold text-[11px]">
-                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                            Inactive
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Description */}
-                      <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
-                        {ses.description || 'Standard academic tenure'}
-                      </td>
-
-                      {/* Actions */}
-                      {canManage && (
-                        <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {isActive ? (
-                              <span className="px-2.5 py-1 text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-bold">
-                                ✓ In Use
-                              </span>
-                            ) : (
-                              <button
-                                onClick={() => setSessionToActivate(ses)}
-                                title="Set as Active Academic Session"
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold shadow-xs transition-colors flex items-center gap-1"
-                              >
-                                <Check className="w-3 h-3" />
-                                <span>Set Active</span>
-                              </button>
-                            )}
-
-                            <button
-                              onClick={() => openEditModal(ses)}
-                              title="Edit Session"
-                              className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-
-                            {!isActive && (
-                              <button
-                                onClick={() => setSessionToDelete(ses)}
-                                title="Delete Session"
-                                className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Informational Banner */}
-        <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl flex items-start gap-3">
-          <Info className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
-          <div className="text-xs text-blue-950 space-y-1">
-            <span className="font-bold">Historical Data Integrity Policy</span>
-            <p className="text-blue-800">
-              When Admin switches the Active Academic Session, previous student enrollments, exam results, and fee transactions remain completely preserved. Existing records retain their historical session tag, allowing full auditing and reporting across past academic years.
-            </p>
-          </div>
-        </div>
+        {canManage ? (
+          <button
+            type="button"
+            onClick={openCreate}
+            disabled={!overview}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white rounded-xl text-sm font-bold shadow-xs transition-colors"
+          >
+            <Plus className="w-4 h-4" aria-hidden /> Create New Session
+          </button>
+        ) : (
+          <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 self-start">Read Only</span>
+        )}
       </div>
 
-      {/* CREATE / EDIT SESSION MODAL */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50/70">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-blue-900" />
-                <h3 className="text-base font-bold text-slate-900">
-                  {editingSession ? 'Edit Academic Session' : 'Create Academic Session'}
-                </h3>
-              </div>
-              <button
-                onClick={() => {
-                  setIsCreateModalOpen(false);
-                  setEditingSession(null);
-                }}
-                className="text-slate-400 hover:text-slate-700 p-1"
+      {notice && (
+        <div
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+          className={`p-3.5 rounded-xl flex items-center justify-between gap-3 text-xs font-semibold border ${
+            notice.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-red-900'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {notice.kind === 'ok' ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden /> : <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" aria-hidden />}
+            {notice.text}
+          </span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message" className="opacity-70 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {loadError && !overview && (
+        <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3 text-sm text-red-900">
+          <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4 shrink-0" aria-hidden /> {loadError}</span>
+          <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-200 rounded-lg text-xs font-bold hover:bg-red-100">
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden /> Try again
+          </button>
+        </div>
+      )}
+
+      {!overview && !loadError && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
+          <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading academic sessions
+        </div>
+      )}
+
+      {overview && (
+        <>
+          {/* Context selector + category filter */}
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <label htmlFor="session-context" className="text-sm font-bold text-blue-950 whitespace-nowrap">Academic Session:</label>
+              <select
+                id="session-context"
+                value={selectedSession}
+                onChange={(e) => onSelectSession(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-xl text-sm font-semibold text-blue-950 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <X className="w-5 h-5" />
-              </button>
+                {rows.map((r) => (
+                  <option key={r.id} value={r.name}>
+                    {r.name} ({STATUS_LABEL[r.status]})
+                  </option>
+                ))}
+              </select>
             </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter sessions by category">
+              {filterPills.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  aria-pressed={filter === p.key}
+                  onClick={() => setFilter(p.key)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-semibold transition-colors ${
+                    filter === p.key ? p.on : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${p.dot}`} aria-hidden />
+                  {p.label}
+                  <span className="text-xs opacity-70">{p.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
-            <form onSubmit={handleSaveSession} className="p-5 space-y-4 text-xs">
-              {formError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 font-semibold">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{formError}</span>
+          {/* The active session, prominent */}
+          {active ? (
+            <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="w-9 h-9 text-emerald-600 shrink-0" aria-hidden />
+                  <div>
+                    <p className="text-base sm:text-lg font-bold text-emerald-900">{active.name} is currently Active Session</p>
+                    <p className="text-sm text-emerald-900/80 mt-0.5">
+                      {formatDate(active.startDate)} to {formatDate(active.endDate)}
+                    </p>
+                    <p className="text-sm text-slate-700 mt-0.5 flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-slate-500" aria-hidden />
+                      <span>{formatCount(active.studentCount)} {active.studentCount === 1 ? 'student' : 'students'} enrolled in this session</span>
+                    </p>
+                  </div>
                 </div>
-              )}
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">
-                  Session Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. 2026-2027 or 2027-2028"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  Standard format: YYYY-YYYY (e.g. 2026-2027)
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/70 border border-emerald-200 text-emerald-800 rounded-full text-xs font-bold self-start sm:self-center">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden /> Active
                 </span>
               </div>
+              {activeEnded && (
+                <p className="mt-3 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-px" aria-hidden />
+                  This session ended on {formatDate(active.endDate)}. It stays active until you set the next session active.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+              No academic session exists yet. {canManage ? 'Create the first session; it becomes active.' : 'Ask an administrator to create one.'}
+            </div>
+          )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">
-                    Start Date <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.startDate}
-                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Session commencement
-                  </span>
-                </div>
+          {/* Table (md and up) */}
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-blue-950 font-bold">
+                    <th scope="col" className="py-3.5 px-4 w-12">#</th>
+                    <th scope="col" className="py-3.5 px-4">Session Name</th>
+                    <th scope="col" className="py-3.5 px-4">Start Date</th>
+                    <th scope="col" className="py-3.5 px-4">End Date</th>
+                    <th scope="col" className="py-3.5 px-4">Status</th>
+                    <th scope="col" className="py-3.5 px-4">Students</th>
+                    <th scope="col" className="py-3.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visible.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-500">
+                        {rows.length === 0 ? 'No academic sessions yet.' : `No ${STATUS_LABEL[filter as SessionStatus]?.toLowerCase() || ''} sessions.`}
+                      </td>
+                    </tr>
+                  ) : (
+                    visible.map((r, i) => (
+                      <tr key={r.id} className={r.status === 'ACTIVE' ? 'bg-emerald-50/40' : selectedSession === r.name ? 'bg-blue-50/40' : ''}>
+                        <td className="py-3.5 px-4 font-semibold text-slate-700">{i + 1}</td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-blue-950">{r.name}</span>
+                            {r.status === 'ACTIVE' && <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 text-xs font-semibold rounded-full">Current</span>}
+                            {r.status !== 'ACTIVE' && selectedSession === r.name && <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 text-xs font-semibold rounded-full">Viewing</span>}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">{formatDate(r.startDate)}</td>
+                        <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">{formatDate(r.endDate)}</td>
+                        <td className="py-3.5 px-4"><StatusBadge status={r.status} /></td>
+                        <td className="py-3.5 px-4">
+                          <span className="inline-flex items-center gap-1.5 text-slate-800 font-semibold">
+                            <Users className="w-4 h-4 text-blue-700" aria-hidden /> {formatCount(r.studentCount)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4">{rowActions(r)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
 
-                <div>
-                  <label className="block text-slate-700 font-bold mb-1">
-                    End Date <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.endDate}
-                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Session conclusion
-                  </span>
-                </div>
+          {/* Cards (below md) */}
+          <div className="md:hidden space-y-3">
+            {visible.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">
+                {rows.length === 0 ? 'No academic sessions yet.' : `No ${STATUS_LABEL[filter as SessionStatus]?.toLowerCase() || ''} sessions.`}
               </div>
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">Session Status</label>
-                <select
-                  value={formData.status}
-                  onChange={(e) =>
-                    setFormData({ ...formData, status: e.target.value as 'ACTIVE' | 'INACTIVE' })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                >
-                  <option value="INACTIVE">Inactive (Secondary / Planned)</option>
-                  <option value="ACTIVE">Active (Primary Portal Session)</option>
-                </select>
-                {formData.status === 'ACTIVE' && (
-                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 p-2 rounded-lg mt-1.5">
-                    <strong>Notice:</strong> Setting this session to Active will automatically set any previously active session to Inactive and immediately switch the portal to use this session.
+            ) : (
+              visible.map((r) => (
+                <div key={r.id} className={`bg-white rounded-2xl border p-4 space-y-3 ${r.status === 'ACTIVE' ? 'border-emerald-300' : 'border-slate-200'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-blue-950 text-base">{r.name}</span>
+                    <StatusBadge status={r.status} />
+                  </div>
+                  <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                    <CalendarDays className="w-3.5 h-3.5 text-slate-400" aria-hidden />
+                    {formatDate(r.startDate)} to {formatDate(r.endDate)}
                   </p>
-                )}
-              </div>
+                  <p className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-blue-700" aria-hidden /> {formatCount(r.studentCount)} {r.studentCount === 1 ? 'student' : 'students'}
+                  </p>
+                  {rowActions(r)}
+                </div>
+              ))
+            )}
+          </div>
 
+          {/* Rules in plain words */}
+          <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl flex items-start gap-3">
+            <Info className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" aria-hidden />
+            <div className="text-sm text-blue-950 space-y-1.5">
+              <p className="font-bold">Important Notes:</p>
+              <ul className="space-y-1 text-blue-900/90">
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Only sessions with 0 students and no saved records can be deleted.</li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Previous sessions move to Archive. Students, attendance, fees and exam history stay as they were.</li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden /> Only one session can be Active at a time. Sessions that start later are Inactive until they are set Active.</li>
+              </ul>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* View */}
+      {viewing && (
+        <Dialog label={`Session ${viewing.name}`} onClose={() => setViewing(null)}>
+          <div className="flex items-center justify-between p-5 border-b border-slate-200">
+            <div className="flex items-center gap-3">
+              <h3 className="text-base font-bold text-blue-950">Session {viewing.name}</h3>
+              <StatusBadge status={viewing.status} />
+            </div>
+            <button type="button" onClick={() => setViewing(null)} aria-label="Close" className="text-slate-400 hover:text-slate-700 p-1"><X className="w-5 h-5" /></button>
+          </div>
+          <dl className="p-5 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            <div><dt className="text-xs text-slate-500">Start date</dt><dd className="font-semibold text-slate-900">{formatDate(viewing.startDate)}</dd></div>
+            <div><dt className="text-xs text-slate-500">End date</dt><dd className="font-semibold text-slate-900">{formatDate(viewing.endDate)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Students enrolled</dt><dd className="font-semibold text-slate-900">{formatCount(viewing.studentCount)}</dd></div>
+            <div>
+              <dt className="text-xs text-slate-500">Tenure</dt>
+              <dd className="font-semibold text-slate-900">{viewing.tenure === 'RUNNING' ? 'Running' : viewing.tenure === 'UPCOMING' ? 'Not started' : 'Completed'}</dd>
+            </div>
+            <div><dt className="text-xs text-slate-500">Attendance records</dt><dd className="font-semibold text-slate-900">{formatCount(viewing.history.attendance)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Fee records</dt><dd className="font-semibold text-slate-900">{formatCount(viewing.history.fees)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Exams</dt><dd className="font-semibold text-slate-900">{formatCount(viewing.history.exams)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Marks entries</dt><dd className="font-semibold text-slate-900">{formatCount(viewing.history.marks)}</dd></div>
+            {viewing.description && (
+              <div className="col-span-2"><dt className="text-xs text-slate-500">Note</dt><dd className="text-slate-800">{viewing.description}</dd></div>
+            )}
+          </dl>
+          <div className="px-5 pb-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => { onSelectSession(viewing.name); setViewing(null); }}
+              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-sm font-bold"
+            >
+              Use for Academics screens
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Create / edit */}
+      {formOpen && (
+        <Dialog label={editing ? 'Edit academic session' : 'Create academic session'} onClose={closeForm} wide>
+          <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50/70">
+            <h3 className="text-base font-bold text-blue-950">{editing ? `Edit session ${editing.name}` : 'Create New Session'}</h3>
+            <button type="button" onClick={closeForm} aria-label="Close" className="text-slate-400 hover:text-slate-700 p-1"><X className="w-5 h-5" /></button>
+          </div>
+          <form onSubmit={saveForm} className="p-5 space-y-4 text-sm">
+            {formError && (
+              <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center gap-2 font-semibold text-xs">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden /> {formError}
+              </div>
+            )}
+            <div>
+              <label htmlFor="ses-name" className="block text-slate-700 font-bold mb-1">Session name</label>
+              <input
+                id="ses-name"
+                type="text"
+                value={form.name}
+                disabled={nameLocked}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="2027-2028"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+              {nameLocked ? (
+                <p className="text-xs text-slate-500 mt-1">The name is fixed because students or records already refer to this session.</p>
+              ) : (
+                <p className="text-xs text-slate-500 mt-1">Two consecutive years, for example 2027-2028.</p>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-700 font-bold mb-1">
-                  Description / Remarks (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="e.g. Regular annual academic session"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
+                <label htmlFor="ses-start" className="block text-slate-700 font-bold mb-1">Start date</label>
+                <input id="ses-start" type="date" value={form.startDate} disabled={datesLocked} onChange={(e) => setForm({ ...form, startDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-slate-100 disabled:text-slate-500" />
               </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreateModalOpen(false);
-                    setEditingSession(null);
-                  }}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-blue-900 hover:bg-blue-800 text-white font-bold rounded-xl shadow-xs transition-colors"
-                >
-                  {editingSession ? 'Update Session' : 'Create Session'}
-                </button>
+              <div>
+                <label htmlFor="ses-end" className="block text-slate-700 font-bold mb-1">End date</label>
+                <input id="ses-end" type="date" value={form.endDate} disabled={datesLocked} onChange={(e) => setForm({ ...form, endDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-slate-100 disabled:text-slate-500" />
               </div>
-            </form>
-          </div>
-        </div>
+            </div>
+            {datesLocked && <p className="text-xs text-slate-500 -mt-2">Archived sessions keep their name and dates. Only the note can change.</p>}
+            <div>
+              <label htmlFor="ses-note" className="block text-slate-700 font-bold mb-1">Note (optional)</label>
+              <textarea id="ses-note" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            {!editing && predicted && (
+              <p className="text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded-lg p-2.5">
+                From these dates the session will be saved as <strong>{STATUS_LABEL[predicted]}</strong>.
+                {predicted === 'ACTIVE' ? ' It is the first session, so it becomes active.' : ' To make it the active session, use Set Active after saving.'}
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+              <button type="button" onClick={closeForm} className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100">Cancel</button>
+              <button type="submit" disabled={busy} className="px-5 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-bold rounded-xl inline-flex items-center gap-2">
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} {editing ? 'Save changes' : 'Create session'}
+              </button>
+            </div>
+          </form>
+        </Dialog>
       )}
 
-      {/* CONFIRM SET ACTIVE MODAL */}
-      {sessionToActivate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 text-center animate-in fade-in zoom-in-95 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-6 h-6" />
+      {/* Confirm set active */}
+      {toActivate && (
+        <Dialog label={`Set ${toActivate.name} active`} onClose={() => !busy && setToActivate(null)}>
+          <div className="p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto"><CheckCircle2 className="w-6 h-6" aria-hidden /></div>
+            <div className="text-center">
+              <h3 className="text-base font-bold text-blue-950">Set {toActivate.name} as the active session?</h3>
+              <p className="text-sm text-slate-600 mt-1.5">Admissions, attendance, fees, timetable and exams will use {toActivate.name} from now on.</p>
             </div>
-
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Set "{sessionToActivate.name}" as Active Session?
-              </h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                This will automatically switch the previous active session ({activeSession?.name}) to <strong>Inactive</strong>.
-                All portal operations including new Admissions, Timetables, Attendance, Fees, and Exams will immediately bind to <strong>{sessionToActivate.name}</strong>.
-              </p>
-            </div>
-
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 text-left">
-              <p className="font-bold">✓ Historical records are safe:</p>
-              <p className="text-[11px] text-emerald-800 mt-0.5">
-                Past student results and fee collections in previous sessions will remain intact and viewable.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setSessionToActivate(null)}
-                className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => confirmActivate(sessionToActivate)}
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs text-xs"
-              >
-                Confirm & Activate
+            {switchPreview.length > 0 && (
+              <ul className="text-sm border border-slate-200 rounded-xl divide-y divide-slate-100">
+                {switchPreview.map((p) => (
+                  <li key={p.name} className="flex items-center justify-between px-3 py-2">
+                    <span className="font-semibold text-blue-950">{p.name}</span>
+                    <span className="text-slate-600">{STATUS_LABEL[p.from]} to <strong>{STATUS_LABEL[p.to]}</strong></span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+              No history changes. Students, attendance, fees and exam results keep the session they were saved under.
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button type="button" disabled={busy} onClick={() => setToActivate(null)} className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 text-sm">Cancel</button>
+              <button type="button" disabled={busy} onClick={confirmActivate} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-sm inline-flex items-center gap-2">
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Set Active
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
-      {/* CONFIRM DELETE MODAL */}
-      {sessionToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 text-center animate-in fade-in zoom-in-95 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-700 flex items-center justify-center mx-auto">
-              <Trash2 className="w-6 h-6" />
-            </div>
-
+      {/* Confirm delete (empty sessions only) */}
+      {toDelete && (
+        <Dialog label={`Delete session ${toDelete.name}`} onClose={() => !busy && setToDelete(null)}>
+          <div className="p-6 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-700 flex items-center justify-center mx-auto"><Trash2 className="w-6 h-6" aria-hidden /></div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Delete Academic Session "{sessionToDelete.name}"?
-              </h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                Are you sure you want to remove this inactive session tenure? This operation cannot be undone.
-              </p>
+              <h3 className="text-base font-bold text-blue-950">Delete session {toDelete.name}?</h3>
+              <p className="text-sm text-slate-600 mt-1.5">This session has no students and no saved records. Deleting it cannot be undone.</p>
             </div>
-
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setSessionToDelete(null)}
-                className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow-xs text-xs"
-              >
-                Delete Session
+            <div className="flex items-center justify-center gap-3">
+              <button type="button" disabled={busy} onClick={() => setToDelete(null)} className="px-4 py-2 border border-slate-300 text-slate-700 font-bold rounded-xl hover:bg-slate-100 text-sm">Cancel</button>
+              <button type="button" disabled={busy} onClick={confirmDelete} className="px-5 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold rounded-xl text-sm inline-flex items-center gap-2">
+                {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Delete Session
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
+      )}
+
+      {/* Delete refused */}
+      {blocked && (
+        <Dialog label="Cannot delete session" onClose={() => setBlocked(null)}>
+          <div className="p-6 space-y-3 text-center relative">
+            <button type="button" onClick={() => setBlocked(null)} aria-label="Close" className="absolute right-4 top-4 text-slate-500 hover:text-slate-900"><X className="w-5 h-5" /></button>
+            <AlertTriangle className="w-12 h-12 text-amber-500 mx-auto" aria-hidden />
+            <h3 className="text-lg font-bold text-blue-950">Cannot Delete Session</h3>
+            <p className="text-sm text-slate-700">{blocked}</p>
+            <button type="button" autoFocus onClick={() => setBlocked(null)} className="mt-2 px-10 py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl text-sm">OK</button>
+          </div>
+        </Dialog>
       )}
     </div>
   );

@@ -81,11 +81,15 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
     const handleSessionChanged = (e: any) => {
       const updatedSessions = api.getAcademicSessions();
       setSessions(updatedSessions);
-      if (e?.detail?.session) {
+      const active = updatedSessions.find((s) => s.status === 'ACTIVE');
+      // Switching the active session moves the screen to it; other changes (create, edit, delete) keep the
+      // session being viewed unless it no longer exists.
+      if (e?.detail?.activeChanged === false) {
+        setSelectedSession((cur) => (updatedSessions.some((s) => s.name === cur) ? cur : active?.name || cur));
+      } else if (e?.detail?.session) {
         setSelectedSession(e.detail.session);
-      } else {
-        const active = updatedSessions.find((s) => s.status === 'ACTIVE');
-        if (active) setSelectedSession(active.name);
+      } else if (active) {
+        setSelectedSession(active.name);
       }
     };
 
@@ -533,7 +537,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.name}>
-                  {s.name} {s.status === 'ACTIVE' ? '(Active)' : '(Inactive)'}
+                  {s.name} ({s.status === 'ACTIVE' ? 'Active' : s.status === 'ARCHIVE' ? 'Archive' : 'Inactive'})
                 </option>
               ))}
             </select>
