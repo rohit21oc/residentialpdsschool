@@ -566,7 +566,8 @@ export default function App() {
             )}
 
             {isModuleAuthorized && activeModule === 'homework' && (
-              effectiveUser.role === 'PARENT' ? (
+              effectiveUser.role === 'PARENT' || effectiveUser.role === 'STUDENT' ? (
+                // Parents and students get the same read-only dashboard; teachers and admins get the management screen.
                 <ParentHomeworkView currentUser={effectiveUser} />
               ) : (
                 <HomeworkView currentUser={effectiveUser} />

@@ -1258,13 +1258,22 @@ export interface Homework {
   archivedBy?: string;
   /** Worked out by the server: ACTIVE, DUE_TODAY, or ARCHIVED (archived by hand or past 5:00 PM on the due date). */
   state?: 'ACTIVE' | 'DUE_TODAY' | 'ARCHIVED';
+  /** Worked out by the server: the due time (5:00 PM India time on the due date) has been reached, so it is Completed. */
+  completed?: boolean;
   /** For archived homework: the date it is removed automatically (30 days after it was archived). */
   autoDeleteOn?: string;
 }
 
 export interface HomeworkSummary {
+  /** Everything the caller can see. */
+  total?: number;
+  /** Open homework (due today or later). */
   active: number;
+  /** Open homework due after today. */
+  pending?: number;
   dueToday: number;
+  /** Due time reached (automatic). */
+  completed?: number;
   archived: number;
 }
 

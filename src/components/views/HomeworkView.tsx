@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArchiveRestore,
+  Eye,
+  Filter,
   BookOpen,
   CalendarClock,
   CheckCircle2,
@@ -27,6 +29,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { formatDisplayDate } from '../../utils/parentPortalRules';
 import { kolkataDate } from '../../utils/parentFeeSummary';
+import { AttachmentChip, cardStatus, DateLine, HomeworkDetailsDialog, HomeworkTab, StatTile, StatusPill, STATUS_PILL, SubjectIcon, TabBar } from '../homework/homeworkUi';
 import { homeworkRowState, resolveClock, validateHomeworkDateRange, HOMEWORK_RETENTION_DAYS } from '../../utils/homeworkLifecycle';
 
 interface Props {
@@ -37,7 +40,7 @@ const WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL
 const PAGE_SIZES = [10, 20, 50];
 
 type When = 'CURRENT' | 'ALL' | 'ARCHIVED';
-type StatusFilter = '' | 'ACTIVE' | 'DUE_TODAY';
+type StatusFilter = '' | 'ACTIVE' | 'PENDING' | 'DUE_TODAY' | 'COMPLETED';
 type DateField = 'ASSIGNED' | 'DUE';
 type RowState = 'ACTIVE' | 'DUE_TODAY' | 'ARCHIVED';
 
@@ -110,7 +113,10 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
   const [fClass, setFClass] = useState('');
   const [fSection, setFSection] = useState('');
   const [fSubject, setFSubject] = useState('');
-  const [fWhen, setFWhen] = useState<When>('CURRENT');
+  const [tab, setTab] = useState<HomeworkTab>('ALL');
+  const [fWhen, setFWhen] = useState<When>('ALL');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [detail, setDetail] = useState<Homework | null>(null);
   const [fStatus, setFStatus] = useState<StatusFilter>('');
   const [fDateField, setFDateField] = useState<DateField>('ASSIGNED');
   const [fFrom, setFFrom] = useState('');
@@ -257,6 +263,29 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
 
   const resetToFirstPage = () => setPage(1);
 
+  /** One tab = one server query (all the date / 5:00 PM India-time rules stay on the server). */
+  const selectTab = (t: HomeworkTab) => {
+    setTab(t);
+    const map: Record<HomeworkTab, [When, StatusFilter]> = {
+      ALL: ['ALL', ''],
+      ACTIVE: ['CURRENT', ''],
+      PENDING: ['CURRENT', 'PENDING'],
+      DUE_TODAY: ['CURRENT', 'DUE_TODAY'],
+      COMPLETED: ['ALL', 'COMPLETED'],
+      ARCHIVED: ['ARCHIVED', ''],
+    };
+    setFWhen(map[t][0]);
+    setFStatus(map[t][1]);
+    setPage(1);
+  };
+  const tabCounts: Partial<Record<HomeworkTab, number>> = {
+    ALL: summary.total,
+    ACTIVE: summary.active,
+    PENDING: summary.pending,
+    COMPLETED: summary.completed,
+    ARCHIVED: summary.archived,
+  };
+
   // ---- Actions ----
   const openCreate = () => {
     setEditing(null);
@@ -388,94 +417,55 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
   const labelCls = 'block text-xs font-bold text-slate-700 mb-1';
   const emptyAll = total === 0 && !search && !fClass && !fSection && !fSubject && !fStatus && !fFrom && !fTo;
 
-  const SummaryCard: React.FC<{ id: StatusFilter; label: string; value: number; icon: React.ReactNode; tone: string }> = ({ id, label, value, icon, tone }) => (
-    <button
-      type="button"
-      onClick={() => {
-        setFStatus(fStatus === id ? '' : id);
-        if (fWhen === 'ARCHIVED') setFWhen('CURRENT');
-        resetToFirstPage();
-      }}
-      aria-pressed={fStatus === id}
-      className={`text-left bg-white rounded-2xl border shadow-xs p-4 flex items-center gap-3 transition-colors hover:bg-slate-50 ${
-        fStatus === id ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'
-      }`}
-    >
-      <span className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${tone}`}>{icon}</span>
-      <span>
-        <span className="block text-sm font-semibold text-slate-600">{label}</span>
-        <span className="block text-2xl font-extrabold text-slate-900 leading-tight">{data ? value : '–'}</span>
-      </span>
-    </button>
-  );
+  const activeFilterCount = [fClass, fSection, fSubject, fFrom || fTo].filter(Boolean).length;
 
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
-            <BookOpen className="w-6 h-6" />
+      <div className="rounded-2xl bg-[#0B1F4B] text-white p-4 sm:p-5 border-b-4 border-[#D9A441] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+            <BookOpen className="w-6 h-6" aria-hidden="true" />
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">Homework</h1>
-            <p className="text-xs text-slate-500">
-              {canWrite
-                ? currentUser.role === 'TEACHER'
-                  ? 'Manage class assignments for your classes, sections and subjects.'
-                  : 'Manage class assignments across all classes.'
-                : 'Homework assigned to your class and section.'}
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold leading-tight">Homework</h1>
+            <p className="text-xs text-white/80 truncate">
+              {currentUser.role === 'TEACHER' ? 'Manage your class assignments' : 'Manage class assignments across all classes'}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              load();
-              loadOptions();
-            }}
-            disabled={busy}
-            className="min-h-[40px] inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-          {canWrite && (
-            <button
-              type="button"
-              onClick={openCreate}
-              disabled={options.length === 0}
-              title={options.length === 0 ? optionsError || 'No classes are assigned to you yet.' : 'Assign new homework'}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <Plus className="w-4 h-4" />
-              Assign Homework
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Summary cards (counts come from the server, so they cover every page) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <SummaryCard id="ACTIVE" label="Active" value={summary.active} tone="bg-emerald-100 text-emerald-700" icon={<CheckCircle2 className="w-6 h-6" />} />
-        <SummaryCard id="DUE_TODAY" label="Due Today" value={summary.dueToday} tone="bg-amber-100 text-amber-700" icon={<CalendarClock className="w-6 h-6" />} />
         <button
           type="button"
           onClick={() => {
-            setFWhen('ARCHIVED');
-            setFStatus('');
-            resetToFirstPage();
+            load();
+            loadOptions();
           }}
-          aria-pressed={fWhen === 'ARCHIVED'}
-          className={`text-left bg-white rounded-2xl border shadow-xs p-4 flex items-center gap-3 transition-colors hover:bg-slate-50 ${fWhen === 'ARCHIVED' ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'}`}
+          disabled={busy}
+          className="min-h-[40px] inline-flex items-center gap-2 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold disabled:opacity-60"
         >
-          <span className="w-11 h-11 rounded-full flex items-center justify-center shrink-0 bg-slate-100 text-slate-600"><Archive className="w-6 h-6" /></span>
-          <span>
-            <span className="block text-sm font-semibold text-slate-600">Archive</span>
-            <span className="block text-2xl font-extrabold text-slate-900 leading-tight">{data ? summary.archived : '–'}</span>
-          </span>
+          <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+          Refresh
         </button>
+      </div>
+
+      {canWrite && (
+        <button
+          type="button"
+          onClick={openCreate}
+          disabled={options.length === 0}
+          title={options.length === 0 ? optionsError || 'No classes are assigned to you yet.' : 'Assign new homework'}
+          className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#184A9A] hover:bg-[#0B1F4B] text-white text-base font-bold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Plus className="w-5 h-5" aria-hidden="true" />
+          Assign Homework
+        </button>
+      )}
+
+      {/* Statistics: counts come from the server, so they cover every page and follow the 5:00 PM India-time rule */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <StatTile label="Active Homework" value={data ? summary.active : '–'} tone="green" icon={<CheckCircle2 className="w-5 h-5" />} active={tab === 'ACTIVE'} onClick={() => selectTab('ACTIVE')} />
+        <StatTile label="Due Today" value={data ? summary.dueToday : '–'} tone="amber" icon={<CalendarClock className="w-5 h-5" />} active={fStatus === 'DUE_TODAY'} onClick={() => selectTab('DUE_TODAY')} />
+        <StatTile label="Archived" value={data ? summary.archived : '–'} tone="slate" icon={<Archive className="w-5 h-5" />} active={tab === 'ARCHIVED'} onClick={() => selectTab('ARCHIVED')} />
       </div>
 
       {notice && (
@@ -496,154 +486,143 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
         </div>
       )}
 
-      {/* Filters */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 sm:p-4 flex flex-wrap items-end gap-3">
-        {canWrite && (
-          <>
-            <div className="min-w-[130px]">
-              <label className={labelCls} htmlFor="hw-f-class">Class</label>
-              <select
-                id="hw-f-class"
-                value={fClass}
-                onChange={(e) => {
-                  setFClass(e.target.value);
-                  setFSection('');
-                  setFSubject('');
-                  resetToFirstPage();
-                }}
-                className={inputCls}
-              >
-                <option value="">All Classes</option>
-                {options.map((c) => (
-                  <option key={c.classId} value={c.classId}>{c.className}</option>
-                ))}
-              </select>
-            </div>
-            <div className="min-w-[100px]">
-              <label className={labelCls} htmlFor="hw-f-section">Section</label>
-              <select
-                id="hw-f-section"
-                value={fSection}
-                disabled={!fClass}
-                onChange={(e) => {
-                  setFSection(e.target.value);
-                  setFSubject('');
-                  resetToFirstPage();
-                }}
-                className={inputCls}
-              >
-                <option value="">All</option>
-                {filterSections.map((s) => (
-                  <option key={s.name} value={s.name}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="min-w-[140px]">
-              <label className={labelCls} htmlFor="hw-f-subject">Subject</label>
-              <select
-                id="hw-f-subject"
-                value={fSubject}
-                onChange={(e) => {
-                  setFSubject(e.target.value);
-                  resetToFirstPage();
-                }}
-                className={inputCls}
-              >
-                <option value="">All Subjects</option>
-                {filterSubjects.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-          </>
-        )}
-        <div className="min-w-[120px]">
-          <label className={labelCls} htmlFor="hw-f-datefield">Date</label>
-          <select
-            id="hw-f-datefield"
-            value={fDateField}
-            onChange={(e) => {
-              setFDateField(e.target.value as DateField);
-              resetToFirstPage();
-            }}
-            className={inputCls}
-          >
-            <option value="ASSIGNED">Assigned on</option>
-            <option value="DUE">Due on</option>
-          </select>
-        </div>
-        <div className="min-w-[140px]">
-          <label className={labelCls} htmlFor="hw-f-from">From</label>
+      {/* Tabs */}
+      <TabBar
+        tabs={[
+          { id: 'ALL', label: 'All' },
+          { id: 'ACTIVE', label: 'Active' },
+          { id: 'PENDING', label: 'Pending' },
+          { id: 'COMPLETED', label: 'Completed' },
+          { id: 'ARCHIVED', label: 'Archived' },
+        ].map((t) => ({ ...(t as { id: HomeworkTab; label: string }), count: data ? tabCounts[t.id as HomeworkTab] : undefined }))}
+        value={tab}
+        onChange={selectTab}
+      />
+
+      {/* Search + Filter */}
+      <div className="flex gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <label htmlFor="hw-search" className="sr-only">Search homework</label>
           <input
-            id="hw-f-from"
-            type="date"
-            value={fFrom}
-            max={fTo || undefined}
-            onChange={(e) => {
-              setFFrom(e.target.value);
-              resetToFirstPage();
-            }}
-            className={inputCls}
+            id="hw-search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search homework..."
+            className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#184A9A]/30"
           />
         </div>
-        <div className="min-w-[140px]">
-          <label className={labelCls} htmlFor="hw-f-to">To</label>
-          <input
-            id="hw-f-to"
-            type="date"
-            value={fTo}
-            min={fFrom || undefined}
-            onChange={(e) => {
-              setFTo(e.target.value);
-              resetToFirstPage();
-            }}
-            className={inputCls}
-          />
-        </div>
-        {(fFrom || fTo) && (
-          <button
-            type="button"
-            onClick={() => {
-              setFFrom('');
-              setFTo('');
-              resetToFirstPage();
-            }}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <X className="w-3.5 h-3.5" /> Clear dates
-          </button>
-        )}
-        <div className="flex-1 min-w-[180px]">
-          <label className={labelCls} htmlFor="hw-search">Search</label>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              id="hw-search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search homework"
-              className={`${inputCls} pl-9`}
-            />
-          </div>
-        </div>
-        <div className="inline-flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Show homework">
-          {(canWrite ? (['CURRENT', 'ALL', 'ARCHIVED'] as const) : (['CURRENT', 'ALL'] as const)).map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => {
-                setFWhen(f);
-                setFStatus('');
+        <button
+          type="button"
+          onClick={() => setFiltersOpen((o) => !o)}
+          aria-expanded={filtersOpen}
+          className={`shrink-0 min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl border text-sm font-bold ${
+            filtersOpen || activeFilterCount > 0 ? 'border-[#184A9A] bg-blue-50 text-[#184A9A]' : 'border-slate-200 bg-white text-[#184A9A]'
+          }`}
+        >
+          <Filter className="w-4 h-4" aria-hidden="true" />
+          Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+        </button>
+      </div>
+
+      {filtersOpen && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 sm:p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div>
+            <label className={labelCls} htmlFor="hw-f-class">Class</label>
+            <select
+              id="hw-f-class"
+              value={fClass}
+              onChange={(e) => {
+                setFClass(e.target.value);
+                setFSection('');
+                setFSubject('');
                 resetToFirstPage();
               }}
-              aria-pressed={fWhen === f}
-              className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold ${fWhen === f ? 'bg-blue-700 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+              className={inputCls}
             >
-              {f === 'CURRENT' ? 'Active' : f === 'ALL' ? 'All' : 'Archive'}
+              <option value="">All Classes</option>
+              {options.map((c) => (
+                <option key={c.classId} value={c.classId}>{c.className}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="hw-f-section">Section</label>
+            <select
+              id="hw-f-section"
+              value={fSection}
+              disabled={!fClass}
+              onChange={(e) => {
+                setFSection(e.target.value);
+                setFSubject('');
+                resetToFirstPage();
+              }}
+              className={inputCls}
+            >
+              <option value="">All</option>
+              {filterSections.map((s) => (
+                <option key={s.name} value={s.name}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="col-span-2 md:col-span-2">
+            <label className={labelCls} htmlFor="hw-f-subject">Subject</label>
+            <select
+              id="hw-f-subject"
+              value={fSubject}
+              onChange={(e) => {
+                setFSubject(e.target.value);
+                resetToFirstPage();
+              }}
+              className={inputCls}
+            >
+              <option value="">All Subjects</option>
+              {filterSubjects.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="hw-f-datefield">Date</label>
+            <select
+              id="hw-f-datefield"
+              value={fDateField}
+              onChange={(e) => {
+                setFDateField(e.target.value as DateField);
+                resetToFirstPage();
+              }}
+              className={inputCls}
+            >
+              <option value="ASSIGNED">Assigned on</option>
+              <option value="DUE">Due on</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="hw-f-from">From</label>
+            <input id="hw-f-from" type="date" value={fFrom} max={fTo || undefined} onChange={(e) => { setFFrom(e.target.value); resetToFirstPage(); }} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="hw-f-to">To</label>
+            <input id="hw-f-to" type="date" value={fTo} min={fFrom || undefined} onChange={(e) => { setFTo(e.target.value); resetToFirstPage(); }} className={inputCls} />
+          </div>
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={() => {
+                setFClass('');
+                setFSection('');
+                setFSubject('');
+                setFFrom('');
+                setFTo('');
+                resetToFirstPage();
+              }}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <X className="w-3.5 h-3.5" /> Clear filters
             </button>
-          ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {dateRangeError && (
         <div role="alert" className="flex items-center gap-2 px-4 py-3 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-xs font-semibold">
@@ -652,7 +631,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
         </div>
       )}
 
-      {/* Table */}
+      {/* Cards */}
       {loadState === 'error' ? (
         <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center">
           <p className="text-sm font-bold text-slate-900">Homework could not be loaded</p>
@@ -667,149 +646,123 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
         </div>
       ) : items.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
-          <p className="text-sm font-bold text-slate-900">{emptyAll ? (fWhen === 'ARCHIVED' ? 'No archived homework' : 'No homework yet') : 'No homework matches these filters'}</p>
+          <p className="text-sm font-bold text-slate-900">{emptyAll ? (tab === 'ARCHIVED' ? 'No archived homework' : 'No homework yet') : 'No homework matches these filters'}</p>
           <p className="text-xs text-slate-500 mt-1">
             {emptyAll
-              ? fWhen === 'ARCHIVED'
-                ? `Homework moves here automatically at 5:00 PM on its due date, or when you archive it. Archived homework is removed after ${HOMEWORK_RETENTION_DAYS} days.`
+              ? tab === 'ARCHIVED' || tab === 'COMPLETED'
+                ? `Homework moves here automatically at 5:00 PM on its due date. Archived homework is removed after ${HOMEWORK_RETENTION_DAYS} days.`
                 : canWrite
                 ? 'Use “Assign Homework” to post the first task.'
                 : 'Homework posted for your class will appear here.'
-              : fWhen === 'CURRENT' && !fStatus
-              ? 'Homework moves to the Archive automatically at 5:00 PM on its due date.'
               : 'Clear a filter to see more.'}
           </p>
         </div>
       ) : (
-        <div className={`bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden transition-opacity ${busy ? 'opacity-60' : ''}`}>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[760px]">
-              <thead>
-                <tr className="bg-slate-50 text-left text-xs font-bold text-slate-700 border-b border-slate-200">
-                  <th className="px-4 py-3">Homework</th>
-                  <th className="px-3 py-3">Class &amp; Section</th>
-                  <th className="px-3 py-3">Subject</th>
-                  <th className="px-3 py-3">Assigned</th>
-                  <th className="px-3 py-3">Due Date</th>
-                  <th className="px-3 py-3">Status</th>
-                  {canWrite && <th className="px-3 py-3 text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {items.map((h) => {
-                  const st = STATE_UI[rowState(h)];
-                  return (
-                    <tr key={h.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 max-w-[280px]">
-                        <div className="font-semibold text-slate-900 truncate" title={h.title}>{h.title}</div>
-                        {h.attachmentName && (
-                          <div className="mt-0.5">
-                            {h.attachmentFileKey ? (
-                              <a
-                                href={fileUploadService.getFileUrl(h.attachmentFileKey)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
-                              >
-                                <Paperclip className="w-3 h-3 shrink-0" />
-                                <span className="truncate max-w-[220px]">{h.attachmentName}</span>
-                              </a>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                                <Paperclip className="w-3 h-3" /> {h.attachmentName}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap text-slate-800">{h.className} {h.section}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap text-slate-800">{h.subjectName}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap text-slate-700" title={formatDisplayDate(h.assignedDate)}>{shortDate(h.assignedDate)}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap font-semibold text-slate-900" title={formatDisplayDate(h.dueDate)}>{shortDate(h.dueDate)}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border ${st.cls}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
-                          {st.label}
-                        </span>
-                        {h.state === 'ARCHIVED' && h.autoDeleteOn && (
-                          <span className="block mt-1 text-[10px] text-slate-500" title="Archived homework is removed automatically">
-                            Removed on {shortDate(h.autoDeleteOn)}
-                          </span>
-                        )}
-                      </td>
-                      {canWrite && (
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          {h.canManage ? (
-                            <div className="relative flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEdit(h)}
-                                className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-white bg-slate-50"
-                              >
-                                <Pencil className="w-3.5 h-3.5" /> Edit
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`More actions for ${h.title}`}
-                                aria-haspopup="menu"
-                                aria-expanded={menuFor === h.id}
-                                disabled={rowBusy === h.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setMenuFor(menuFor === h.id ? null : h.id);
-                                }}
-                                className="min-h-[34px] w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                              >
-                                {rowBusy === h.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <MoreVertical className="w-4 h-4" />}
-                              </button>
-                              {menuFor === h.id && (
-                                <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-44 bg-white rounded-xl border border-slate-200 shadow-lg py-1 text-left">
-                                  {/* Homework past its due time cannot be restored as it is: Edit it and set a new due date. */}
-                                  {homeworkRowState({ ...h, archived: false }, Date.now()) !== 'ARCHIVED' && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => toggleArchive(h)}
-                                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                    >
-                                      {h.archived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
-                                      {h.archived ? 'Restore' : 'Archive'}
-                                    </button>
-                                  )}
+        <div className={`space-y-3 transition-opacity ${busy ? 'opacity-60' : ''}`}>
+          {items.map((h) => {
+            const st = cardStatus(h);
+            const ui = STATUS_PILL[st];
+            return (
+              <article key={h.id} className={`bg-white rounded-2xl border border-slate-200 border-l-4 ${ui.edge} shadow-xs p-4`}>
+                <div className="flex items-start gap-3">
+                  <span className="w-11 h-11 rounded-xl bg-blue-50 text-[#184A9A] flex items-center justify-center shrink-0">
+                    <SubjectIcon name={h.subjectName} className="w-6 h-6" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="text-sm font-bold text-[#0B1F4B]">{h.subjectName}</p>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-[#184A9A]">{h.className} {h.section}</span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <StatusPill status={st} />
+                        {h.canManage && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              aria-label={`More actions for ${h.title}`}
+                              aria-haspopup="menu"
+                              aria-expanded={menuFor === h.id}
+                              disabled={rowBusy === h.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMenuFor(menuFor === h.id ? null : h.id);
+                              }}
+                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                            >
+                              {rowBusy === h.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <MoreVertical className="w-4 h-4" />}
+                            </button>
+                            {menuFor === h.id && (
+                              <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-44 bg-white rounded-xl border border-slate-200 shadow-lg py-1 text-left">
+                                {/* Homework past its due time cannot be restored as it is: Edit it and set a new due date. */}
+                                {homeworkRowState({ ...h, archived: false }, Date.now()) !== 'ARCHIVED' ? (
                                   <button
                                     type="button"
                                     role="menuitem"
-                                    onClick={() => {
-                                      setMenuFor(null);
-                                      setDeleting(h);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                                    onClick={() => toggleArchive(h)}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                                    {h.archived ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+                                    {h.archived ? 'Restore' : 'Archive'}
                                   </button>
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="block text-right text-[11px] text-slate-400">View only</span>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                                ) : (
+                                  <p className="px-3 py-2 text-[11px] text-slate-500">Edit to set a new due date and bring it back.</p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <h2 className="text-[15px] font-bold text-slate-900 mt-1 break-words">{h.title}</h2>
+                    {h.instructions && <p className="text-sm text-slate-700 mt-0.5 line-clamp-2 break-words">{h.instructions}</p>}
+                    <div className="mt-2"><DateLine h={h} /></div>
+                    {h.attachmentName && <div className="mt-1.5"><AttachmentChip h={h} /></div>}
+                    {h.state === 'ARCHIVED' && h.autoDeleteOn && (
+                      <p className="mt-1.5 text-[11px] text-slate-500">Removed on {formatDisplayDate(h.autoDeleteOn)}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className={`mt-3 grid gap-2 ${h.canManage ? 'grid-cols-3' : 'grid-cols-1'}`}>
+                  {h.canManage && (
+                    <button
+                      type="button"
+                      onClick={() => openEdit(h)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-[#184A9A] hover:bg-blue-50"
+                    >
+                      <Pencil className="w-4 h-4" aria-hidden="true" /> Edit
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDetail(h)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 hover:bg-blue-50"
+                  >
+                    <Eye className="w-4 h-4" aria-hidden="true" /> View Details
+                  </button>
+                  {h.canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(h)}
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" /> Delete
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
 
           {/* Server-side numbered pagination */}
-          <div className="border-t border-slate-200 px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs text-slate-700">
+          <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs text-slate-700">
             <span>
               Showing <strong>{showFrom}–{showTo}</strong> of <strong>{total}</strong>
             </span>
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex items-center gap-2">
-                Rows per page
+                Per page
                 <select
                   value={pageSize}
                   onChange={(e) => {
@@ -824,13 +777,7 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
                 </select>
               </label>
               <nav className="inline-flex items-center gap-1" aria-label="Homework pages">
-                <button
-                  type="button"
-                  aria-label="Previous page"
-                  disabled={page <= 1 || busy}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
-                >
+                <button type="button" aria-label="Previous page" disabled={page <= 1 || busy} onClick={() => setPage((p) => Math.max(1, p - 1))} className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 {pageWindow(page, totalPages).map((n, i) =>
@@ -844,21 +791,13 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
                       aria-current={n === page ? 'page' : undefined}
                       disabled={busy}
                       onClick={() => setPage(n)}
-                      className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border text-xs font-semibold ${
-                        n === page ? 'bg-blue-700 border-blue-700 text-white' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border text-xs font-semibold ${n === page ? 'bg-[#184A9A] border-[#184A9A] text-white' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}
                     >
                       {n}
                     </button>
                   )
                 )}
-                <button
-                  type="button"
-                  aria-label="Next page"
-                  disabled={page >= totalPages || busy}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
-                >
+                <button type="button" aria-label="Next page" disabled={page >= totalPages || busy} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </nav>
@@ -866,6 +805,8 @@ export const HomeworkView: React.FC<Props> = ({ currentUser }) => {
           </div>
         </div>
       )}
+
+      <HomeworkDetailsDialog h={detail} onClose={() => setDetail(null)} showClass />
 
       {/* Create / edit modal */}
       {formOpen && (
