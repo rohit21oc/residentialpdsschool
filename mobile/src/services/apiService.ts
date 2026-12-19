@@ -651,16 +651,19 @@ class ApiService {
 
   /** One page of homework (server-side filter, search and pagination); the legacy full list stays for older screens. */
   public async getHomeworkPage(
-    p: { page: number; pageSize: number; when?: string; status?: string; search?: string; classId?: string },
+    p: { page: number; pageSize: number; when?: string; status?: string; search?: string; classId?: string; studentId?: string; subjectId?: string; section?: string },
     o: { fresh?: boolean } = {}
   ): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
     const qs = new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), when: p.when || 'CURRENT' });
     if (p.status) qs.set('status', p.status);
     if (p.search) qs.set('search', p.search);
     if (p.classId) qs.set('classId', p.classId);
+    if (p.section) qs.set('section', p.section);
+    if (p.subjectId) qs.set('subjectId', p.subjectId);
+    if (p.studentId) qs.set('studentId', p.studentId); // a parent's selected child (the server only honours their own)
     // First page may be re-used for a few seconds (re-opening the tab); refresh and later pages always hit the server.
     const res = await this.request<any>(`/api/homework?${qs.toString()}`, 'GET', undefined, {
-      skipCache: o.fresh || p.page > 1 || !!p.search,
+      skipCache: o.fresh || p.page > 1 || !!p.search || !!p.studentId,
       cacheTtlMs: 15000,
     });
     const ok = res.ok && res.data && Array.isArray(res.data.items);

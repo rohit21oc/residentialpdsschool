@@ -40,6 +40,22 @@ const SOURCES = {
   search: require('../../../assets/icons/search.png'),
   'door-open': require('../../../assets/icons/door-open.png'),
   history: require('../../../assets/icons/history.png'),
+  // Added for the homework screens (Lucide, rendered the same way as the rest).
+  calculator: require('../../../assets/icons/calculator.png'),
+  'flask-conical': require('../../../assets/icons/flask-conical.png'),
+  code: require('../../../assets/icons/code.png'),
+  pencil: require('../../../assets/icons/pencil.png'),
+  'trash-2': require('../../../assets/icons/trash-2.png'),
+  eye: require('../../../assets/icons/eye.png'),
+  paperclip: require('../../../assets/icons/paperclip.png'),
+  funnel: require('../../../assets/icons/funnel.png'),
+  'circle-check': require('../../../assets/icons/circle-check.png'),
+  archive: require('../../../assets/icons/archive.png'),
+  'ellipsis-vertical': require('../../../assets/icons/ellipsis-vertical.png'),
+  'chevron-down': require('../../../assets/icons/chevron-down.png'),
+  globe: require('../../../assets/icons/globe.png'),
+  languages: require('../../../assets/icons/languages.png'),
+  palette: require('../../../assets/icons/palette.png'),
 };
 
 export type IconName = keyof typeof SOURCES;

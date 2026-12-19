@@ -16,6 +16,8 @@ import {
   sortAndFilterHomework,
   mergeHomeworkPages,
   pageQueryForTab,
+  cardStatus,
+  subjectIconName,
   todayInIndia,
   validateHomeworkForm,
   HomeworkClassOption,
@@ -102,7 +104,17 @@ console.log('--- Homework: paging helpers ---');
 check('ADMIN role can assign homework on mobile (was missing)', canAssignHomework('ADMIN'));
 check('tab ALL = everything, no status', JSON.stringify(pageQueryForTab('ALL')) === JSON.stringify({ when: 'ALL', status: '' }));
 check('tab ACTIVE = current + ACTIVE', JSON.stringify(pageQueryForTab('ACTIVE')) === JSON.stringify({ when: 'CURRENT', status: 'ACTIVE' }));
-check('tab Archived = archive list', JSON.stringify(pageQueryForTab('COMPLETED')) === JSON.stringify({ when: 'ARCHIVED', status: '' }));
+check('tab Archived = the whole archive', JSON.stringify(pageQueryForTab('ARCHIVED')) === JSON.stringify({ when: 'ARCHIVED', status: '' }));
+check('tab Completed = due time reached (automatic)', JSON.stringify(pageQueryForTab('COMPLETED')) === JSON.stringify({ when: 'ALL', status: 'COMPLETED' }));
+check('tab Pending = open, due after today', JSON.stringify(pageQueryForTab('PENDING')) === JSON.stringify({ when: 'CURRENT', status: 'PENDING' }));
+check('tab Due Today', JSON.stringify(pageQueryForTab('DUE_TODAY')) === JSON.stringify({ when: 'CURRENT', status: 'DUE_TODAY' }));
+check('cardStatus: server state wins (Due Today / Completed / Archived by hand / Active)',
+  cardStatus({ state: 'DUE_TODAY', dueDate: '2026-12-19' } as any, '2026-12-19') === 'DUE_TODAY' &&
+  cardStatus({ state: 'ARCHIVED', completed: true, dueDate: '2026-12-18' } as any, '2026-12-19') === 'COMPLETED' &&
+  cardStatus({ state: 'ARCHIVED', archived: true, completed: false, dueDate: '2026-12-30' } as any, '2026-12-19') === 'ARCHIVED' &&
+  cardStatus({ state: 'ACTIVE', dueDate: '2026-12-25' } as any, '2026-12-19') === 'ACTIVE');
+check('cardStatus: older server without state falls back to the date', cardStatus({ dueDate: '2026-12-19' } as any, '2026-12-19') === 'DUE_TODAY' && cardStatus({ dueDate: '2026-12-18' } as any, '2026-12-19') === 'COMPLETED');
+check('subjectIconName picks by subject name', subjectIconName('Mathematics') === 'calculator' && subjectIconName('Computer Science') === 'code' && subjectIconName('Science') === 'flask-conical' && subjectIconName('Essay Writing') === 'pencil' && subjectIconName('Unknown') === 'book-open');
 const mkPage = (id: string) => ({ id, classId: 'c', className: 'C', section: 'A', subjectName: 'M', title: id, assignedDate: '2026-10-01', dueDate: '2026-10-02' });
 check('Load more appends without duplicates', mergeHomeworkPages([mkPage('a'), mkPage('b')], [mkPage('b'), mkPage('c')]).map((h) => h.id).join() === 'a,b,c');
 const screen = read('screens/HomeworkScreen.tsx');
