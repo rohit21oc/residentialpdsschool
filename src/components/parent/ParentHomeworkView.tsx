@@ -27,7 +27,9 @@ interface Props {
 
 const PAGE_SIZE = 20;
 
+// Active (open homework, newest first) opens first; All sits beside it.
 const TABS: { id: HomeworkTab; label: string }[] = [
+  { id: 'ACTIVE', label: 'Active' },
   { id: 'ALL', label: 'All' },
   { id: 'PENDING', label: 'Pending' },
   { id: 'DUE_TODAY', label: 'Due Today' },
@@ -38,6 +40,7 @@ const TABS: { id: HomeworkTab; label: string }[] = [
 /** The query string for one tab. Everything is decided by the server (India time, 5:00 PM rule). */
 const tabQuery = (tab: HomeworkTab): Record<string, string> => {
   switch (tab) {
+    case 'ACTIVE': return { when: 'CURRENT', status: 'ACTIVE' };
     case 'PENDING': return { when: 'CURRENT', status: 'PENDING' };
     case 'DUE_TODAY': return { when: 'CURRENT', status: 'DUE_TODAY' };
     case 'COMPLETED': return { when: 'ALL', status: 'COMPLETED' };
@@ -55,7 +58,7 @@ export const ParentHomeworkView: React.FC<Props> = ({ currentUser }) => {
   const isParent = currentUser.role === 'PARENT';
   const { children, activeChild, state: childState, reload, selectChild, switchError } = useParentChildren(currentUser);
 
-  const [tab, setTab] = useState<HomeworkTab>('ALL');
+  const [tab, setTab] = useState<HomeworkTab>('ACTIVE');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [subject, setSubject] = useState('');
@@ -163,6 +166,7 @@ export const ParentHomeworkView: React.FC<Props> = ({ currentUser }) => {
   const busy = childState === 'loading' || loadState === 'loading';
   const subjectList = useMemo(() => (Object.entries(subjects) as [string, string][]).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), [subjects]);
   const tabCounts: Partial<Record<HomeworkTab, number>> = {
+    ACTIVE: summary.active,
     ALL: summary.total,
     PENDING: summary.pending,
     DUE_TODAY: summary.dueToday,
@@ -246,7 +250,7 @@ export const ParentHomeworkView: React.FC<Props> = ({ currentUser }) => {
 
           {/* Statistics (from the server, so they follow the 5:00 PM India-time rule) */}
           <div className="grid grid-cols-3 gap-2.5">
-            <StatTile label="Total Homework" value={data ? summary.total ?? 0 : '–'} tone="blue" icon={<StatIcons.BookOpen className="w-5 h-5" />} active={tab === 'ALL'} onClick={() => setTab('ALL')} />
+            <StatTile label="Active Homework" value={data ? summary.active ?? 0 : '–'} tone="blue" icon={<StatIcons.BookOpen className="w-5 h-5" />} active={tab === 'ACTIVE'} onClick={() => setTab('ACTIVE')} />
             <StatTile label="Due Today" value={data ? summary.dueToday : '–'} tone="amber" icon={<StatIcons.CalendarClock className="w-5 h-5" />} active={tab === 'DUE_TODAY'} onClick={() => setTab('DUE_TODAY')} />
             <StatTile label="Completed" value={data ? summary.completed ?? 0 : '–'} tone="green" icon={<StatIcons.CheckCircle2 className="w-5 h-5" />} active={tab === 'COMPLETED'} onClick={() => setTab('COMPLETED')} />
           </div>
@@ -291,12 +295,14 @@ export const ParentHomeworkView: React.FC<Props> = ({ currentUser }) => {
           ) : items.length === 0 ? (
             <ParentStateBlock
               kind="empty"
-              title={search || subject ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned' : 'Nothing here'}
+              title={search || subject ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned' : tab === 'ACTIVE' ? 'No active homework' : 'Nothing here'}
               message={
                 search || subject
                   ? 'Clear the search or subject to see more.'
                   : tab === 'ALL'
                   ? `No homework has been posted for ${classSectionLabel(activeChild.className, activeChild.section)} yet.`
+                  : tab === 'ACTIVE'
+                  ? 'There is no homework to do right now. Past homework is under All, Completed and Archived.'
                   : tab === 'COMPLETED' || tab === 'ARCHIVED'
                   ? 'Homework moves here automatically at 5:00 PM on its due date and stays for 30 days.'
                   : 'No homework in this list right now.'
@@ -324,7 +330,7 @@ export const ParentHomeworkView: React.FC<Props> = ({ currentUser }) => {
                             <UserIcon className="w-3.5 h-3.5" aria-hidden="true" /> {h.teacherName}
                           </p>
                         )}
-                        <div className="mt-1.5"><DateLine h={h} /></div>
+                        <div className="mt-1.5"><DateLine h={h} stacked /></div>
                         {h.attachmentName && <div className="mt-1.5"><AttachmentChip h={h} /></div>}
                         {isParent && (
                           <p className="mt-2 text-xs font-semibold text-center rounded-lg bg-blue-50 text-[#184A9A] py-1.5">For: {activeChild.name}</p>

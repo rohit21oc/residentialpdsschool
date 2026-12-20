@@ -35,7 +35,9 @@ import {
   TabChips,
 } from '../../components/homework/HomeworkParts';
 
+// Active (open homework, newest first) opens first; All sits beside it.
 const TABS: { id: HomeworkTab; label: string }[] = [
+  { id: 'ACTIVE', label: 'Active' },
   { id: 'ALL', label: 'All' },
   { id: 'PENDING', label: 'Pending' },
   { id: 'DUE_TODAY', label: 'Due Today' },
@@ -62,7 +64,7 @@ export const ParentHomeworkScreen: React.FC<Props> = ({ onBack, user }) => {
   const isStudent = chrome.variant === 'student';
   const { children, activeChild, status: childStatus, selectChild, switchError, reload } = useParentChildren();
 
-  const [tab, setTab] = useState<HomeworkTab>('ALL');
+  const [tab, setTab] = useState<HomeworkTab>('ACTIVE');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [subject, setSubject] = useState('');
@@ -205,7 +207,7 @@ export const ParentHomeworkScreen: React.FC<Props> = ({ onBack, user }) => {
 
         {/* Statistics (from the server, so they follow the 5:00 PM India-time rule) */}
         <View style={s.statRow}>
-          <StatTile label="Total Homework" value={summary.total ?? 0} accent={ROYAL} bg="#EAF0FC" icon="book-open" active={tab === 'ALL'} onPress={() => { setTab('ALL'); }} />
+          <StatTile label="Active Homework" value={summary.active ?? 0} accent={ROYAL} bg="#EAF0FC" icon="book-open" active={tab === 'ACTIVE'} onPress={() => setTab('ACTIVE')} />
           <StatTile label="Due Today" value={summary.dueToday} accent={GOLD} bg="#FFF1D6" icon="clock" active={tab === 'DUE_TODAY'} onPress={() => setTab('DUE_TODAY')} />
           <StatTile label="Completed" value={summary.completed ?? 0} accent="#12B76A" bg="#E8F8EE" icon="check" active={tab === 'COMPLETED'} onPress={() => setTab('COMPLETED')} />
         </View>
@@ -244,12 +246,14 @@ export const ParentHomeworkScreen: React.FC<Props> = ({ onBack, user }) => {
           <StateBlock
             kind="empty"
             icon="book-open"
-            title={search || subject ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned' : 'Nothing here'}
+            title={search || subject ? 'No homework matches your search' : tab === 'ALL' ? 'No homework assigned' : tab === 'ACTIVE' ? 'No active homework' : 'Nothing here'}
             message={
               search || subject
                 ? 'Clear the search or subject to see more.'
                 : tab === 'ALL'
                 ? `No homework has been posted for ${classSectionLabel(activeChild.className, activeChild.section)} yet.`
+                : tab === 'ACTIVE'
+                ? 'There is no homework to do right now. Past homework is under All, Completed and Archived.'
                 : tab === 'COMPLETED' || tab === 'ARCHIVED'
                 ? 'Homework moves here automatically at 5:00 PM on its due date and stays for 30 days.'
                 : 'No homework in this list right now.'
@@ -278,7 +282,7 @@ export const ParentHomeworkScreen: React.FC<Props> = ({ onBack, user }) => {
                       <Text style={s.teacher}>{h.teacherName}</Text>
                     </View>
                   )}
-                  <DateRow h={h} />
+                  <DateRow h={h} stacked />
                   <AttachmentRow h={h} />
                   {!isStudent && <View style={s.forBar}><Text style={s.forText}>For: {activeChild.name}</Text></View>}
                   {st === 'COMPLETED' && (

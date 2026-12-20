@@ -97,13 +97,14 @@ export const TabChips: React.FC<{
   </ScrollView>
 );
 
-export const DateRow: React.FC<{ h: Pick<HomeworkItem, 'assignedDate' | 'dueDate'> }> = ({ h }) => (
-  <View style={s.dateRow}>
+/** `stacked` (parent / student screens): the due date goes on its own line below the assigned date. */
+export const DateRow: React.FC<{ h: Pick<HomeworkItem, 'assignedDate' | 'dueDate'>; stacked?: boolean }> = ({ h, stacked }) => (
+  <View style={stacked ? s.dateColumn : s.dateRow}>
     <View style={s.dateItem}>
       <Icon name="calendar" size={13} color="#667085" />
       <Text style={s.dateText}>Assigned: {formatDisplayDate(h.assignedDate)}</Text>
     </View>
-    <Text style={s.dateSep}>|</Text>
+    {!stacked && <Text style={s.dateSep}>|</Text>}
     <View style={s.dateItem}>
       <Icon name="calendar" size={13} color="#C01B1B" />
       <Text style={[s.dateText, { color: '#C01B1B', fontWeight: '700' }]}>Due: {formatDisplayDate(h.dueDate)}</Text>
@@ -197,6 +198,7 @@ const s = StyleSheet.create({
   tabText: { fontSize: 14, fontWeight: '700', color: '#142440' },
   tabTextOn: { color: '#FFFFFF' },
   dateRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  dateColumn: { flexDirection: 'column', alignItems: 'flex-start', gap: 4 },
   dateItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dateText: { fontSize: 12, color: '#344054' },
   dateSep: { color: '#D0D5DD', fontSize: 12 },
