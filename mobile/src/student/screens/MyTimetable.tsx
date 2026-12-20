@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
@@ -6,7 +6,8 @@ import { Card, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
 import { useChildData, useParentChildren, NoActiveChild } from '../../parent/ParentChildContext';
 import { ChoiceRow, ParentHeader, Screen, SkeletonList, SPACE, StateBlock } from '../../parent/ui';
-import { classLabel, classSectionLabel, timetableForChild, todayWeekDay, WEEK_DAYS, WeekDay } from '../../utils/parentRules';
+import { classLabel, classSectionLabel, timetableForChild } from '../../utils/parentRules';
+import { useWorkingDayTabs } from '../../hooks/useWorkingDayTabs';
 import { DayScheduleRows } from '../../components/timetable/DayScheduleRows';
 import { buildDaySchedule, periodsFromSlots } from '../../utils/timetableRules';
 import type { TimetablePeriod, TimetableSlot } from '../../types';
@@ -21,9 +22,6 @@ const nowMinutesIst = () => {
 export const MyTimetable: React.FC = () => {
   const { activeChild } = useParentChildren();
   const { schoolSession } = useStudentPortal();
-  const today = todayWeekDay();
-  const [day, setDay] = useState<WeekDay>(today || 'Monday');
-
   // Slots and the period list configured in the Web ERP travel together: names, order, breaks come from the ERP.
   const slots = useChildData<{ slots: TimetableSlot[]; periods: TimetablePeriod[] }>(async (c, { fresh }) => {
     const [r, p] = await Promise.all([
@@ -34,13 +32,16 @@ export const MyTimetable: React.FC = () => {
   }, schoolSession || '');
 
   const week = useMemo(() => (activeChild && slots.data ? timetableForChild(slots.data.slots as any[], activeChild, schoolSession) : null), [slots.data, activeChild?.id, schoolSession]);
+  // Day tabs follow School Settings -> School Working Days; weekly offs get no tab.
+  const slotDayNames = useMemo(() => (week?.days || []).filter((d) => d.slots.length > 0).map((d) => d.day as string), [week]);
+  const { days: workingDays, day, setDay, today, reload: reloadWorkingDays } = useWorkingDayTabs(slotDayNames);
   const daySlots = (week?.days.find((d) => d.day === day)?.slots || []) as TimetableSlot[];
   const periods = slots.data && slots.data.periods.length > 0 ? slots.data.periods : periodsFromSlots(slots.data?.slots || []);
   const rows = buildDaySchedule(periods, daySlots);
   const nowMin = day === today ? nowMinutesIst() : null;
 
   return (
-    <Screen header={<ParentHeader title="Class Timetable" />} refreshing={slots.refreshing} onRefresh={slots.refresh}>
+    <Screen header={<ParentHeader title="Class Timetable" />} refreshing={slots.refreshing} onRefresh={() => { void reloadWorkingDays(); slots.refresh(); }}>
       {!activeChild ? (
         <NoActiveChild />
       ) : (
@@ -72,7 +73,7 @@ export const MyTimetable: React.FC = () => {
             <StateBlock kind="empty" icon="calendar" title="No timetable published yet" message={`The school has not published periods for ${classSectionLabel(activeChild.className, activeChild.section)}.`} />
           ) : (
             <>
-              <ChoiceRow label="Day" options={WEEK_DAYS.map((d) => ({ value: d, label: d === today ? `${d.slice(0, 3)} · Today` : d.slice(0, 3) }))} value={day} onChange={(v) => setDay(v as WeekDay)} />
+              <ChoiceRow label="Day" options={workingDays.map((d) => ({ value: d, label: d === today ? `${d.slice(0, 3)} · Today` : d.slice(0, 3) }))} value={day} onChange={(v) => setDay(v)} />
               {daySlots.length === 0 ? (
                 <Card gap={0}>
                   <CardMessage text={`No periods on ${day}.`} />
