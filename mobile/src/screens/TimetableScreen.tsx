@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { buildDaySchedule, groupSlotsByClassSection, periodsFromSlots } from '..
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { useWorkingDayTabs } from '../hooks/useWorkingDayTabs';
 import type { ClassItem } from '../types';
 
 interface TimetableScreenProps {
@@ -24,25 +25,23 @@ interface TimetableScreenProps {
   onOpenProfile?: () => void;
 }
 
-const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
 export const TimetableScreen: React.FC<TimetableScreenProps> = ({
   user,
   onBack,
   onOpenMenu,
   onOpenProfile,
 }) => {
-  // Determine today's day of week
-  const todayIndex = new Date().getDay(); // 0 is Sun, 1 is Mon...
-  const initialDay = todayIndex >= 1 && todayIndex <= 6 ? DAYS_OF_WEEK[todayIndex - 1] : 'Monday';
-
-  const [selectedDay, setSelectedDay] = useState(initialDay);
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   // Periods exactly as configured in the Web ERP (Assembly, Period 1..N, Recess/Lunch ...), in the web's order.
   const [periods, setPeriods] = useState<TimetablePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Day tabs follow School Settings -> School Working Days (weekly offs get no tab), same as the website.
+  const slotDayNames = useMemo(() => Array.from(new Set(slots.map((sl) => (sl.dayOfWeek || '').trim()).filter(Boolean))), [slots]);
+  const { days: workingDays, day: selectedDay, setDay: setSelectedDay, today: todayName, reload: reloadWorkingDays } = useWorkingDayTabs(slotDayNames);
+  const initialDay = todayName;
 
   const isTeacher = user.role === 'TEACHER';
   const isStudent = user.role === 'STUDENT';
@@ -104,6 +103,7 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
 
   const handleRefresh = () => {
     setRefreshing(true);
+    void reloadWorkingDays();
     loadTimetable(true);
   };
 
@@ -206,7 +206,7 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
         {/* Day Selector Pill Bar */}
         <View style={styles.daySelectorContainer}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayPillsRow}>
-            {DAYS_OF_WEEK.map((day) => {
+            {workingDays.map((day) => {
               const isSelected = selectedDay === day;
               const isToday = day === initialDay;
 

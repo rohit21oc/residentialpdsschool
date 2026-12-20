@@ -264,7 +264,9 @@ export function ledgerState(l: LedgerLike, now: Date = new Date()): LedgerState 
 // Timetable, homework, calendar
 // ---------------------------------------------------------------------------
 
-export const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+/** Monday-first. Sunday is included so a school that works on Sunday still gets its timetable; the screens
+ * show only the days ticked in School Working Days. */
+export const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
 
 const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
@@ -320,10 +322,10 @@ export function timetableForChild(slots: SlotLike[] | null | undefined, child: C
   return { days, slotCount: mine.length };
 }
 
-/** Today's weekday in Asia/Kolkata, or null on Sunday. */
+/** Today's weekday in Asia/Kolkata. */
 export function todayWeekDay(now: Date = new Date()): WeekDay | null {
   const d = new Date(`${kolkataDate(now)}T00:00:00Z`).getUTCDay();
-  return d >= 1 && d <= 6 ? WEEK_DAYS[d - 1] : null;
+  return d === 0 ? 'Sunday' : WEEK_DAYS[d - 1] ?? null;
 }
 
 export function roomLabel(r?: string): string {

@@ -20,6 +20,9 @@ interface Props {
   load: () => Promise<CalendarSource>;
   /** Staff calendars: show absent and unmarked working days as a one-day salary cut. */
   salaryCut?: boolean;
+  /** Optional controlled month ("YYYY-MM"), so a screen can keep its own summary on the same month. */
+  monthKey?: string;
+  onMonthChange?: (monthKey: string) => void;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -38,9 +41,10 @@ const KIND_STYLE: Record<DayKind, { bg: string; fg: string; label: string }> = {
 
 const todayIsoIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().substring(0, 10);
 
-export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load, salaryCut = false }) => {
+export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load, salaryCut = false, monthKey, onMonthChange }) => {
   const today = todayIsoIST();
-  const [cursor, setCursor] = useState({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 });
+  const [ownCursor, setCursor] = useState({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 });
+  const cursor = monthKey && /^\d{4}-\d{2}$/.test(monthKey) ? { year: Number(monthKey.slice(0, 4)), month: Number(monthKey.slice(5, 7)) - 1 } : ownCursor;
   const [source, setSource] = useState<CalendarSource | null>(null);
   const [workingDays, setWorkingDays] = useState<string[] | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -81,7 +85,9 @@ export const AttendanceCalendar: React.FC<Props> = ({ title = 'Attendance', load
 
   const go = (delta: number) => {
     setSelected(null);
-    setCursor((c) => shiftMonth(c.year, c.month, delta));
+    const next = shiftMonth(cursor.year, cursor.month, delta);
+    setCursor(next);
+    onMonthChange?.(`${next.year}-${String(next.month + 1).padStart(2, '0')}`);
   };
 
   const t = model.totals;

@@ -1,14 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
-import { Icon } from '../../components/teacher-home/Icon';
 import { Card, SectionHeading, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
 import { LeavePanel } from '../../components/LeavePanel';
+import { AttendanceCalendar } from '../../components/AttendanceCalendar';
 import { useChildData, useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { Banner, Figure, ParentHeader, Pill, Screen, SkeletonList, SPACE, StateBlock, Tone } from '../ui';
-import { formatDisplayDate, formatMonthLabel, kolkataDate, shiftMonth, summarizeAttendance, DayStatus } from '../../utils/parentRules';
+import { formatDisplayDate, formatMonthLabel, kolkataDate, summarizeAttendance, DayStatus } from '../../utils/parentRules';
 
 const STATUS_UI: Record<DayStatus, { label: string; tone: Tone }> = {
   PRESENT: { label: 'Present', tone: 'success' },
@@ -22,6 +22,8 @@ export const ParentAttendanceScreen: React.FC<{ onOpenChildren: () => void }> = 
   const { activeChild } = useParentChildren();
   const thisMonth = kolkataDate().substring(0, 7);
   const [month, setMonth] = useState(thisMonth);
+  // Bumped after a leave is applied / on pull-to-refresh so the calendar reloads.
+  const [calKey, setCalKey] = useState(0);
 
   // One request for the child; month and overall summaries are derived locally.
   const records = useChildData(async (c, o) => {
@@ -29,11 +31,15 @@ export const ParentAttendanceScreen: React.FC<{ onOpenChildren: () => void }> = 
     return { ok: r.ok, status: r.status, error: r.error, data: r.data };
   });
 
+  // Monthly calendar: attendance, approved leave, holidays and weekly offs (School Settings -> School Working Days).
+  const childId = activeChild?.id;
+  const loadCalendar = useCallback(() => apiService.getStudentCalendar(String(childId || '')), [childId]);
+
   const monthly = useMemo(() => (activeChild && records.data ? summarizeAttendance(records.data, activeChild.id, month) : null), [records.data, activeChild?.id, month]);
   const overall = useMemo(() => (activeChild && records.data ? summarizeAttendance(records.data, activeChild.id) : null), [records.data, activeChild?.id]);
 
   return (
-    <Screen header={<ParentHeader title="Attendance" child={activeChild} onPressChild={onOpenChildren} />} refreshing={records.refreshing} onRefresh={records.refresh}>
+    <Screen header={<ParentHeader title="Attendance" child={activeChild} onPressChild={onOpenChildren} />} refreshing={records.refreshing} onRefresh={() => { setCalKey((k) => k + 1); records.refresh(); }}>
       {!activeChild ? (
         <NoActiveChild />
       ) : records.state === 'error' && !records.data ? (
@@ -45,27 +51,16 @@ export const ParentAttendanceScreen: React.FC<{ onOpenChildren: () => void }> = 
           {records.state === 'error' && <Banner text="Could not refresh. Showing the last loaded records." onRetry={records.refresh} />}
 
           {/* Apply leave for the child; the school approves it and the days show as Leave. */}
-          <LeavePanel key={activeChild.id} kind="student" subjectId={activeChild.id} subjectName={activeChild.name} onChanged={records.refresh} />
+          <LeavePanel key={activeChild.id} kind="student" subjectId={activeChild.id} subjectName={activeChild.name} onChanged={() => { setCalKey((k) => k + 1); records.refresh(); }} />
 
-          {/* Month chooser */}
-          <View style={styles.monthBar}>
-            <TouchableOpacity style={styles.monthBtn} onPress={() => setMonth((m) => shiftMonth(m, -1))} accessibilityRole="button" accessibilityLabel="Previous month">
-              <Icon name="chevron-left" size={20} color={TH.navy} />
-            </TouchableOpacity>
-            <T style={styles.monthLabel}>{formatMonthLabel(month)}</T>
-            <TouchableOpacity
-              style={[styles.monthBtn, month >= thisMonth && styles.monthBtnDisabled]}
-              onPress={() => setMonth((m) => shiftMonth(m, 1))}
-              disabled={month >= thisMonth}
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-              accessibilityState={{ disabled: month >= thisMonth }}
-            >
-              <View style={{ transform: [{ rotate: '180deg' }] }}>
-                <Icon name="chevron-left" size={20} color={month >= thisMonth ? TH.border : TH.navy} />
-              </View>
-            </TouchableOpacity>
-          </View>
+          {/* Month calendar; its arrows also move the summary and daily record below to the same month. */}
+          <AttendanceCalendar
+            key={`${activeChild.id}-${calKey}`}
+            title="Attendance calendar"
+            load={loadCalendar}
+            monthKey={month}
+            onMonthChange={setMonth}
+          />
 
           {monthly && (
             <Card gap={SPACE.md}>
@@ -119,10 +114,6 @@ export const ParentAttendanceScreen: React.FC<{ onOpenChildren: () => void }> = 
 };
 
 const styles = StyleSheet.create({
-  monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.sm },
-  monthBtn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: TH.surface, borderWidth: 1, borderColor: TH.border },
-  monthBtnDisabled: { opacity: 0.5 },
-  monthLabel: { flex: 1, textAlign: 'center', fontFamily: FONT.semibold, fontSize: 16, color: TH.navy },
   headline: { gap: 2 },
   percent: { fontFamily: FONT.bold, fontSize: 32, color: TH.navy },
   percentLabel: { fontFamily: FONT.regular, fontSize: 13, color: TH.muted },
