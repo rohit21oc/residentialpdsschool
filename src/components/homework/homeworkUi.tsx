@@ -134,13 +134,13 @@ export const AttachmentChip: React.FC<{ h: Homework }> = ({ h }) => {
   );
 };
 
-export const DateLine: React.FC<{ h: Homework }> = ({ h }) => (
-  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700">
+export const DateLine: React.FC<{ h: Homework; /** Parent / student screens: the due date goes on its own line below. */ stacked?: boolean }> = ({ h, stacked }) => (
+  <div className={stacked ? 'flex flex-col items-start gap-y-1 text-xs text-slate-700' : 'flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700'}>
     <span className="inline-flex items-center gap-1.5">
       <CalendarClock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
       Assigned: {formatDisplayDate(h.assignedDate)}
     </span>
-    <span className="text-slate-300" aria-hidden="true">|</span>
+    {!stacked && <span className="text-slate-300" aria-hidden="true">|</span>}
     <span className="inline-flex items-center gap-1.5 text-rose-700 font-semibold">
       <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
       Due: {formatDisplayDate(h.dueDate)}
