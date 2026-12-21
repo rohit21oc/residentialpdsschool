@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { ensureQueryIndexes as ensureQueryIndexesRoutine } from '../db/queryIndexes.ts';
 import path from 'path';
+import { resolveConfinedStoragePath } from '../services/localFileGuard.ts';
 import mongoose from 'mongoose';
 
 // Configure Mongoose globally to fail fast and never hang with buffer timeouts
@@ -373,31 +374,24 @@ class PersistentStorageManager {
       // ignore
     }
 
-    // 4. Check local filesystem storage (e.g. data/storage/, public/, etc.)
+    // 4. Local disk, confined to data/storage and public. The key is request input: it must never reach the app
+    // root, .env, data/*.json (account records) or source files.
     try {
-      const fs = await import('fs');
-      const path = await import('path');
-      const possiblePaths = [
-        path.resolve(process.cwd(), sanitizedKey),
-        path.resolve(process.cwd(), 'data/storage', sanitizedKey),
-        path.resolve(process.cwd(), 'data', sanitizedKey),
-        path.resolve(process.cwd(), 'public', sanitizedKey),
-      ];
-      for (const p of possiblePaths) {
-        if (fs.existsSync(p)) {
-          const stat = fs.statSync(p);
-          if (stat.isFile() && stat.size > 0) {
-            const data = fs.readFileSync(p);
-            let contentType = 'application/octet-stream';
-            if (p.toLowerCase().endsWith('.png')) contentType = 'image/png';
-            else if (p.toLowerCase().endsWith('.jpg') || p.toLowerCase().endsWith('.jpeg')) contentType = 'image/jpeg';
-            else if (p.toLowerCase().endsWith('.webp')) contentType = 'image/webp';
-            else if (p.toLowerCase().endsWith('.pdf')) contentType = 'application/pdf';
-            else if (p.toLowerCase().endsWith('.svg')) contentType = 'image/svg+xml';
-            const result = { data, contentType };
-            this.inMemoryCache.set(sanitizedKey, result);
-            return result;
-          }
+      const p = resolveConfinedStoragePath(sanitizedKey);
+      if (p) {
+        const stat = fs.statSync(p);
+        if (stat.isFile() && stat.size > 0) {
+          const data = fs.readFileSync(p);
+          let contentType = 'application/octet-stream';
+          const lower = p.toLowerCase();
+          if (lower.endsWith('.png')) contentType = 'image/png';
+          else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) contentType = 'image/jpeg';
+          else if (lower.endsWith('.webp')) contentType = 'image/webp';
+          else if (lower.endsWith('.pdf')) contentType = 'application/pdf';
+          else if (lower.endsWith('.svg')) contentType = 'image/svg+xml';
+          const result = { data, contentType };
+          this.inMemoryCache.set(sanitizedKey, result);
+          return result;
         }
       }
     } catch {

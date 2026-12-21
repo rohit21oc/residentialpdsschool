@@ -445,9 +445,9 @@ class SchoolApiService {
         // 16. Study Materials
         fetch(getApiUrl('/api/study-materials')).then(async (r) => (r.ok ? r.json() : null)),
         // 17. Hostels
-        fetch(getApiUrl('/api/hostels')).then(async (r) => (r.ok ? r.json() : null)),
+        authed('/api/hostels'),
         // 18. Transport
-        fetch(getApiUrl('/api/transport')).then(async (r) => (r.ok ? r.json() : null)),
+        authed('/api/transport'),
         // 19. Class Fee Configurations
         fetch(getApiUrl('/api/fee-configurations')).then(async (r) => (r.ok ? r.json() : null)),
         // 20. Transport Slabs
@@ -1208,7 +1208,7 @@ class SchoolApiService {
 
   public async syncTransport(): Promise<void> {
     try {
-      const res = await fetch(getApiUrl('/api/transport'));
+      const res = await fetch(getApiUrl('/api/transport'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.vehicles)) this.cache.vehicles = data.vehicles;

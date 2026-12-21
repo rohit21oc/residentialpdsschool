@@ -28,6 +28,9 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { PUBLIC_DEFAULT_JWT_SECRET, resolveJwtSecret, isProductionRuntime, timingSafeEqualStr } from './server/services/secretPolicy.ts';
+import { databaseOfflineHandler, finalErrorHandler } from './server/services/errorHandlers.ts';
+import { familyStudentScope, scopeHostelPayload } from './server/services/hostelScope.ts';
 import mongoose from 'mongoose';
 import { isDeepStrictEqual } from 'node:util';
 mongoose.set('bufferCommands', false);
@@ -804,14 +807,17 @@ export type AuthEntityMatch =
   | { type: 'STUDENT'; entity: Student & { passwordHash?: string; failedLoginAttempts?: number; lockoutUntil?: number; passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole }
   | { type: 'PARENT'; entity: InternalParentAccount & { passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole };
 
-const JWT_SECRET = process.env.JWT_SECRET || 'residential_pds_sheohar_jwt_production_secret_key_2026';
-if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
-  // The fallback above is public (it is in the repository), so anyone could sign a valid admin token with it.
-  console.error('[SECURITY] JWT_SECRET is not set in production. Sign-in tokens can be forged until you set a long random JWT_SECRET in the server environment.');
+const PRODUCTION_RUNTIME = isProductionRuntime(process.env, typeof __filename !== 'undefined' ? __filename : '');
+const jwtSecretChoice = resolveJwtSecret(process.env, PRODUCTION_RUNTIME);
+const JWT_SECRET = jwtSecretChoice.secret;
+if (jwtSecretChoice.warning) {
+  // The development default is public (it is in the repository): it is never used to sign production tokens.
+  console.error(`[SECURITY] ${jwtSecretChoice.warning}`);
 }
-configureIdCardQrSecret({ qrSecret: process.env.ID_CARD_QR_SECRET, jwtSecret: JWT_SECRET });
-if (!process.env.ID_CARD_QR_SECRET && !process.env.JWT_SECRET) {
-  console.warn('[IdCardQr] Neither ID_CARD_QR_SECRET nor JWT_SECRET is set. Set ID_CARD_QR_SECRET in production so ID card QR codes cannot be forged.');
+// ID card QR codes keep deriving from the configured JWT_SECRET (or the same default as before) so printed cards stay valid.
+configureIdCardQrSecret({ qrSecret: process.env.ID_CARD_QR_SECRET, jwtSecret: String(process.env.JWT_SECRET || '').trim() || PUBLIC_DEFAULT_JWT_SECRET });
+if (!process.env.ID_CARD_QR_SECRET) {
+  console.warn('[IdCardQr] ID_CARD_QR_SECRET is not set. Set it in production so ID card QR codes cannot be forged (changing it later invalidates printed cards).');
 }
 
 export function createAuthToken(
@@ -2193,6 +2199,19 @@ async function startServer() {
   });
 
 
+  // Baseline security headers (no CSP here: it would need a review of every page's scripts and styles).
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // Pages must not be framed by other sites. API responses (PDF previews) are left to their own routes.
+    if (!req.path.startsWith('/api/')) res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    if (PRODUCTION_RUNTIME && (req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https')) {
+      res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+    }
+    next();
+  });
+
   // Production-grade CORS middleware - MUST execute FIRST before body parsing or routes
   app.use((req, res, next) => {
     const origin = req.headers.origin;
@@ -2277,6 +2296,10 @@ async function startServer() {
   // Must be registered BEFORE express.json() so the raw body is captured.
   app.use('/api/payments/phonepe/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 
+  // Unauthenticated endpoints only ever take small JSON bodies. Capped before the large general parser below.
+  const SMALL_BODY_PATHS = ['/api/auth/login', '/api/auth/forgot-password', '/api/auth/reset-password', '/api/auth/verify-reset-token', '/api/public/enquiry', '/api/public/callback', '/api/sms/webhook'];
+  app.use(SMALL_BODY_PATHS, express.json({ limit: '100kb' }), express.urlencoded({ extended: true, limit: '100kb' }));
+
   app.use(express.json({ limit: '50mb' }));
 
   // ---- Search engines (SEO) ----
@@ -2360,16 +2383,27 @@ async function startServer() {
   // REAL-TIME SERVER-SENT EVENTS & POLLING API
   // ==========================================
   app.get('/api/realtime/events', (req: Request, res: Response) => {
+    // Bound the number of open streams so a flood of connections cannot exhaust the server.
+    if (sseClients.size >= 2000) {
+      res.setHeader('Retry-After', '10');
+      return res.status(503).json({ success: false, error: 'Too many live connections. Please try again shortly.' });
+    }
     const origin = req.headers.origin;
-    const matchedOrigin = origin || 'https://residentialpdsschool.in';
-    res.writeHead(200, {
+    const sseHeaders: Record<string, string> = {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
-      'Access-Control-Allow-Origin': matchedOrigin,
-      'Access-Control-Allow-Credentials': 'true',
-    });
+    };
+    // Same origin rule as the rest of the API: only known site origins get CORS headers (no reflected origin).
+    if (!origin) {
+      sseHeaders['Access-Control-Allow-Origin'] = 'https://residentialpdsschool.in';
+      sseHeaders['Access-Control-Allow-Credentials'] = 'true';
+    } else if (isAllowedOrigin(origin)) {
+      sseHeaders['Access-Control-Allow-Origin'] = origin;
+      sseHeaders['Access-Control-Allow-Credentials'] = 'true';
+    }
+    res.writeHead(200, sseHeaders);
 
     const clientId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const client: SseClient = {
@@ -2506,7 +2540,7 @@ async function startServer() {
 
     if (!session) {
       try {
-        const decoded = jwt.verify(token, JWT_SECRET) as any;
+        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as any;
         if (decoded && decoded.userId && decoded.role) {
           session = {
             token,
@@ -4549,6 +4583,8 @@ async function startServer() {
   const forgotPasswordRateLimits = new Map<string, { count: number; firstAttempt: number }>();
   // At most 20 reset requests per IP per hour, whatever the account typed.
   const forgotPasswordIpLimiter = new AttemptLimiter(20, 60 * 60 * 1000);
+  // At most 10 reset emails per account per hour from anywhere, so one person's inbox cannot be flooded.
+  const forgotPasswordAccountLimiter = new AttemptLimiter(10, 60 * 60 * 1000);
   // Wrong current-password attempts on change-password: 5 per 15 minutes per account.
   const changePasswordLimiter = new AttemptLimiter(5, 15 * 60 * 1000);
   // Reset-token submissions per IP (guessing protection): 30 per 15 minutes.
@@ -4572,13 +4608,18 @@ async function startServer() {
       });
     }
 
-    const clientIp = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip').split(',')[0].trim();
+    const clientIp = requestIp(req);
     const rateLimitKey = `${clientIp}_${cleanInput}`;
     const ipWait = forgotPasswordIpLimiter.blockedFor(clientIp);
     if (ipWait > 0) {
       return res.status(429).json({ success: false, error: `Too many requests. Please try again in ${Math.ceil(ipWait / 60)} minute(s).` });
     }
     forgotPasswordIpLimiter.hit(clientIp);
+    const accountKey = cleanInput.slice(0, 200);
+    if (forgotPasswordAccountLimiter.blockedFor(accountKey) > 0) {
+      return res.status(429).json({ success: false, error: 'Too many password reset requests for this account. Please try again later.' });
+    }
+    forgotPasswordAccountLimiter.hit(accountKey);
     const now = Date.now();
     const existingLimit = forgotPasswordRateLimits.get(rateLimitKey);
 
@@ -4881,6 +4922,12 @@ async function startServer() {
       return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
     }
 
+    const verifyIp = requestIp(req);
+    if (resetPasswordIpLimiter.blockedFor(verifyIp) > 0) {
+      return res.status(429).json({ valid: false, error: 'Too many attempts. Please wait a few minutes and try again.' });
+    }
+    resetPasswordIpLimiter.hit(verifyIp);
+
     const resolved = await findAuthEntityByResetTokenAsync(cleanToken);
     if (!resolved) {
       return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
@@ -4933,7 +4980,7 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Reset token and new password are required.' });
     }
 
-    const resetIp = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip').split(',')[0].trim();
+    const resetIp = requestIp(req);
     if (resetPasswordIpLimiter.blockedFor(resetIp) > 0) {
       return res.status(429).json({ success: false, error: 'Too many attempts. Please wait a few minutes and try again.' });
     }
@@ -5267,7 +5314,10 @@ async function startServer() {
       const shouldSend = req.method === 'POST' || req.query.sendTest === 'true';
 
       if (shouldSend) {
-        const targetTo = String(req.body?.to || req.query.to || process.env.BREVO_SENDER_EMAIL || 'admin@residentialpdspublicschool.onrender.com').trim();
+        const targetTo = String(req.body?.to || req.query.to || process.env.BREVO_SENDER_EMAIL || 'admin@residentialpdspublicschool.onrender.com').trim().slice(0, 254);
+        if (!/^[^\s@<>"'&]+@[^\s@<>"'&]+\.[^\s@<>"'&]+$/.test(targetTo)) {
+          return res.status(400).json({ success: false, error: 'A valid recipient email address is required.' });
+        }
         const startSend = Date.now();
         const sendResult = await emailService.sendEmail({
           to: targetTo,
@@ -5307,8 +5357,9 @@ async function startServer() {
     }
   };
 
-  app.all('/api/auth/email-diagnostic', handleEmailDiagnostic);
-  app.all('/api/auth/smtp-diagnostic', handleEmailDiagnostic);
+  // Administrators only: it reveals the mail configuration and can send mail from the school account.
+  app.all('/api/auth/email-diagnostic', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN']), handleEmailDiagnostic);
+  app.all('/api/auth/smtp-diagnostic', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN']), handleEmailDiagnostic);
 
   // Auth: Change Password (for authenticated users)
   app.post('/api/auth/change-password', requireAuth, async (req: Request, res: Response) => {
@@ -6780,7 +6831,7 @@ async function startServer() {
   // =========================================================================
 
   // 1. Get all registered permission definitions and module groupings
-  app.get('/api/rbac/permissions', (req: Request, res: Response) => {
+  app.get('/api/rbac/permissions', requireAuth, (req: Request, res: Response) => {
     res.json({
       success: true,
       modules: PERMISSION_MODULE_GROUPS,
@@ -6790,7 +6841,7 @@ async function startServer() {
   });
 
   // 2. Get all 12 roles with default & customized permissions
-  app.get('/api/rbac/roles', (req: Request, res: Response) => {
+  app.get('/api/rbac/roles', requireAuth, (req: Request, res: Response) => {
     const rolesList = (Object.keys(ROLE_HIERARCHY) as UserRole[]).map((r) => ({
       role: r,
       label: ROLE_LABELS[r] || r,
@@ -17224,7 +17275,7 @@ async function startServer() {
 
   app.get('/api/payslips/download', (req: Request, res: Response) => {
     try {
-      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; rid?: string };
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET, { algorithms: ['HS256'] }) as { typ?: string; rid?: string };
       if (decoded.typ !== 'payslip' || !decoded.rid) throw new Error('bad token');
       const record = staffPayroll.find((p) => p.id === decoded.rid);
       if (!record || record.paymentStatus !== 'PAID') return res.status(404).json({ success: false, error: 'Payslip not available.' });
@@ -17255,7 +17306,7 @@ async function startServer() {
   app.get('/api/forms/download', async (req: Request, res: Response) => {
     let kind: 'student' | 'staff';
     try {
-      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; kind?: string };
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET, { algorithms: ['HS256'] }) as { typ?: string; kind?: string };
       if (decoded.typ !== 'blank-form' || (decoded.kind !== 'student' && decoded.kind !== 'staff')) throw new Error('bad token');
       kind = decoded.kind;
     } catch {
@@ -21168,7 +21219,7 @@ async function startServer() {
     jwt.sign({ typ: 'pp-return', oid: rec.orderId, sid: rec.studentId }, JWT_SECRET, { expiresIn: '2h' });
   function readReturnToken(token: unknown, orderId: string): { oid: string; sid: string } | null {
     try {
-      const d = jwt.verify(String(token || ''), JWT_SECRET) as any;
+      const d = jwt.verify(String(token || ''), JWT_SECRET, { algorithms: ['HS256'] }) as any;
       return d?.typ === 'pp-return' && d.oid === orderId ? d : null;
     } catch {
       return null;
@@ -21589,7 +21640,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   app.get('/api/fees/receipts/download', (req: Request, res: Response) => {
     let receiptNumber = '';
     try {
-      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; rn?: string };
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET, { algorithms: ['HS256'] }) as { typ?: string; rn?: string };
       if (decoded.typ !== 'fee-receipt' || !decoded.rn) throw new Error('bad token');
       receiptNumber = decoded.rn;
     } catch {
@@ -23404,7 +23455,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   }
 
   // 1. Get Hostels, Rooms, Allocations, and live statistics
-  app.get('/api/hostels', (req: Request, res: Response) => {
+  app.get('/api/hostels', requireAuth, (req: Request, res: Response) => {
     const { withoutBed } = reconcileHostelBeds();
     // Keep each room's stored counters equal to its beds before they are shown.
     for (const r of hostelRooms) {
@@ -23419,14 +23470,17 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       else if (r.status === 'AVAILABLE' && beds > 0 && occ >= beds) r.status = 'FULL';
     }
     const stats = calculateHostelStatistics(hostels, hostelRooms);
-    res.json({
+    const hostelPayload = {
       hostels,
       rooms: hostelRooms,
       allocations: hostelAllocations,
       stats,
       // Marked as hostel students but holding no bed (their recorded bed is taken or gone).
       studentsWithoutBed: withoutBed.map((st) => ({ id: st.id, name: st.name, admissionNumber: st.admissionNumber, className: st.className, section: st.section, gender: st.gender, hostelId: st.hostelId, status: st.status })),
-    });
+    };
+    // Students and parents receive only their own children's rows; staff see the register as before.
+    const familyScope = familyStudentScope((req as any).currentUser, (req as any).currentSession);
+    res.json(familyScope ? scopeHostelPayload(hostelPayload, familyScope) : hostelPayload);
   });
 
   // 2. Create Hostel
@@ -24411,7 +24465,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     });
   };
 
-  app.get('/api/transport', async (req: Request, res: Response) => {
+  app.get('/api/transport', requireAuth, async (req: Request, res: Response) => {
     try {
       const dbVehicles = await persistentStorage.loadVehicles();
       if (Array.isArray(dbVehicles) && dbVehicles.length > 0) {
@@ -24431,14 +24485,14 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.json({ success: true, vehicles: transportVehicles, routes: transportRoutes, stats });
   });
 
-  app.get('/api/transport/dashboard', (req: Request, res: Response) => {
+  app.get('/api/transport/dashboard', requireAuth, (req: Request, res: Response) => {
     syncRouteStudentCounts();
     const stats = calculateTransportStats();
     res.json({ success: true, stats });
   });
 
   // Vehicles CRUD
-  app.get('/api/transport/vehicles', async (req: Request, res: Response) => {
+  app.get('/api/transport/vehicles', requireAuth, async (req: Request, res: Response) => {
     try {
       const dbVehicles = await persistentStorage.loadVehicles();
       if (Array.isArray(dbVehicles) && dbVehicles.length > 0) {
@@ -24450,7 +24504,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.json(transportVehicles);
   });
 
-  app.get('/api/transport/vehicles/:id', async (req: Request, res: Response) => {
+  app.get('/api/transport/vehicles/:id', requireAuth, async (req: Request, res: Response) => {
     const { id } = req.params;
     const vehicle = transportVehicles.find((v) => v.id === id || v.vehicleNumber === id || v.registrationNumber === id);
     if (!vehicle) {
@@ -24648,7 +24702,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   });
 
   // Routes CRUD
-  app.get('/api/transport/routes', async (req: Request, res: Response) => {
+  app.get('/api/transport/routes', requireAuth, async (req: Request, res: Response) => {
     try {
       const dbRoutes = await persistentStorage.loadRoutes();
       if (Array.isArray(dbRoutes) && dbRoutes.length > 0) {
@@ -24661,7 +24715,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.json(transportRoutes);
   });
 
-  app.get('/api/transport/routes/:id', async (req: Request, res: Response) => {
+  app.get('/api/transport/routes/:id', requireAuth, async (req: Request, res: Response) => {
     const { id } = req.params;
     syncRouteStudentCounts();
     const route = transportRoutes.find((r) => r.id === id || r.routeName === id);
@@ -25604,7 +25658,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // Public result search: only what a visitor needs to pick an exam and class (published exams only).
   const publicResultHits = new Map<string, { count: number; start: number }>();
   const publicResultLimited = (req: Request): boolean => {
-    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const ip = requestIp(req) || 'unknown';
     const now = Date.now();
     const windowMs = 10 * 60 * 1000;
     const rec = publicResultHits.get(ip);
@@ -26272,10 +26326,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
 
         const filter: any = {};
         if (triggerType && triggerType !== 'ALL') {
-          filter.triggerType = triggerType;
+          filter.triggerType = String(triggerType);
         }
         if (status && status !== 'ALL') {
-          filter.status = status;
+          filter.status = String(status);
         }
         if (date) {
           filter.date = String(date);
@@ -26923,26 +26977,33 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // 12. POST SMS Delivery Webhook (External DLR callbacks from provider or testing)
   app.post('/api/sms/webhook', async (req: Request, res: Response) => {
     try {
-      const payload = req.body || {};
+      // When SMS_WEBHOOK_SECRET is set the provider must send it (x-webhook-secret header or ?secret=).
+      const hookSecret = String(process.env.SMS_WEBHOOK_SECRET || '').trim();
+      if (hookSecret && !timingSafeEqualStr(req.headers['x-webhook-secret'] || req.query.secret || '', hookSecret)) {
+        return res.status(401).json({ success: false, error: 'Unauthorized webhook' });
+      }
+      const payload = req.body && typeof req.body === 'object' ? req.body : {};
       const statusRaw = String(payload.status || payload.state || '').toUpperCase();
       let status: 'DELIVERED' | 'FAILED' | 'SUBMITTED' | 'SENT' = 'SUBMITTED';
       if (statusRaw === 'DELIVERED' || statusRaw === 'SUCCESS') status = 'DELIVERED';
       else if (statusRaw === 'FAILED' || statusRaw === 'ERROR' || statusRaw === 'REJECTED') status = 'FAILED';
       else if (statusRaw === 'SENT' || statusRaw === 'DISPATCHED') status = 'SENT';
 
+      const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
       const result = await smsService.handleDlrWebhook({
-        request_id: payload.request_id || payload.requestId || payload.messageId || payload.id,
-        idempotency_key: payload.idempotency_key || payload.idempotencyKey,
+        request_id: text(payload.request_id) || text(payload.requestId) || text(payload.messageId) || text(payload.id),
+        idempotency_key: text(payload.idempotency_key) || text(payload.idempotencyKey),
         status,
-        delivered_at: payload.delivered_at || (status === 'DELIVERED' ? new Date().toISOString() : undefined),
-        phone: payload.phone || payload.number,
-        error: payload.error || payload.reason,
+        delivered_at: text(payload.delivered_at) || (status === 'DELIVERED' ? new Date().toISOString() : undefined),
+        phone: text(payload.phone) || text(payload.number),
+        error: text(payload.error) || text(payload.reason),
       });
 
-      res.json({ success: true, updated: result.updated, log: result.log });
+      // The stored log (recipient, message text) is not returned to the caller.
+      res.json({ success: true, updated: result.updated });
     } catch (err: any) {
       console.error('[SmsWebhook] Error processing DLR webhook:', err);
-      res.status(500).json({ success: false, error: err?.message || 'Webhook processing error' });
+      res.status(500).json({ success: false, error: 'Webhook processing error' });
     }
   });
 
@@ -27082,12 +27143,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     }
 
     // Capture authoritative client IP from proxy headers or connection
-    const rawIp =
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.socket.remoteAddress ||
-      req.ip ||
-      '127.0.0.1';
-    const clientIp = rawIp === '::1' || rawIp === '::ffff:127.0.0.1' ? '127.0.0.1' : rawIp;
+    const clientIp = requestIp(req);
 
     // Who did it is taken from the session; the request body cannot name another user or role, and routine or
     // repeated entries (and anything the server already recorded itself) are not stored.
@@ -27303,7 +27359,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   const enquiryIpLimiter = new AttemptLimiter(10, 60 * 60 * 1000);
   app.post('/api/public/enquiry', async (req: Request, res: Response) => {
     // Public form: plain text with length limits, and a per-connection limit against spam.
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const ip = requestIp(req);
     if (enquiryIpLimiter.blockedFor(ip) > 0) {
       return res.status(429).json({ error: 'Too many enquiries from this connection. Please try again later or call the school office.' });
     }
@@ -27373,7 +27429,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   const callbackIpLimiter = new AttemptLimiter(5, 60 * 60 * 1000);
   const callbackPhoneLimiter = new AttemptLimiter(2, 60 * 60 * 1000);
   app.post('/api/public/callback', async (req: Request, res: Response) => {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const ip = requestIp(req);
     if (callbackIpLimiter.blockedFor(ip) > 0) {
       return res.status(429).json({ error: 'Too many requests from this connection. Please call the school office directly.' });
     }
@@ -28418,7 +28474,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         return;
       }
       const cleanKey = rawKey.replace(/^\/+/, '');
-      if (cleanKey.includes('..') || cleanKey.includes('\\')) {
+      if (cleanKey.includes('..') || cleanKey.includes('\\') || cleanKey.split('/').some((seg) => seg.startsWith('.'))) {
         res.status(403).send('Forbidden file path');
         return;
       }
@@ -28597,6 +28653,10 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   app.get('/api/mock-r2-storage/download/:fileKey(*)', async (req: Request, res: Response) => {
     const rawKey = req.params.fileKey;
     const cleanKey = rawKey.replace(/^\/+/, '');
+    if (cleanKey.includes('..') || cleanKey.includes('\\') || cleanKey.split('/').some((seg) => seg.startsWith('.'))) {
+      res.status(403).send('Forbidden file path');
+      return;
+    }
     const file = await persistentStorage.getFile(cleanKey);
     if (!file) {
       res.status(404).send('File not found in storage bucket');
@@ -28610,9 +28670,12 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const fileName = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'file');
     const safeFilename = fileName.replace(/["\r\n\\]/g, '_');
     const contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
+    const activeContent = !isPdf && filePolicy.isActiveContentType(contentType);
 
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (activeContent) res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+    res.setHeader('Content-Disposition', `${activeContent ? 'attachment' : 'inline'}; filename="${safeFilename}"`);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -28620,22 +28683,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.send(file.data);
   });
 
-  // Database fallback error handler for MongoDB/network disruptions
-  app.use((err: any, req: Request, res: Response, next: any) => {
-    if (
-      err.name === 'MongooseError' ||
-      err.name === 'MongoNetworkError' ||
-      err.name === 'MongoServerSelectionError' ||
-      (err.message && (err.message.includes('buffering timed out') || err.message.includes('connect ECONNREFUSED')))
-    ) {
-      console.warn('[AI Studio] Database offline — returning mock response');
-      if (req.method === 'GET') {
-        return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
-      }
-      return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
-    }
-    next(err);
-  });
+  // Database outage -> honest 503 (no empty "mock" lists); anything else -> JSON error without internals.
+  app.use(databaseOfflineHandler);
+  app.use(finalErrorHandler);
 
   // Determine if running in production mode (explicit NODE_ENV or compiled standalone server.cjs)
   const isProduction =
