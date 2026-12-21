@@ -79,7 +79,9 @@
     "verify:timetable-hindi-room": "tsx scripts/verify-timetable-hindi-room.ts",
     "verify:mongodb-indexes": "tsx scripts/verify-mongodb-indexes.ts",
     "verify:promote-session-attendance": "tsx scripts/verify-promote-session-attendance.ts",
-    "verify:promote-session-attendance-api": "node scripts/verify-promote-session-attendance-api.mjs"
+    "verify:promote-session-attendance-api": "node scripts/verify-promote-session-attendance-api.mjs",
+    "verify:security-hardening": "tsx scripts/verify-security-hardening.ts",
+    "verify:security-hardening-api": "node scripts/verify-security-hardening-api.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",

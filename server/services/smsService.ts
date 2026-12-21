@@ -312,11 +312,15 @@ export class SmsService {
     phone?: string;
     error?: string;
   }): Promise<{ updated: boolean; log: any }> {
+    // Ids come from an HTTP body: only plain strings / numbers may reach the database filter (never {"$ne": ...} objects).
+    const asId = (v: unknown): string => ((typeof v === 'string' || typeof v === 'number') && String(v).trim() ? String(v).trim().slice(0, 200) : '');
+    const providerId = asId(payload.request_id) || asId(payload.message_id);
+    const idemKey = asId(payload.idempotency_key);
     const query: any = {};
-    if (payload.request_id || payload.message_id) {
-      query.providerMessageId = payload.request_id || payload.message_id;
-    } else if (payload.idempotency_key) {
-      query.idempotencyKey = payload.idempotency_key;
+    if (providerId) {
+      query.providerMessageId = providerId;
+    } else if (idemKey) {
+      query.idempotencyKey = idemKey;
     } else {
       return { updated: false, log: null };
     }
@@ -327,8 +331,8 @@ export class SmsService {
     if (payload.status === 'DELIVERED') {
       update.deliveredAt = payload.delivered_at || new Date().toISOString();
     }
-    if (payload.error) {
-      update.errorReason = payload.error;
+    if (typeof payload.error === 'string' && payload.error) {
+      update.errorReason = payload.error.slice(0, 500);
     }
 
     const updatedDoc = await SmsLogModel.findOneAndUpdate(query, { $set: update }, { new: true }).lean();
