@@ -28,6 +28,7 @@
     "verify:sync-delta": "tsx scripts/verify-sync-delta.ts && tsx scripts/verify-gzip-cache.ts",
     "verify:web-login-sync": "tsx scripts/verify-web-login-sync.ts",
     "verify:parent-teachers": "tsx scripts/verify-parent-section-teachers.ts && tsx mobile/test/verify-parent-chat-sections.ts",
+    "verify:parent-notices": "node scripts/verify-parent-notices-ownership.mjs",
     "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
     "verify:payroll-calc": "tsx scripts/verify-payroll-calculations.ts",
     "verify:engagement": "tsx scripts/verify-engagement-rules.ts && tsx scripts/verify-parent-chat-contacts.ts",

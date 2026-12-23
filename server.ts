@@ -231,7 +231,7 @@ import {
 } from './src/utils/academicSessionRules.ts';
 import { normalizeFeeHeads, feeProfileTotals, newlyBillableHeads, facilityKindOf, buildDefaultFeeHeads } from './src/utils/feeProfileEdit.ts';
 import { pickByPriority } from './server/services/authMatch.ts';
-import { normalizeLoginPhone, findStudentsByParentPhone, toStudentRecord, parentPhoneFilter, parentLoginPhonesPipeline } from './server/services/parentPhoneLookup.ts';
+import { normalizeLoginPhone, buildParentLoginPhones, findStudentsByParentPhone, toStudentRecord, parentPhoneFilter, parentLoginPhonesPipeline } from './server/services/parentPhoneLookup.ts';
 
 // Central in-memory state for customized role permissions
 let customizedRolePermissions: Record<string, PermissionKey[]> = {};
@@ -25495,6 +25495,29 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     return false;
   }
 
+  // A parent may name a student only when the stored records link that child to this login: the parent's mobile is on
+  // the student record, or the child is listed on the parent account. Ids from the request or token are not proof.
+  // MongoDB is read when connected; memory is used only when the server runs without it.
+  async function parentOwnsStudent(user: User, studentId: string): Promise<boolean> {
+    const phone = normalizePhone(user.phone || user.username || '');
+    const hasPhone = phone.length === 10;
+    const useDb = mongoService.isConnected() && mongoose.connection.readyState === 1;
+
+    const student: any = useDb
+      ? await StudentModel.findOne({ $or: [{ id: studentId }, { admissionNumber: studentId }] }).lean()
+      : students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    if (!student) return false;
+    if (hasPhone && buildParentLoginPhones(student).includes(phone)) return true;
+
+    const accounts: any[] = useDb
+      ? await UserModel.find({ userType: 'PARENT', $or: [{ id: user.id }, ...(hasPhone ? [{ phone }, { username: phone }] : [])] })
+          .select('studentIds linkedStudentIds')
+          .lean()
+      : [parentAccounts.get(phone)];
+    const listed: string[] = accounts.flatMap((a) => [...(a?.studentIds || []), ...(a?.linkedStudentIds || [])]);
+    return listed.includes(student.id) || (!!student.admissionNumber && listed.includes(student.admissionNumber));
+  }
+
   // 1. GET Notices with RBAC & Audience Filtering
   app.get('/api/notices', async (req: Request, res: Response) => {
     try {
@@ -25856,6 +25879,20 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const session = (req as any).currentSession;
     if (user.role !== 'PARENT' && !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(user.role)) {
       return res.status(403).json({ success: false, error: 'Forbidden: Parent portal notices only' });
+    }
+    // A parent-supplied studentId is checked before it is used below. Office roles are not restricted.
+    const requestedStudentId = req.query.studentId;
+    if (user.role === 'PARENT' && requestedStudentId !== undefined && requestedStudentId !== '') {
+      let owns = false;
+      try {
+        owns = typeof requestedStudentId === 'string' && (await parentOwnsStudent(user, requestedStudentId));
+      } catch (e: any) {
+        console.warn('[Notices] Could not verify parent-student link:', e?.message);
+        return res.status(503).json({ success: false, error: 'Could not verify access right now. Please try again.' });
+      }
+      if (!owns) {
+        return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
+      }
     }
     try {
       await refreshNoticesFromMongo(15000, { background: true });
