@@ -51,6 +51,7 @@ import { papersForStudent, sortExamSchedule, formatExamDate } from '../../utils/
 import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
 import { ExamAnnouncementForm } from '../modals/ExamAnnouncementForm';
 import { EXAM_STAGE_LABELS, examStage, isTwoStage } from '../../utils/examStage';
+import { classSectionOptions } from '../../utils/classSections';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { calculateEvaluation } from '../../utils/grading';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -264,10 +265,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         return matched.sections;
       }
     }
-    if (selectedClass && Array.isArray(selectedClass.sections) && selectedClass.sections.length > 0) {
-      return selectedClass.sections;
-    }
-    return ['A', 'B'];
+    return classSectionOptions(selectedClass);
   }, [selectedClass, isTeacher, assignedClassesData, selectedClassId]);
 
   useEffect(() => {
@@ -608,8 +606,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       const saved = await api.publishExam(exam.id, nextStatus);
       setFeedbackMessage({
         type: 'success',
-        text: `Examination "${exam.name || exam.title}" status changed to ${nextStatus}. Notices updated.${examFeeNote(saved)}`,
+        text: nextStatus === 'DRAFT'
+          ? `Schedule of "${exam.name || exam.title}" unpublished. The examination, timetable and fees are kept.`
+          : `Schedule of "${exam.name || exam.title}" published.${examFeeNote(saved)}`,
       });
+      setRealtimeRevision((prev) => prev + 1);
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
       setFeedbackMessage({ type: 'error', text: err.message || 'Failed to update status.' });
@@ -626,6 +627,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         type: 'success',
         text: `Admit card status for "${exam.name || exam.title}" changed to ${nextStatus}.`,
       });
+      setRealtimeRevision((prev) => prev + 1);
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
       setFeedbackMessage({ type: 'error', text: err.message || 'Failed to update admit card status.' });
@@ -642,6 +644,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         type: 'success',
         text: `Results publication for "${exam.name || exam.title}" set to ${nextStatus}. Notices synchronized.`,
       });
+      setRealtimeRevision((prev) => prev + 1);
       setTimeout(() => setFeedbackMessage(null), 4000);
     } catch (err: any) {
       setFeedbackMessage({ type: 'error', text: err.message || 'Failed to update results status.' });

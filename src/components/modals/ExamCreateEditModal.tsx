@@ -24,6 +24,7 @@ import { getApiUrl } from '../../services/apiConfig';
 import { classSectionOptions } from '../../utils/classSections';
 import { isTwoStage, scheduleWindow } from '../../utils/examStage';
 import { ExamAnnouncementForm } from './ExamAnnouncementForm';
+import { SectionAvailability } from './SectionAvailability';
 
 interface ExamCreateEditModalProps {
   isOpen: boolean;
@@ -949,6 +950,8 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
             )}
           </fieldset>
 
+          {!stageTwo && <SectionAvailability classes={activeClassesList} classIds={selectedClassIds} section={section} />}
+
           {/* Section 3: Publishing Controls */}
           <div hidden={stageTwo} className="bg-slate-50 p-4 rounded-xl border border-slate-200">
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-3 flex items-center gap-1.5">
@@ -1163,10 +1166,12 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                         className="w-20 px-2 py-1 bg-white border border-slate-300 rounded font-medium text-slate-900"
                                       >
                                         <option value="ALL">ALL</option>
-                                        <option value="A">A</option>
-                                        <option value="B">B</option>
-                                        <option value="C">C</option>
-                                        <option value="D">D</option>
+                                        {classSectionOptions(activeClassesList.find((c) => c.id === row.classId)).map((s) => (
+                                          <option key={s} value={s}>{s}</option>
+                                        ))}
+                                        {row.section && row.section !== 'ALL' && !classSectionOptions(activeClassesList.find((c) => c.id === row.classId)).includes(row.section) && (
+                                          <option value={row.section}>{row.section} (not available)</option>
+                                        )}
                                       </select>
                                     </td>
 

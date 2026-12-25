@@ -43,6 +43,7 @@ import { TWO_STAGE, examStage, isTwoStage, scheduleWindow } from './src/utils/ex
 import {
   buildExamBill, checkTwoStageChange, parseAnnouncement, planAnnouncement, stripServerExamFields,
 } from './server/services/examAnnouncement.ts';
+import { sectionUnavailable } from './src/utils/classSections.ts';
 import { withSectionRooms } from './src/utils/sectionRoom.ts';
 import { dedupeTimetableSlots, periodOrderMap, slotDay, withPeriodNames } from './src/utils/timetableRules.ts';
 import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
@@ -21678,6 +21679,16 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   // END ONLINE FEE PAYMENT (PHONEPE)
   // =========================================================================
 
+  // Unpublishing hides the announcement; only deleting the examination removes it.
+  const hideExamNotice = async (noticeId: string) => {
+    const i = notices.findIndex((n: any) => n.id === noticeId);
+    if (i === -1 || notices[i].status === 'DRAFT') return;
+    notices[i] = { ...notices[i], status: 'DRAFT', isActive: false };
+    persistentStorage.saveNoticesToDisk(notices);
+    await persistentStorage.saveNotices([notices[i]]).catch(() => {});
+    broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[i], { description: `Unpublished notice ${notices[i].title}` });
+  };
+
   // Helper to synchronize exam notices and result notices without duplicates
   const syncExamNotice = async (exam: any) => {
     if (!exam || !exam.id) return;
@@ -21714,10 +21725,13 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         showOnHomepage: true,
         showInTicker: true,
       };
+      const wasVisible = existingIdx !== -1 && notices[existingIdx].status !== 'DRAFT';
       if (existingIdx !== -1) {
         notices[existingIdx] = { ...notices[existingIdx], ...noticeObj };
       } else {
         notices.unshift(noticeObj);
+      }
+      if (!wasVisible) {
         // First time the schedule goes out: tell parents and students on their phones / browsers.
         pushNoticePublished(noticeObj, undefined, {
           title: `${announcedOnly ? 'Exam announced' : 'Exam schedule published'}: ${exam.name || exam.title}`,
@@ -21728,12 +21742,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       await persistentStorage.saveNotices([noticeObj]).catch(() => {});
       broadcastRealtimeEvent('NOTICE', 'CREATE', noticeObj, { description: `Published examination notice for ${exam.name || exam.title}` });
     } else {
-      const existingIdx = notices.findIndex((n: any) => n.id === noticeId);
-      if (existingIdx !== -1) {
-        notices.splice(existingIdx, 1);
-        persistentStorage.saveNoticesToDisk(notices);
-        await persistentStorage.deleteNotice(noticeId).catch(() => {});
-      }
+      await hideExamNotice(noticeId);
     }
 
     // 2. Admit Card Release Notice
@@ -21760,10 +21769,13 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         showOnHomepage: true,
         showInTicker: false,
       };
+      const wasVisible = existingAdmitIdx !== -1 && notices[existingAdmitIdx].status !== 'DRAFT';
       if (existingAdmitIdx !== -1) {
         notices[existingAdmitIdx] = { ...notices[existingAdmitIdx], ...admitNoticeObj };
       } else {
         notices.unshift(admitNoticeObj);
+      }
+      if (!wasVisible) {
         pushNoticePublished(admitNoticeObj, undefined, {
           title: `Admit cards released: ${exam.name || exam.title}`,
           body: 'Download the admit card from the app before the exam.',
@@ -21773,12 +21785,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       await persistentStorage.saveNotices([admitNoticeObj]).catch(() => {});
       broadcastRealtimeEvent('NOTICE', 'CREATE', admitNoticeObj, { description: `Published admit card release notice for ${exam.name || exam.title}` });
     } else {
-      const existingAdmitIdx = notices.findIndex((n: any) => n.id === admitCardNoticeId);
-      if (existingAdmitIdx !== -1) {
-        notices.splice(existingAdmitIdx, 1);
-        persistentStorage.saveNoticesToDisk(notices);
-        await persistentStorage.deleteNotice(admitCardNoticeId).catch(() => {});
-      }
+      await hideExamNotice(admitCardNoticeId);
     }
 
     // 3. Result Declaration Notice Sync
@@ -21805,10 +21812,13 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         showOnHomepage: true,
         showInTicker: true,
       };
+      const wasVisible = existingResIdx !== -1 && notices[existingResIdx].status !== 'DRAFT';
       if (existingResIdx !== -1) {
         notices[existingResIdx] = { ...notices[existingResIdx], ...resultNoticeObj };
       } else {
         notices.unshift(resultNoticeObj);
+      }
+      if (!wasVisible) {
         pushNoticePublished(resultNoticeObj, undefined, {
           title: `Result declared: ${exam.name || exam.title}`,
           body: 'Open the app to see the marksheet.',
@@ -21818,12 +21828,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       await persistentStorage.saveNotices([resultNoticeObj]).catch(() => {});
       broadcastRealtimeEvent('NOTICE', 'CREATE', resultNoticeObj, { description: `Published results notice for ${exam.name || exam.title}` });
     } else {
-      const existingResIdx = notices.findIndex((n: any) => n.id === resultNoticeId);
-      if (existingResIdx !== -1) {
-        notices.splice(existingResIdx, 1);
-        persistentStorage.saveNoticesToDisk(notices);
-        await persistentStorage.deleteNotice(resultNoticeId).catch(() => {});
-      }
+      await hideExamNotice(resultNoticeId);
     }
   };
 
@@ -22035,9 +22040,29 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
   const EXAM_ADMINS = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'];
   const announcingExams = new Set<string>();
 
+  // Save one exam and wait for MongoDB, so a failed write is reported instead of looking saved. Memory changes only
+  // after the database accepted it.
+  async function persistExam(exam: any): Promise<void> {
+    if (process.env.MONGODB_URI) {
+      if (mongoose.connection.readyState !== 1) throw new Error('MongoDB is not connected');
+      const { _id, __v, createdAt, updatedAt, ...doc } = exam;
+      await ExamModel.updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
+    }
+    const i = exams.findIndex((e) => e.id === exam.id);
+    if (i === -1) exams.push(exam);
+    else exams[i] = exam;
+    persistentStorage.saveJsonDataDeferred('exams.json', () => exams);
+  }
+  const examNotSaved = (res: Response, err: any) => {
+    console.error('[Exams] Save failed:', err?.message);
+    return res.status(503).json({ error: 'The examination could not be saved to the database. Nothing was changed. Please try again.' });
+  };
+
   async function saveExamDraftServer(req: Request, res: Response, existing?: any) {
     const { value, error } = parseAnnouncement(req.body);
     if (!value) return res.status(400).json({ error });
+    const sectionError = sectionUnavailable(classes, value.classIds, value.section);
+    if (sectionError) return res.status(400).json({ error: sectionError });
     const exam: any = {
       ...(existing || {
         id: `ex-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -22048,9 +22073,11 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       ...value,
       title: value.name,
     };
-    if (existing) exams[exams.indexOf(existing)] = exam;
-    else exams.push(exam);
-    await persistentStorage.saveExams(exams);
+    try {
+      await persistExam(exam);
+    } catch (err) {
+      return examNotSaved(res, err);
+    }
     audit(req, existing ? 'EXAM_UPDATED' : 'EXAM_CREATED', 'Exam', exam.id, `Saved draft examination ${exam.title}`, { after: examSnapshot(exam) });
     broadcastRealtimeEvent('EXAM', existing ? 'UPDATE' : 'CREATE', exam, { academicSession: exam.academicSession, description: `Saved draft exam ${exam.title}` });
     return res.status(existing ? 200 : 201).json(exam);
@@ -22131,13 +22158,12 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
           `Added Exam Fee for ${exam.title} to ${bills.length} students, total ₹${plan.totalAmount}`);
         broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', { count: bills.length, examId: exam.id }, { description: `Exam fee added for ${bills.length} students` });
       }
-      record.announcedAt = record.announcedAt || now;
-      record.status = record.status === 'COMPLETED' ? 'COMPLETED' : 'PUBLISHED';
-      await persistentStorage.saveExams(exams);
-      await syncExamNotice(record);
+      const published = { ...record, announcedAt: record.announcedAt || now, status: record.status === 'COMPLETED' ? 'COMPLETED' : 'PUBLISHED' };
+      await persistExam(published);
+      await syncExamNotice(published);
       audit(req, 'EXAM_STATUS_CHANGED', 'Exam', exam.id, `Announced ${exam.title}; exam fee added to ${bills.length} students`);
-      broadcastRealtimeEvent('EXAM', 'UPDATE', record, { description: `Announced exam ${record.title}` });
-      res.json({ success: true, exam: record, billed: bills.length, total: bills.length ? plan.totalAmount : 0 });
+      broadcastRealtimeEvent('EXAM', 'UPDATE', published, { description: `Announced exam ${published.title}` });
+      res.json({ success: true, exam: published, billed: bills.length, total: bills.length ? plan.totalAmount : 0 });
     } catch (err: any) {
       console.error('[Exams] Announcement failed:', err?.message);
       res.status(500).json({ error: 'The announcement was not published. It is safe to try again.' });
@@ -22169,8 +22195,15 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       schedule: Array.isArray(req.body.schedule) ? req.body.schedule : [],
       classIds: Array.isArray(req.body.classIds) ? req.body.classIds : (req.body.classId ? [req.body.classId] : []),
     };
-    exams.push(newExam);
-    persistentStorage.saveExamsToDisk(exams);
+    // A draft never releases admit cards or results.
+    if (newExam.status === 'DRAFT') Object.assign(newExam, { admitCardStatus: 'DRAFT', resultsStatus: 'DRAFT' });
+    const sectionError = sectionUnavailable(classes, newExam.classIds, newExam.section);
+    if (sectionError) return res.status(400).json({ error: sectionError });
+    try {
+      await persistExam(newExam);
+    } catch (err) {
+      return examNotSaved(res, err);
+    }
     await syncExamNotice(newExam);
     let examFeeBilling: ReturnType<typeof billAnnualExamFeeServer> = null;
     try {
@@ -22207,33 +22240,40 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       }
       const examName = req.body.name || req.body.title || exams[idx].name || exams[idx].title;
       const examBefore = examSnapshot(exams[idx]);
-      exams[idx] = {
+      const updated: any = {
         ...exams[idx],
         ...req.body,
         name: examName,
         title: examName,
       };
-      persistentStorage.saveExamsToDisk(exams);
-      await syncExamNotice(exams[idx]);
+      const sectionMoved = updated.section !== exams[idx].section || String(updated.classIds) !== String(exams[idx].classIds);
+      const sectionError = sectionMoved ? sectionUnavailable(classes, updated.classIds, updated.section) : null;
+      if (sectionError) return res.status(400).json({ error: sectionError });
+      try {
+        await persistExam(updated);
+      } catch (err) {
+        return examNotSaved(res, err);
+      }
+      await syncExamNotice(updated);
       // The announcement notice already exists, so tell families separately when the date sheet is complete.
-      if (stageBefore && stageBefore !== 'SCHEDULED' && examStage(exams[idx], classes) === 'SCHEDULED' && stageBefore !== 'ADMIT_CARDS_PUBLISHED') {
+      if (stageBefore && stageBefore !== 'SCHEDULED' && examStage(updated, classes) === 'SCHEDULED' && stageBefore !== 'ADMIT_CARDS_PUBLISHED') {
         const notice = notices.find((n: any) => n.id === `notice-exam-${id}`);
         if (notice) pushNoticePublished(notice, undefined, { title: `Exam schedule published: ${examName}`, body: 'Open the app to see the date sheet.' });
       }
       let examFeeBilling: ReturnType<typeof billAnnualExamFeeServer> = null;
       try {
         // Publishing an Annual Examination (or adding classes to it) adds the yearly exam fee; idempotent.
-        examFeeBilling = billAnnualExamFeeServer(exams[idx]);
+        examFeeBilling = billAnnualExamFeeServer(updated);
       } catch (feeErr) {
         console.error('[Exams] Annual exam fee billing warning:', feeErr);
       }
-      audit(req, 'EXAM_UPDATED', 'Exam', id, `Updated exam ${exams[idx].title}`, { before: examBefore, after: examSnapshot(exams[idx]) });
+      audit(req, 'EXAM_UPDATED', 'Exam', id, `Updated exam ${updated.title}`, { before: examBefore, after: examSnapshot(updated) });
 
-      broadcastRealtimeEvent('EXAM', 'UPDATE', exams[idx], {
-        academicSession: exams[idx].academicSession,
-        description: `Updated exam ${exams[idx].title}`,
+      broadcastRealtimeEvent('EXAM', 'UPDATE', updated, {
+        academicSession: updated.academicSession,
+        description: `Updated exam ${updated.title}`,
       });
-      return res.json(examFeeBilling ? { ...exams[idx], examFeeBilling } : exams[idx]);
+      return res.json(examFeeBilling ? { ...updated, examFeeBilling } : updated);
     }
     res.status(404).json({ error: 'Exam not found' });
   });
@@ -22276,51 +22316,44 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.json({ success: true, message: `Exam ${id} deleted` });
   });
 
-  app.post('/api/exams/:id/publish', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+  // Publish / Unpublish / Revoke / Hide: each route changes its own publication field and nothing else on the exam.
+  // It never deletes the exam, its timetable, fee bills, payments or marks.
+  async function setExamPublication(req: Request, res: Response, field: 'status' | 'admitCardStatus' | 'resultsStatus', action: string, label: string) {
     const { id } = req.params;
-    const targetStatus = req.body.status || 'PUBLISHED';
-    const exam = exams.find((e) => e.id === id);
-    if (!exam) return res.status(404).json({ error: 'Exam not found' });
-    const refusal = checkTwoStageChange(exam, { status: targetStatus }, classes);
+    const target = String(req.body?.status || 'PUBLISHED');
+    const allowed = field === 'status' ? ['DRAFT', 'PUBLISHED', 'COMPLETED'] : ['DRAFT', 'PUBLISHED'];
+    if (!allowed.includes(target)) return res.status(400).json({ error: `Status must be one of ${allowed.join(', ')}.` });
+    const current: any = exams.find((e) => e.id === id);
+    if (!current) return res.status(404).json({ error: 'Exam not found' });
+    const refusal = checkTwoStageChange(current, { [field]: target }, classes);
     if (refusal) return res.status(409).json({ error: refusal });
-    const prevValue = exam.status;
-    exam.status = targetStatus;
-    audit(req, 'EXAM_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} status changed to ${targetStatus}`, { changes: { status: { from: prevValue, to: targetStatus } } });
-    persistentStorage.saveExamsToDisk(exams);
+    const exam: any = { ...current, [field]: target };
+    try {
+      await persistExam(exam);
+    } catch (err) {
+      return examNotSaved(res, err);
+    }
+    audit(req, action, 'Exam', id, `Exam ${exam.title} ${label} changed to ${target}`, { changes: { [field]: { from: current[field], to: target } } });
     await syncExamNotice(exam);
-    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} status changed to ${targetStatus}` });
-    res.json({ success: true, exam });
-  });
+    // Publishing the schedule of an Annual Examination adds its yearly fee, as before. Nothing else ever bills.
+    let examFeeBilling: ReturnType<typeof billAnnualExamFeeServer> = null;
+    if (field === 'status' && target === 'PUBLISHED') {
+      try {
+        examFeeBilling = billAnnualExamFeeServer(exam);
+      } catch (feeErr) {
+        console.error('[Exams] Annual exam fee billing warning:', feeErr);
+      }
+    }
+    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} ${label} changed to ${target}` });
+    res.json({ success: true, exam, ...(examFeeBilling ? { examFeeBilling } : {}) });
+  }
 
-  app.post('/api/exams/:id/publish-admit-card', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const targetStatus = req.body.status || 'PUBLISHED';
-    const exam = exams.find((e) => e.id === id);
-    if (!exam) return res.status(404).json({ error: 'Exam not found' });
-    const refusal = checkTwoStageChange(exam, { admitCardStatus: targetStatus }, classes);
-    if (refusal) return res.status(409).json({ error: refusal });
-    const prevValue = exam.admitCardStatus;
-    exam.admitCardStatus = targetStatus;
-    audit(req, 'EXAM_ADMIT_CARD_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} admit card status changed to ${targetStatus}`, { changes: { admitCardStatus: { from: prevValue, to: targetStatus } } });
-    persistentStorage.saveExamsToDisk(exams);
-    await syncExamNotice(exam);
-    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} admit card status changed to ${targetStatus}` });
-    res.json({ success: true, exam });
-  });
-
-  app.post('/api/exams/:id/publish-results', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const targetStatus = req.body.status || 'PUBLISHED';
-    const exam = exams.find((e) => e.id === id);
-    if (!exam) return res.status(404).json({ error: 'Exam not found' });
-    const prevValue = exam.resultsStatus;
-    exam.resultsStatus = targetStatus;
-    audit(req, 'EXAM_RESULTS_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} results status changed to ${targetStatus}`, { changes: { resultsStatus: { from: prevValue, to: targetStatus } } });
-    persistentStorage.saveExamsToDisk(exams);
-    await syncExamNotice(exam);
-    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} results status changed to ${targetStatus}` });
-    res.json({ success: true, exam });
-  });
+  app.post('/api/exams/:id/publish', requireRole(EXAM_ADMINS), (req: Request, res: Response) =>
+    setExamPublication(req, res, 'status', 'EXAM_STATUS_CHANGED', 'status'));
+  app.post('/api/exams/:id/publish-admit-card', requireRole(EXAM_ADMINS), (req: Request, res: Response) =>
+    setExamPublication(req, res, 'admitCardStatus', 'EXAM_ADMIT_CARD_STATUS_CHANGED', 'admit card status'));
+  app.post('/api/exams/:id/publish-results', requireRole(EXAM_ADMINS), (req: Request, res: Response) =>
+    setExamPublication(req, res, 'resultsStatus', 'EXAM_RESULTS_STATUS_CHANGED', 'results status'));
 
   app.put('/api/exams/:id/approve', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;

@@ -3,6 +3,7 @@
  * Shared by the server (which enforces the rules) and the screens (which show the status).
  */
 import { parseExamTime } from './examSchedule';
+import { classesWithoutSection, sectionUnavailable } from './classSections';
 
 export const TWO_STAGE = 'TWO_STAGE';
 
@@ -27,8 +28,13 @@ export function scheduleGaps(exam: any, classes: ClassLike[]): string[] {
   const papers: any[] = Array.isArray(exam?.schedule) ? exam.schedule : [];
   const gaps: string[] = [];
   const examSection = String(exam?.section || 'ALL').toUpperCase();
+  // A class that does not have the chosen section has nobody sitting the exam, so it needs no papers.
+  const skip = sectionUnavailable(classes as any, exam?.classIds, examSection)
+    ? []
+    : classesWithoutSection(classes as any, exam?.classIds || [], examSection).map((c) => c.id);
   for (const classId of (exam?.classIds || []) as string[]) {
     const cls = classes.find((c) => c.id === classId || c.name === classId);
+    if (cls && skip.includes(cls.id)) continue;
     const mine = papers.filter((p) => p.classId === classId || (cls && (p.classId === cls.id || p.className === cls.name)));
     const covered = new Set(mine.map((p) => String(p.section || 'ALL').toUpperCase()));
     const wanted = examSection !== 'ALL' ? [examSection] : (cls?.sections || []).map((s) => String(s).toUpperCase());

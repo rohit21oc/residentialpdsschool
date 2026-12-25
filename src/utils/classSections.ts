@@ -33,3 +33,24 @@ export function sectionForClass(cls: Pick<AcademicClass, 'sections' | 'detailedS
   const match = options.find((s) => s.toUpperCase() === String(current || '').toUpperCase());
   return match || options[0];
 }
+
+type SectionedClass = Pick<AcademicClass, 'id' | 'name' | 'sections' | 'detailedSections'>;
+
+/** Selected classes that have sections set up, but not this one (empty for "All sections"). */
+export function classesWithoutSection(classes: SectionedClass[], classIds: string[], section?: string): SectionedClass[] {
+  const wanted = String(section || 'ALL').trim().toUpperCase();
+  if (wanted === 'ALL') return [];
+  return classes.filter((c) => {
+    if (!classIds.includes(c.id) && !classIds.includes(c.name)) return false;
+    const options = classSectionOptions(c);
+    return options.length > 0 && !options.some((s) => s.toUpperCase() === wanted);
+  });
+}
+
+/** Why the section cannot be used: none of the selected classes has it. */
+export function sectionUnavailable(classes: SectionedClass[], classIds: string[] = [], section?: string): string | null {
+  const selected = classes.filter((c) => classIds.includes(c.id) || classIds.includes(c.name));
+  return selected.length && classesWithoutSection(selected, classIds, section).length === selected.length
+    ? `Section ${section} is not an active section of the selected classes. Choose All sections or one of their sections.`
+    : null;
+}
