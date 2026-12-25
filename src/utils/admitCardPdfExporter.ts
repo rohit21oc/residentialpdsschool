@@ -7,7 +7,9 @@ import {
   getDocumentImageBase64Async,
   preloadDocumentAssets,
   resolveStudentPhotoBase64,
+  shrinkImageForPdf,
 } from './documentImageHelper';
+import { ADMIT_CARD_DESIGNATION, admitCardSignatoryName, admitCardSignatureSource } from './admitCardSignature';
 import { sortExamSchedule } from './examSchedule';
 import { formatExamTiming } from './examShift';
 import {
@@ -438,8 +440,15 @@ function drawSignatures(doc: jsPDF, settings: SchoolSettings, signature: string 
     writeText(doc, text, x, y, { size, bold, color, align: 'center', maxWidth: WIDTH / 3 - 4, maxLines: 1 });
   label("Candidate's Signature", centres[0], SIGN_LINE_Y + 4.5);
   label("Class Teacher's Signature", centres[1], SIGN_LINE_Y + 4.5);
-  label(settings.principalName || 'Principal', centres[2], SIGN_LINE_Y + 4.5);
-  label('Controller of Examinations', centres[2], SIGN_LINE_Y + 8, 7, MUTED, false);
+  const name = admitCardSignatoryName(settings);
+  label(name || ADMIT_CARD_DESIGNATION, centres[2], SIGN_LINE_Y + 4.5);
+  if (name) label(ADMIT_CARD_DESIGNATION, centres[2], SIGN_LINE_Y + 8, 7, MUTED, false);
+}
+
+/** The signature image for admit cards, sized for print; null when none is configured or readable. */
+export async function loadAdmitCardSignature(settings: SchoolSettings): Promise<string | null> {
+  const raw = await getDocumentImageBase64Async(admitCardSignatureSource(settings));
+  return raw ? shrinkImageForPdf((await ensureRasterJpegOrPng(raw)) || raw, 480) : null;
 }
 
 /**
@@ -453,7 +462,7 @@ async function buildSingleAdmitCardPage(doc: jsPDF, options: AdmitCardPdfOptions
     [
       options.logoBase64 || (await getDocumentImageBase64Async(settings.schoolLogo, true)),
       options.photoBase64 || (await resolveStudentPhotoBase64(student)),
-      options.sigBase64 || (await getDocumentImageBase64Async(settings.principalSignature)),
+      options.sigBase64 || (await loadAdmitCardSignature(settings)),
     ].map((image) => ensureRasterJpegOrPng(image))
   );
 
@@ -461,7 +470,7 @@ async function buildSingleAdmitCardPage(doc: jsPDF, options: AdmitCardPdfOptions
   const rules = instructionRules(exam);
 
   const texts = [
-    settings.schoolName, settings.schoolAddress, settings.affiliatedBoard, settings.principalName,
+    settings.schoolName, settings.schoolAddress, settings.affiliatedBoard, settings.examControllerName,
     student.name, student.fatherName, student.parentName, student.className,
     exam.name, exam.title, exam.examType, exam.roomVenue, ...rules,
     ...items.flatMap((i) => [i.subjectName, i.shift, i.roomNumber]),
@@ -569,9 +578,9 @@ export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions
       }
     }
 
-    const { logoBase64: preLogo, sigBase64: preSig, photosMap: prePhotos } = await preloadDocumentAssets(uniqueStudents, settings);
+    const { logoBase64: preLogo, photosMap: prePhotos } = await preloadDocumentAssets(uniqueStudents, settings);
     const logoBase64 = options.logoBase64 || preLogo;
-    const sigBase64 = options.sigBase64 || preSig;
+    const sigBase64 = options.sigBase64 || (await loadAdmitCardSignature(settings));
 
     // Merge existing photosMap with newly preloaded photos
     const mergedPhotosMap = new Map<string, string>(initialPhotosMap || []);
