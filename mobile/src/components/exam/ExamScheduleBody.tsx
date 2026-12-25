@@ -123,7 +123,7 @@ export const ExamScheduleBody: React.FC<Props> = ({ exams, state, error, onRetry
                       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                         <T style={styles.subject} numberOfLines={2}>{p.subject}</T>
                         <T style={styles.meta} numberOfLines={2}>
-                          {[p.startTime && `${p.startTime}${p.endTime ? ` – ${p.endTime}` : ''}`, p.room && `Room ${p.room}`].filter(Boolean).join(' · ') || 'Time not set'}
+                          {[p.shift, p.startTime && `${p.startTime}${p.endTime ? ` – ${p.endTime}` : ''}`, p.room && `Room ${p.room}`].filter(Boolean).join(' · ') || 'Time not set'}
                         </T>
                         {!examType || examType === 'ALL' ? <T style={styles.exam} numberOfLines={1}>{p.examName}</T> : null}
                       </View>
@@ -180,6 +180,7 @@ export const ExamScheduleBody: React.FC<Props> = ({ exams, state, error, onRetry
             </View>
             {([
               ['Date', longDate(open.date)],
+              ...(open.shift ? [['Shift', open.shift]] : []),
               ['Time', open.startTime ? `${open.startTime}${open.endTime ? ` – ${open.endTime}` : ''}` : 'Not set'],
               ['Duration', open.durationLabel || '—'],
               ['Venue', open.room ? `Room ${open.room}` : 'Not set'],

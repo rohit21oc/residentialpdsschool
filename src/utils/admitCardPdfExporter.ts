@@ -8,6 +8,16 @@ import {
   preloadDocumentAssets,
   resolveStudentPhotoBase64,
 } from './documentImageHelper';
+import { sortExamSchedule } from './examSchedule';
+import { formatExamTiming } from './examShift';
+import {
+  hasDevanagari,
+  hasDevanagariProvider,
+  LINE_HEIGHT_FACTOR,
+  prepareDevanagari,
+  renderLinesImage,
+  wrapForWidth,
+} from './pdfDevanagari';
 
 export interface AdmitCardPdfOptions {
   student: Student;
@@ -48,480 +58,480 @@ export function getApplicableSchedule(st: Student, exam: Exam): ExamScheduleItem
   });
 }
 
-/**
- * Builds a single student admit card page onto the jsPDF document.
- * Strictly formatted for exactly 1 A4 portrait page (210mm x 297mm).
- */
-async function buildSingleAdmitCardPage(
-  doc: jsPDF,
-  options: AdmitCardPdfOptions,
-  isFirstPage: boolean
-): Promise<void> {
+const PAGE_W = 210;
+const PAGE_H = 297;
+const BORDER = 10;
+const LEFT = 14;
+const WIDTH = PAGE_W - LEFT * 2;
+const SIGN_LINE_Y = 275;
+/** Instructions must end above the signature images. */
+const BODY_BOTTOM = 260;
+const PT_TO_MM = 25.4 / 72;
+
+type Rgb = [number, number, number];
+const INK: Rgb = [15, 23, 42];
+const MUTED: Rgb = [100, 116, 139];
+const NAVY: Rgb = [11, 31, 75];
+
+interface TextOptions {
+  size: number;
+  bold?: boolean;
+  color?: Rgb;
+  align?: 'left' | 'center' | 'right';
+  maxWidth: number;
+  /** The font shrinks until the text wraps to this many lines. Nothing is ever cut off. */
+  maxLines?: number;
+}
+
+function wrapText(doc: jsPDF, text: string, o: TextOptions): { lines: string[]; size: number; hindi: boolean } {
+  const hindi = hasDevanagari(text) && hasDevanagariProvider();
+  let size = o.size;
+  const wrap = (): string[] => {
+    if (hindi) return wrapForWidth(text, o.maxWidth, { fontPt: size, bold: o.bold });
+    doc.setFont('helvetica', o.bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    return doc.splitTextToSize(text, o.maxWidth) as string[];
+  };
+  let lines = wrap();
+  while (o.maxLines && lines.length > o.maxLines && size > 5.5) {
+    size -= 0.5;
+    lines = wrap();
+  }
+  return { lines, size, hindi };
+}
+
+/** Writes wrapped text with its first baseline at `y`; returns the height used in mm. */
+function writeText(doc: jsPDF, text: string, x: number, y: number, o: TextOptions): number {
+  const { lines, size, hindi } = wrapText(doc, String(text ?? ''), o);
+  const align = o.align || 'left';
+  const color = o.color || INK;
+  const pitch = size * PT_TO_MM * LINE_HEIGHT_FACTOR;
+  if (hindi) {
+    const image = renderLinesImage(lines, o.maxWidth, { fontPt: size, bold: o.bold, color, align });
+    if (image) {
+      const left = align === 'center' ? x - image.widthMm / 2 : align === 'right' ? x - image.widthMm : x;
+      const top = y - (pitch * 0.5 + size * PT_TO_MM * 0.3);
+      doc.addImage(image.dataUrl, 'PNG', left, top, image.widthMm, image.heightMm, undefined, 'FAST');
+      return lines.length * pitch;
+    }
+  }
+  doc.setFont('helvetica', o.bold ? 'bold' : 'normal');
+  doc.setFontSize(size);
+  doc.setTextColor(...color);
+  doc.text(lines, x, y, { align, lineHeightFactor: LINE_HEIGHT_FACTOR });
+  return lines.length * pitch;
+}
+
+/** Where to draw an image so it fills the box without being stretched (the overflow is clipped). */
+export function coverRect(imageW: number, imageH: number, x: number, y: number, boxW: number, boxH: number) {
+  const scale = Math.max(boxW / imageW, boxH / imageH);
+  const w = imageW * scale;
+  const h = imageH * scale;
+  // Portraits keep more of the top, so heads are not cut off.
+  return { x: x - (w - boxW) / 2, y: y - (h - boxH) * 0.2, w, h };
+}
+
+const imageFormat = (dataUrl: string) => (dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG');
+
+/** Whole image inside the box, proportions kept (logo and signature). */
+function addContained(doc: jsPDF, dataUrl: string, x: number, y: number, boxW: number, boxH: number): void {
+  try {
+    const { width, height } = doc.getImageProperties(dataUrl);
+    const scale = Math.min(boxW / width, boxH / height);
+    const w = width * scale;
+    const h = height * scale;
+    doc.addImage(dataUrl, imageFormat(dataUrl), x + (boxW - w) / 2, y + (boxH - h) / 2, w, h);
+  } catch {
+    // An unreadable image is left out; the rest of the card still prints.
+  }
+}
+
+function addPhoto(doc: jsPDF, dataUrl: string, x: number, y: number, boxW: number, boxH: number): boolean {
+  let size: { width: number; height: number };
+  try {
+    size = doc.getImageProperties(dataUrl);
+  } catch {
+    return false;
+  }
+  const r = coverRect(size.width, size.height, x, y, boxW, boxH);
+  doc.saveGraphicsState();
+  try {
+    doc.rect(x, y, boxW, boxH, null as unknown as string);
+    doc.clip();
+    doc.discardPath();
+    doc.addImage(dataUrl, imageFormat(dataUrl), r.x, r.y, r.w, r.h);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    doc.restoreGraphicsState();
+  }
+}
+
+function drawPageBorder(doc: jsPDF): void {
+  doc.setDrawColor(...NAVY);
+  doc.setLineWidth(1.0);
+  doc.rect(BORDER, BORDER, PAGE_W - BORDER * 2, PAGE_H - BORDER * 2);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.rect(BORDER + 2, BORDER + 2, PAGE_W - (BORDER + 2) * 2, PAGE_H - (BORDER + 2) * 2);
+}
+
+/** Header, title and candidate card. Returns the y where the schedule section starts. */
+function drawCardTop(doc: jsPDF, options: AdmitCardPdfOptions, logo: string | null, photo: string | null): number {
   const { student, exam, settings } = options;
 
-  if (!isFirstPage) {
-    doc.addPage('a4', 'portrait');
-  }
+  if (logo) addContained(doc, logo, LEFT + 2, 15, 20, 20);
 
-  const pageWidth = 210;
-  const pageHeight = 297;
-  const margin = 10;
-
-  // Resolve assets if not preloaded
-  const rawLogo =
-    options.logoBase64
-      ? options.logoBase64
-      : await getDocumentImageBase64Async(settings.schoolLogo, true);
-
-  const rawPhoto =
-    options.photoBase64
-      ? options.photoBase64
-      : await resolveStudentPhotoBase64(student);
-
-  const rawSig =
-    options.sigBase64
-      ? options.sigBase64
-      : await getDocumentImageBase64Async(settings.principalSignature);
-
-  const [logoBase64, photoBase64, sigBase64] = await Promise.all([
-    ensureRasterJpegOrPng(rawLogo),
-    ensureRasterJpegOrPng(rawPhoto),
-    ensureRasterJpegOrPng(rawSig),
-  ]);
-
-  // Outer institutional double border
-  doc.setDrawColor(11, 31, 75); // Deep Navy #0B1F4B
-  doc.setLineWidth(1.0);
-  doc.rect(margin, margin, pageWidth - margin * 2, pageHeight - margin * 2);
-
-  doc.setDrawColor(203, 213, 225); // Slate-300
-  doc.setLineWidth(0.3);
-  doc.rect(margin + 2, margin + 2, pageWidth - (margin + 2) * 2, pageHeight - (margin + 2) * 2);
-
-  let currentY = margin + 5;
-
-  // 1. School Header
-  const logoSize = 17;
-  const logoX = margin + 6;
-  const logoY = currentY;
-
-  if (logoBase64) {
-    try {
-      const format = logoBase64.includes('png') ? 'PNG' : 'JPEG';
-      doc.addImage(logoBase64, format, logoX, logoY, logoSize, logoSize);
-    } catch {
-      // Graceful fallback
-    }
-  }
-
-  // School Details (Centered between logo and right badge)
-  doc.setFont('times', 'bold');
-  doc.setTextColor(11, 31, 75);
+  const nameWidth = WIDTH - 66;
+  const centre = LEFT + 24 + nameWidth / 2;
+  let y = 20;
   const schoolName = (settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
-  // Keep the name inside the space between the logo and the badge: shrink until it fits.
-  const nameMaxWidth = pageWidth - margin * 2 - 22 - 40;
-  let nameSize = 15;
-  doc.setFontSize(nameSize);
-  while (nameSize > 9 && doc.getTextWidth(schoolName) > nameMaxWidth) {
-    nameSize -= 0.5;
-    doc.setFontSize(nameSize);
-  }
-  doc.text(schoolName, margin + 22 + nameMaxWidth / 2, currentY + 4, { align: 'center' });
+  y += writeText(doc, schoolName, centre, y, { size: 15, bold: true, color: NAVY, align: 'center', maxWidth: nameWidth, maxLines: 1 });
+  y += writeText(doc, settings.schoolAddress || 'Sheohar, Bihar - 843329', centre, y, {
+    size: 8.5, color: [71, 85, 105], align: 'center', maxWidth: nameWidth,
+  }) + 0.8;
+  const affCode = settings.affiliationCode || settings.affiliationNumber || '';
+  const board = settings.affiliatedBoard || '';
+  const affLine = [
+    board ? `Affiliated to ${board}` : '',
+    affCode ? `Affiliation No: ${affCode}` : '',
+    settings.schoolCode ? `School Code: ${settings.schoolCode}` : '',
+  ].filter(Boolean).join('  |  ');
+  if (affLine) y += writeText(doc, affLine, centre, y, { size: 7.5, bold: true, color: [51, 65, 85], align: 'center', maxWidth: nameWidth });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', margin + 22 + nameMaxWidth / 2, currentY + 8.5, {
-    align: 'center',
+  const badgeX = PAGE_W - LEFT - 36;
+  doc.setFillColor(254, 243, 199);
+  doc.setDrawColor(217, 119, 6);
+  doc.setLineWidth(0.3);
+  doc.rect(badgeX, 16, 36, 7, 'FD');
+  writeText(doc, 'OFFICIAL HALL TICKET', badgeX + 18, 20.7, { size: 7, bold: true, color: [146, 64, 14], align: 'center', maxWidth: 34 });
+  writeText(doc, `Session ${exam.academicSession || settings.currentAcademicSession || ''}`, badgeX + 18, 27, {
+    size: 7, color: MUTED, align: 'center', maxWidth: 36,
   });
 
-  const affCode = settings.affiliationCode || settings.affiliationNumber || '';
-  const schCode = settings.schoolCode || '';
-  const board = settings.affiliatedBoard || '';
-  doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(51, 65, 85);
-  const affLine = [board ? `Affiliated to ${board}` : '', affCode ? `Affiliation No: ${affCode}` : '', schCode ? `School Code: ${schCode}` : ''].filter(Boolean).join('  |  ');
-  if (affLine) doc.text(affLine, margin + 22 + nameMaxWidth / 2, currentY + 12.5, { align: 'center', maxWidth: nameMaxWidth });
-
-  // Top Right Badge
-  const session = exam?.academicSession || settings.currentAcademicSession || '2026-2027';
-  doc.setFillColor(254, 243, 199); // Amber-100
-  doc.setDrawColor(217, 119, 6); // Amber-600
-  doc.setLineWidth(0.3);
-  doc.rect(pageWidth - margin - 38, currentY, 32, 6.5, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(146, 64, 14); // Amber-800
-  doc.text('OFFICIAL HALL TICKET', pageWidth - margin - 22, currentY + 4.5, { align: 'center' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(`Session ${session}`, pageWidth - margin - 22, currentY + 10, { align: 'center' });
-
-  currentY += 16;
-
-  // Thin header rule
+  y = Math.max(y, 37);
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.4);
-  doc.line(margin + 4, currentY, pageWidth - margin - 4, currentY);
-  currentY += 3;
+  doc.line(LEFT, y, PAGE_W - LEFT, y);
+  y += 3;
 
-  // 2. Admit Card Title Ribbon
-  const examNameClean = (exam?.name || exam?.title || 'Examination').toUpperCase();
-  const examTypeClean = (exam?.examType ? exam.examType.replace('_', ' ') : 'ANNUAL').toUpperCase();
-  const ribbonText = `ADMIT CARD: ${examNameClean} (${examTypeClean})`;
+  const examName = (exam.name || exam.title || 'Examination').toUpperCase();
+  const examType = (exam.examType ? exam.examType.replace('_', ' ') : 'ANNUAL').toUpperCase();
+  doc.setFillColor(241, 245, 249);
+  doc.setDrawColor(...INK);
+  doc.rect(LEFT, y, WIDTH, 9, 'FD');
+  writeText(doc, `ADMIT CARD: ${examName} (${examType})`, PAGE_W / 2, y + 5.9, {
+    size: 10.5, bold: true, align: 'center', maxWidth: WIDTH - 6, maxLines: 1,
+  });
+  y += 13;
 
-  doc.setFillColor(241, 245, 249); // slate-100
-  doc.setDrawColor(15, 23, 42); // slate-900
-  doc.setLineWidth(0.4);
-  const ribbonWidth = 160;
-  const ribbonHeight = 6.5;
-  const ribbonX = (pageWidth - ribbonWidth) / 2;
-  doc.rect(ribbonX, currentY, ribbonWidth, ribbonHeight, 'FD');
+  const cardY = y;
+  const cardH = 48;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.rect(LEFT, cardY, WIDTH, cardH, 'FD');
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(ribbonText, pageWidth / 2, currentY + 4.5, { align: 'center' });
-
-  currentY += ribbonHeight + 4;
-
-  // 3. Student Particulars & Photo Card
-  const cardY = currentY;
-  const cardHeight = 33;
-  const cardWidth = pageWidth - (margin + 4) * 2;
-
-  doc.setFillColor(248, 250, 252); // slate-50
-  doc.setDrawColor(203, 213, 225); // slate-300
-  doc.setLineWidth(0.4);
-  doc.rect(margin + 4, cardY, cardWidth, cardHeight, 'FD');
-
-  // Photo
-  const photoW = 20;
-  const photoH = 25;
-  const photoX = margin + 8;
-  const photoY = cardY + 3;
-
-  let photoRendered = false;
-  if (photoBase64 && photoBase64.startsWith('data:image/')) {
-    try {
-      const isPng = photoBase64.startsWith('data:image/png');
-      const format = isPng ? 'PNG' : 'JPEG';
-      doc.addImage(photoBase64, format, photoX, photoY, photoW, photoH);
-      photoRendered = true;
-    } catch (err) {
-      console.warn('[AdmitCardPdfExporter] Primary addImage failed, attempting raster fallback:', err);
-      try {
-        const fallbackRaster = await ensureRasterJpegOrPng(photoBase64);
-        if (fallbackRaster && fallbackRaster.startsWith('data:image/')) {
-          doc.addImage(fallbackRaster, 'JPEG', photoX, photoY, photoW, photoH);
-          photoRendered = true;
-        }
-      } catch {}
-    }
-  }
-
-  if (!photoRendered) {
+  // Passport proportions (35 x 45).
+  const photoW = 31;
+  const photoH = 40;
+  const photoX = LEFT + 3;
+  const photoY = cardY + 2.5;
+  const drawn = !!photo && photo.startsWith('data:image/') && addPhoto(doc, photo, photoX, photoY, photoW, photoH);
+  if (!drawn) {
     doc.setFillColor(226, 232, 240);
     doc.rect(photoX, photoY, photoW, photoH, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.setTextColor(71, 85, 105);
-    doc.text(student.name.charAt(0).toUpperCase(), photoX + photoW / 2, photoY + photoH / 2 + 3, {
-      align: 'center',
+    writeText(doc, student.name.charAt(0).toUpperCase(), photoX + photoW / 2, photoY + photoH / 2, {
+      size: 18, bold: true, color: [71, 85, 105], align: 'center', maxWidth: photoW,
     });
-    doc.setFontSize(6);
-    doc.setFont('helvetica', 'normal');
-    doc.text('PHOTO', photoX + photoW / 2, photoY + photoH / 2 + 8, { align: 'center' });
+    writeText(doc, 'PHOTO', photoX + photoW / 2, photoY + photoH / 2 + 7, { size: 7, color: [71, 85, 105], align: 'center', maxWidth: photoW });
   }
-
-  // Photo outline
-  doc.setDrawColor(148, 163, 184);
+  doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.3);
   doc.rect(photoX, photoY, photoW, photoH);
-
-  // Roll number below photo
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Roll No: ${student.rollNumber || '—'}`, photoX + photoW / 2, photoY + photoH + 3.5, {
-    align: 'center',
+  writeText(doc, `Roll No: ${student.rollNumber || '—'}`, photoX + photoW / 2, photoY + photoH + 3.8, {
+    size: 8, bold: true, color: [51, 65, 85], align: 'center', maxWidth: photoW + 4, maxLines: 1,
   });
 
-  // Demographic Matrix (Two columns)
-  const col1X = photoX + photoW + 6;
-  const col2X = col1X + 75;
-  let textY = cardY + 6;
-  const rowSpacing = 6;
-
-  const fatherName = student.fatherName || student.parentName || 'Guardian';
-  const regNo = student.registrationNumber || student.admissionNumber;
-
-  const demoCol1: [string, string][] = [
+  const fields: [string, string][] = [
     ["Candidate's Full Name", student.name.toUpperCase()],
+    ["Father's / Guardian's Name", student.fatherName || student.parentName || 'Guardian'],
     ['Class & Section', `${student.className || 'Class'} - Section ${student.section || 'A'}`],
-    ['Admission / Scholar No', student.admissionNumber],
-    ['Registration Number', regNo],
-  ];
-
-  const demoCol2: [string, string][] = [
-    ["Father's / Guardian's Name", fatherName],
     ['Date of Birth', student.dob || '—'],
+    ['Admission / Scholar No', student.admissionNumber || '—'],
     ['Examination Venue', exam.roomVenue || 'Main Campus Examination Hall'],
+    ['Registration Number', student.registrationNumber || student.admissionNumber || '—'],
     ['Admit Card Status', 'VERIFIED & ISSUED'],
   ];
-
-  for (let i = 0; i < demoCol1.length; i++) {
-    // Left column
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(demoCol1[i][0] + ':', col1X, textY);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text(demoCol1[i][1], col1X + 32, textY);
-
-    // Right column
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 116, 139);
-    doc.text(demoCol2[i][0] + ':', col2X, textY);
-
-    if (demoCol2[i][0] === 'Admit Card Status') {
-      doc.setFillColor(209, 250, 229); // emerald-100
-      doc.setDrawColor(16, 185, 129); // emerald-500
-      doc.setLineWidth(0.2);
-      doc.rect(col2X + 34, textY - 3.5, 30, 4.5, 'FD');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.5);
-      doc.setTextColor(6, 95, 70); // emerald-800
-      doc.text(demoCol2[i][1], col2X + 49, textY - 0.5, { align: 'center' });
-    } else {
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
-      const valueX = col2X + 34;
-      const valueWidth = pageWidth - margin - 6 - valueX;
-      const fitted = doc.splitTextToSize(String(demoCol2[i][1] ?? ''), valueWidth) as string[];
-      doc.text(fitted.length > 1 ? `${fitted[0].replace(/\s+\S*$/, '')}...` : fitted[0] || '', valueX, textY);
-    }
-
-    textY += rowSpacing;
-  }
-
-  currentY = cardY + cardHeight + 4;
-
-  // 4. Timetable / Schedule Header
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(15, 23, 42);
-  doc.text('EXAMINATION SCHEDULE & SEATING ALLOTMENT', margin + 4, currentY);
-
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(6.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('* Candidate must occupy allotted seat 15 mins prior to commencement', pageWidth - margin - 4, currentY, {
-    align: 'right',
+  const colX = [photoX + photoW + 6, photoX + photoW + 6 + 74];
+  const colW = [71, PAGE_W - LEFT - 3 - colX[1]];
+  fields.forEach(([label, value], i) => {
+    const col = i % 2;
+    const rowY = cardY + 6 + Math.floor(i / 2) * 11;
+    writeText(doc, label, colX[col], rowY, { size: 7.5, color: MUTED, maxWidth: colW[col] });
+    writeText(doc, value, colX[col], rowY + 4.2, {
+      size: 9.5, bold: true, color: label === 'Admit Card Status' ? [6, 95, 70] : INK, maxWidth: colW[col], maxLines: 2,
+    });
   });
-  currentY += 2;
 
-  // Prepare table data
-  const scheduleItems = options.schedule || getApplicableSchedule(student, exam);
-  const tableRows =
-    scheduleItems.length > 0
-      ? scheduleItems.map((item, idx) => {
-          let dayOfWeek = '';
-          try {
-            if (item.date) {
-              const d = new Date(item.date);
-              dayOfWeek = d.toLocaleDateString('en-US', { weekday: 'short' });
-            }
-          } catch {}
+  return cardY + cardH + 6;
+}
 
-          const dateDisplay = `${item.date || '—'}${dayOfWeek ? ` (${dayOfWeek})` : ''}`;
-          const timeDisplay = item.startTime && item.endTime ? `${item.startTime} - ${item.endTime}` : item.startTime || '09:00 AM';
-          const roomDisplay = item.roomNumber || exam.roomVenue || 'Exam Hall';
+interface ScheduleTable {
+  head: string[];
+  body: any[][];
+  widths: number[];
+  padding: number;
+}
 
-          return [
-            String(idx + 1),
-            dateDisplay,
-            item.subjectName || 'Subject',
-            timeDisplay,
-            String(item.maxMarks || 100),
-            roomDisplay,
-            '', // Invigilator signature column
-          ];
-        })
-      : [
-          [
-            '1',
-            'As per Notice Board',
-            'All Registered Curriculum Papers',
-            '09:00 AM - 12:00 PM',
-            '100',
-            exam.roomVenue || 'Exam Hall',
-            '',
-          ],
-        ];
+/** `compact` puts date and timing on one line each, so long timetables still fit on the page. */
+function scheduleTable(items: ExamScheduleItem[], exam: Exam, compact = false): ScheduleTable {
+  // Exams saved without shifts keep a table with no Shift column.
+  const showShift = items.some((item) => item.shift);
+  const head = ['#', 'Date & Day', 'Subject Name', ...(showShift ? ['Shift'] : []), 'Timing', 'Max Marks', 'Room / Hall', 'Invigilator Sign'];
+  const widths = showShift ? [8, 26, 43, 23, 28, 13, 22, 19] : [8, 28, 56, 30, 13, 26, 21];
+  const body: any[][] = items.map((item, idx) => {
+    const day = !Number.isNaN(Date.parse(`${item.date}T00:00:00Z`))
+      ? new Date(`${item.date}T00:00:00Z`).toLocaleDateString('en-US', { weekday: compact ? 'short' : 'long', timeZone: 'UTC' })
+      : '';
+    return [
+      String(idx + 1),
+      [item.date || '—', day].filter(Boolean).join(compact ? ' ' : '\n'),
+      item.subjectName || '—',
+      ...(showShift ? [item.shift || '—'] : []),
+      // Only the saved timing is printed.
+      (compact ? formatExamTiming(item) : formatExamTiming(item).replace(' - ', ' -\n')) || '—',
+      String(item.maxMarks ?? '—'),
+      item.roomNumber || exam.roomVenue || '—',
+      '',
+    ];
+  });
+  if (!body.length) {
+    body.push([{ content: 'No examination papers have been scheduled for this class yet.', colSpan: head.length }]);
+  }
+  return { head, body, widths, padding: compact ? 0.9 : 1.4 };
+}
 
+/** Draws the schedule; returns where it ended and how many pages it needed. */
+function drawSchedule(doc: jsPDF, table: ScheduleTable, startY: number, fontSize: number, rowHeight: number) {
+  const firstPage = doc.getNumberOfPages();
+  const pad = table.padding;
+  const columnStyles: Record<number, any> = {};
+  table.widths.forEach((cellWidth, i) => {
+    columnStyles[i] = { cellWidth, halign: table.head[i] === 'Subject Name' ? 'left' : 'center' };
+    if (i === 0 || table.head[i] === 'Subject Name') columnStyles[i].fontStyle = 'bold';
+  });
   autoTable(doc, {
-    startY: currentY,
-    margin: { left: margin + 4, right: margin + 4, top: 0, bottom: 0 },
-    head: [['#', 'Date & Day', 'Subject Name', 'Time', 'Max Marks', 'Room / Hall', 'Invigilator Sign']],
-    body: tableRows,
+    startY,
+    margin: { left: LEFT, right: LEFT, top: 16, bottom: 18 },
+    tableWidth: WIDTH,
+    head: [table.head],
+    body: table.body,
     theme: 'grid',
-    pageBreak: 'avoid',
     rowPageBreak: 'avoid',
     styles: {
-      fontSize: 7.5,
-      cellPadding: 1.8,
-      font: 'helvetica',
-      textColor: [15, 23, 42],
-      lineColor: [15, 23, 42],
-      lineWidth: 0.2,
-      minCellHeight: 5.5,
+      font: 'helvetica', fontSize, cellPadding: pad, textColor: INK, lineColor: INK, lineWidth: 0.2,
+      valign: 'middle', overflow: 'linebreak',
     },
-    headStyles: {
-      fillColor: [226, 232, 240], // slate-200
-      textColor: [15, 23, 42],
-      fontStyle: 'bold',
-      halign: 'center',
+    headStyles: { fillColor: [226, 232, 240], textColor: INK, fontStyle: 'bold', halign: 'center', valign: 'middle', minCellHeight: 10 },
+    bodyStyles: { minCellHeight: rowHeight },
+    columnStyles,
+    // Hindi cells: wrap with the real Hindi font, then lay the shaped text over the cell.
+    didParseCell: (data) => {
+      const raw = data.cell.text.join('\n');
+      if (!hasDevanagariProvider() || !hasDevanagari(raw)) return;
+      const span = data.cell.colSpan || 1;
+      const widthMm = table.widths.slice(data.column.index, data.column.index + span).reduce((a, b) => a + b, 0) - pad * 2;
+      const lines = wrapForWidth(raw, widthMm, { fontPt: fontSize, bold: data.cell.styles.fontStyle === 'bold' });
+      (data.cell as any).hindi = { lines, widthMm };
+      data.cell.text = lines.map(() => ' ');
     },
-    columnStyles: {
-      0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
-      1: { cellWidth: 32, halign: 'left' },
-      2: { cellWidth: 38, halign: 'left', fontStyle: 'bold' },
-      3: { cellWidth: 30, halign: 'center' },
-      4: { cellWidth: 15, halign: 'center' },
-      5: { cellWidth: 32, halign: 'center', fontSize: 7 },
-      6: { halign: 'center', cellWidth: 'auto' }, // Remaining width for invigilator signature
+    didDrawCell: (data) => {
+      const hindi = (data.cell as any).hindi as { lines: string[]; widthMm: number } | undefined;
+      if (!hindi) return;
+      const image = renderLinesImage(hindi.lines, hindi.widthMm, {
+        fontPt: fontSize, bold: data.cell.styles.fontStyle === 'bold', color: INK,
+        align: data.cell.styles.halign as 'left' | 'center' | 'right',
+      });
+      if (!image) return;
+      doc.addImage(image.dataUrl, 'PNG', data.cell.x + pad, data.cell.y + (data.cell.height - image.heightMm) / 2,
+        image.widthMm, image.heightMm, undefined, 'FAST');
     },
   });
+  const last = (doc as any).lastAutoTable;
+  return {
+    finalY: last.finalY as number,
+    headHeight: last.head[0].height as number,
+    pages: doc.getNumberOfPages() - firstPage + 1,
+  };
+}
 
-  const finalTableY = (doc as any).lastAutoTable?.finalY || currentY + 40;
-  currentY = finalTableY + 4;
+function instructionRules(exam: Exam): string[] {
+  const own = String(exam.instructions || 'Any candidate caught using unfair means will be disqualified immediately as per school examination bylaws.')
+    .split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  return [
+    'Candidates must occupy their allotted seats 15 minutes before the scheduled time. No entry permitted after commencement.',
+    'Admit Card along with School ID Card must be produced on all examination days.',
+    'Mobile phones, smartwatches, digital calculators, study notes, or any electronic devices are strictly prohibited.',
+    'Use only blue or royal blue ballpoint pen for writing answers. Borrowing stationery during exam hours is strictly disallowed.',
+    ...own,
+  ].map((rule, i) => `${i + 1}. ${rule}`);
+}
 
-  // 5. Rules & Instructions for Candidates
-  const instructionBoxY = currentY;
-  const instructionBoxHeight = 27;
-  const instructionBoxWidth = pageWidth - (margin + 4) * 2;
+const RULES_TITLE = 'RULES & INSTRUCTIONS FOR CANDIDATES:';
+
+function rulesHeight(doc: jsPDF, rules: string[], size: number): number {
+  const pitch = size * PT_TO_MM * LINE_HEIGHT_FACTOR;
+  return rules.reduce((h, rule) => h + wrapText(doc, rule, { size, maxWidth: WIDTH - 8 }).lines.length * pitch + 1, 11);
+}
+
+/** The instructions box fills everything from `top` to the signature area. */
+function drawRulesBox(doc: jsPDF, rules: string[], top: number): void {
+  const height = BODY_BOTTOM - top;
+  let size = 10.5;
+  while (size > 7 && rulesHeight(doc, rules, size) > height) size -= 0.5;
+  const spare = Math.max(0, height - rulesHeight(doc, rules, size));
+  const gap = 1 + Math.min(spare / rules.length, 7);
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.3);
-  doc.rect(margin + 4, instructionBoxY, instructionBoxWidth, instructionBoxHeight, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(15, 23, 42);
-  doc.text('RULES & INSTRUCTIONS FOR CANDIDATES:', margin + 7, instructionBoxY + 4.5);
-
-  const rules = [
-    '1. Candidates must occupy their allotted seats 15 minutes before the scheduled time. No entry permitted after commencement.',
-    '2. Admit Card along with School ID Card must be produced on all examination days.',
-    '3. Mobile phones, smartwatches, digital calculators, study notes, or any electronic devices are strictly prohibited.',
-    '4. Use only blue or royal blue ballpoint pen for writing answers. Borrowing stationery during exam hours is strictly disallowed.',
-    `5. ${exam.instructions || 'Any candidate caught using unfair means will be disqualified immediately as per school examination bylaws.'}`,
-  ];
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(51, 65, 85);
-  let ruleY = instructionBoxY + 8.5;
+  doc.rect(LEFT, top, WIDTH, height, 'FD');
+  writeText(doc, RULES_TITLE, LEFT + 4, top + 6, { size: 9.5, bold: true, maxWidth: WIDTH - 8 });
+  let y = top + 12;
   for (const rule of rules) {
-    const splitRule = doc.splitTextToSize(rule, instructionBoxWidth - 6);
-    doc.text(splitRule[0], margin + 7, ruleY);
-    ruleY += 3.8;
+    y += writeText(doc, rule, LEFT + 4, y, { size, color: [51, 65, 85], maxWidth: WIDTH - 8 }) + gap;
   }
+}
 
-  // 6. Signatures (Anchored safely at bottom of page)
-  const sigY = pageHeight - margin - 18;
-  doc.setDrawColor(148, 163, 184);
+/** Used only when a very long timetable or instruction text cannot share one page: nothing is dropped. */
+function flowRules(doc: jsPDF, rules: string[], startY: number): void {
+  let y = startY;
+  const room = (needed: number) => {
+    if (y + needed <= BODY_BOTTOM) return;
+    doc.addPage('a4', 'portrait');
+    drawPageBorder(doc);
+    y = 20;
+  };
+  room(14);
+  writeText(doc, RULES_TITLE, LEFT, y, { size: 9.5, bold: true, maxWidth: WIDTH });
+  y += 6;
+  const size = 9;
+  const pitch = size * PT_TO_MM * LINE_HEIGHT_FACTOR;
+  for (const rule of rules) {
+    const { lines } = wrapText(doc, rule, { size, maxWidth: WIDTH });
+    for (const line of lines) {
+      room(pitch);
+      y += writeText(doc, line, LEFT, y, { size, color: [51, 65, 85], maxWidth: WIDTH + 1 });
+    }
+    y += 1;
+  }
+}
+
+function drawSignatures(doc: jsPDF, settings: SchoolSettings, signature: string | null): void {
+  const centres = [LEFT + WIDTH / 6, PAGE_W / 2, PAGE_W - LEFT - WIDTH / 6];
+  if (signature) addContained(doc, signature, centres[2] - 22, SIGN_LINE_Y - 13, 44, 12);
+  doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.4);
+  centres.forEach((x) => doc.line(x - 24, SIGN_LINE_Y, x + 24, SIGN_LINE_Y));
+  const label = (text: string, x: number, y: number, size = 8.5, color: Rgb = INK, bold = true) =>
+    writeText(doc, text, x, y, { size, bold, color, align: 'center', maxWidth: WIDTH / 3 - 4, maxLines: 1 });
+  label("Candidate's Signature", centres[0], SIGN_LINE_Y + 4.5);
+  label("Class Teacher's Signature", centres[1], SIGN_LINE_Y + 4.5);
+  label(settings.principalName || 'Principal', centres[2], SIGN_LINE_Y + 4.5);
+  label('Controller of Examinations', centres[2], SIGN_LINE_Y + 8, 7, MUTED, false);
+}
 
-  // Candidate
-  doc.line(margin + 8, sigY, margin + 48, sigY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(51, 65, 85);
-  doc.text("Candidate's Signature", margin + 28, sigY + 4, { align: 'center' });
+/**
+ * Adds one student's admit card (A4 portrait) to the document. It is one page; only a timetable or instruction
+ * text too long for one page continues on the next.
+ */
+async function buildSingleAdmitCardPage(doc: jsPDF, options: AdmitCardPdfOptions, isFirstPage: boolean): Promise<void> {
+  const { student, exam, settings } = options;
 
-  // Class Teacher
-  doc.line(pageWidth / 2 - 20, sigY, pageWidth / 2 + 20, sigY);
-  doc.text("Class Teacher's Signature", pageWidth / 2, sigY + 4, { align: 'center' });
+  const [logo, photo, signature] = await Promise.all(
+    [
+      options.logoBase64 || (await getDocumentImageBase64Async(settings.schoolLogo, true)),
+      options.photoBase64 || (await resolveStudentPhotoBase64(student)),
+      options.sigBase64 || (await getDocumentImageBase64Async(settings.principalSignature)),
+    ].map((image) => ensureRasterJpegOrPng(image))
+  );
 
-  // Principal / Controller of Examinations
-  const prinX = pageWidth - margin - 48;
-  doc.line(prinX, sigY, pageWidth - margin - 8, sigY);
+  const items = sortExamSchedule(options.schedule || getApplicableSchedule(student, exam));
+  const rules = instructionRules(exam);
 
-  if (sigBase64) {
-    try {
-      const sigFormat = sigBase64.includes('png') ? 'PNG' : 'JPEG';
-      doc.addImage(sigBase64, sigFormat, prinX + 4, sigY - 11, 32, 9);
-    } catch {
-      // Signature image render fallback
-    }
+  const texts = [
+    settings.schoolName, settings.schoolAddress, settings.affiliatedBoard, settings.principalName,
+    student.name, student.fatherName, student.parentName, student.className,
+    exam.name, exam.title, exam.examType, exam.roomVenue, ...rules,
+    ...items.flatMap((i) => [i.subjectName, i.shift, i.roomNumber]),
+  ];
+  if (texts.some(hasDevanagari)) {
+    // Browser only: installs the loader for the bundled Hindi font.
+    if (!hasDevanagariProvider() && typeof document !== 'undefined') await import('./pdfDevanagariBrowser');
+    await prepareDevanagari(texts);
   }
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(15, 23, 42);
-  doc.text(settings.principalName || 'Principal', pageWidth - margin - 28, sigY + 4, { align: 'center' });
+  if (!isFirstPage) doc.addPage('a4', 'portrait');
+  drawPageBorder(doc);
+  const sectionY = drawCardTop(doc, options, logo, photo);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Controller of Examinations', pageWidth - margin - 28, sigY + 7.5, { align: 'center' });
+  writeText(doc, 'EXAMINATION SCHEDULE & SEATING ALLOTMENT', LEFT, sectionY, { size: 9, bold: true, maxWidth: 100 });
+  writeText(doc, '* Be seated 15 minutes before the paper starts', PAGE_W - LEFT, sectionY, {
+    size: 7, color: MUTED, align: 'right', maxWidth: 80,
+  });
+  const tableY = sectionY + 2.5;
 
-  // Strict Single Page Invariant: Delete any accidental extra page
-  if (isFirstPage) {
-    while (doc.getNumberOfPages() > 1) {
-      doc.deletePage(doc.getNumberOfPages());
+  const limitFor = (rulesSize: number) => BODY_BOTTOM - rulesHeight(doc, rules, rulesSize) - 5;
+  const tableLimit = limitFor(8);
+  // Try sizes on a scratch document: the roomiest that still leaves space for the instructions wins.
+  const measure = (table: ScheduleTable, fontSize: number, rowHeight: number) =>
+    drawSchedule(new jsPDF({ unit: 'mm', format: 'a4' }), table, tableY, fontSize, rowHeight);
+  const fits = (m: { pages: number; finalY: number }, limit: number) => m.pages === 1 && m.finalY <= limit;
+  const regular = scheduleTable(items, exam);
+  const compact = scheduleTable(items, exam, true);
+  const layout = [
+    ...[9, 8.5, 8, 7.5].map((size) => ({ table: regular, size })),
+    ...[8, 7.5, 7, 6.5].map((size) => ({ table: compact, size })),
+  ].find(({ table, size }) => fits(measure(table, size, 0), tableLimit));
+
+  if (layout) {
+    const { table, size } = layout;
+    const natural = measure(table, size, 0);
+    // Keep the instructions comfortably readable when the table leaves room for that.
+    const limit = natural.finalY <= limitFor(9.5) ? limitFor(9.5) : tableLimit;
+    // Spread the rows over the space available, within a readable height.
+    let rowHeight = Math.min(20, (limit - tableY - natural.headHeight) / table.body.length);
+    while (rowHeight > 0 && !fits(measure(table, size, rowHeight), limit)) rowHeight -= 0.5;
+    drawRulesBox(doc, rules, drawSchedule(doc, table, tableY, size, Math.max(0, rowHeight)).finalY + 5);
+  } else {
+    const startPage = doc.getNumberOfPages();
+    const endY = drawSchedule(doc, compact, tableY, 7.5, 0).finalY + 7;
+    for (let page = startPage + 1; page <= doc.getNumberOfPages(); page++) {
+      doc.setPage(page);
+      drawPageBorder(doc);
     }
+    doc.setPage(doc.getNumberOfPages());
+    flowRules(doc, rules, endY);
   }
+
+  drawSignatures(doc, settings, signature);
+}
+
+/** Builds one student's admit card document without saving or printing it. */
+export async function createAdmitCardPdf(options: AdmitCardPdfOptions): Promise<jsPDF> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  await buildSingleAdmitCardPage(doc, options, true);
+  return doc;
 }
 
 /**
  * Generates and downloads a single student high-resolution Admit Card PDF.
- * Guaranteed to fit exactly on 1 A4 page with dynamic photo, logo and signatures.
+ * One A4 page with dynamic photo, logo and signatures.
  */
 export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions, action: 'download' | 'print' = 'download'): Promise<boolean> {
   try {
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
-      compress: true,
-    });
-
-    const [logoBase64, photoBase64, sigBase64] = await Promise.all([
-      options.logoBase64
-        ? options.logoBase64
-        : getDocumentImageBase64Async(options.settings.schoolLogo, true),
-      options.photoBase64
-        ? options.photoBase64
-        : resolveStudentPhotoBase64(options.student),
-      options.sigBase64
-        ? options.sigBase64
-        : getDocumentImageBase64Async(options.settings.principalSignature),
-    ]);
-
-    await buildSingleAdmitCardPage(
-      doc,
-      {
-        ...options,
-        logoBase64,
-        photoBase64,
-        sigBase64,
-      },
-      true
-    );
-
-    // Final safety clamp: Exactly 1 page
-    while (doc.getNumberOfPages() > 1) {
-      doc.deletePage(doc.getNumberOfPages());
-    }
+    const doc = await createAdmitCardPdf(options);
 
     const cleanStudentName = options.student.name.replace(/[^a-zA-Z0-9]/g, '_');
     const examClean = (options.exam?.name || options.exam?.title || 'Exam').replace(/[^a-zA-Z0-9]/g, '_');
@@ -541,7 +551,7 @@ export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions, action:
 }
 
 /**
- * Generates and downloads a bulk PDF containing exactly 1 A4 page per student.
+ * Generates and downloads a bulk PDF; each student starts on a new A4 page.
  */
 export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions, action: 'download' | 'print' = 'download'): Promise<boolean> {
   try {
@@ -604,11 +614,6 @@ export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions
         },
         i === 0
       );
-    }
-
-    // Ensure total pages equals number of students
-    while (doc.getNumberOfPages() > uniqueStudents.length) {
-      doc.deletePage(doc.getNumberOfPages());
     }
 
     const schoolClean = (settings.schoolName || 'PDS_School').replace(/[^a-zA-Z0-9]/g, '_');

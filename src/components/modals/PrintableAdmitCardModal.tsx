@@ -14,6 +14,8 @@ import {
 } from '../../utils/documentImageHelper';
 import { letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 import { isTwoStage, scheduleGaps } from '../../utils/examStage';
+import { sortExamSchedule } from '../../utils/examSchedule';
+import { formatExamTiming } from '../../utils/examShift';
 import { api } from '../../services/api';
 
 interface PrintableAdmitCardModalProps {
@@ -182,7 +184,8 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
   };
 
   const renderSingleAdmitCard = (st: Student) => {
-    const applicableSchedule = getStudentSchedule(st);
+    const applicableSchedule = sortExamSchedule(getStudentSchedule(st));
+    const showShift = applicableSchedule.some((item) => item.shift);
     const photoSrc =
       photosMap.get(st.id) ||
       photosMap.get(st.admissionNumber) ||
@@ -250,7 +253,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                 id={`admit-card-student-photo-${st.id}`}
                 src={photoSrc}
                 alt={st.name}
-                className="w-20 h-24 sm:w-22 sm:h-26 rounded object-cover border border-slate-400 shadow-2xs bg-white"
+                className="w-28 h-36 rounded object-cover object-top border border-slate-400 shadow-2xs bg-white"
                 crossOrigin="anonymous"
                 referrerPolicy="no-referrer"
                 onLoad={(e) => {
@@ -268,7 +271,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                 }}
               />
             ) : (
-              <div className="w-20 h-24 sm:w-22 sm:h-26 rounded bg-slate-200 text-slate-600 font-bold text-xl flex flex-col items-center justify-center border border-slate-400">
+              <div className="w-28 h-36 rounded bg-slate-200 text-slate-600 font-bold text-xl flex flex-col items-center justify-center border border-slate-400">
                 <span>{st.name?.charAt(0) || 'S'}</span>
                 <span className="text-[8.5px] font-sans uppercase text-slate-500 mt-1">Photo</span>
               </div>
@@ -333,6 +336,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                 <th className="border border-slate-900 py-1.5 px-2 w-8 text-center">#</th>
                 <th className="border border-slate-900 py-1.5 px-2">Date & Day</th>
                 <th className="border border-slate-900 py-1.5 px-2">Subject Name</th>
+                {showShift && <th className="border border-slate-900 py-1.5 px-2 text-center">Shift</th>}
                 <th className="border border-slate-900 py-1.5 px-2 text-center">Time</th>
                 <th className="border border-slate-900 py-1.5 px-2 text-center">Max Marks</th>
                 <th className="border border-slate-900 py-1.5 px-2 text-center">Room / Hall</th>
@@ -363,8 +367,11 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                       <td className="border border-slate-900 py-1 px-2 font-bold text-slate-900">
                         {item.subjectName}
                       </td>
+                      {showShift && (
+                        <td className="border border-slate-900 py-1 px-2 text-center">{item.shift || '—'}</td>
+                      )}
                       <td className="border border-slate-900 py-1 px-2 text-center font-semibold">
-                        {item.startTime} - {item.endTime}
+                        {formatExamTiming(item) || '—'}
                       </td>
                       <td className="border border-slate-900 py-1 px-2 text-center">
                         {item.maxMarks || 100}
@@ -380,7 +387,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} className="border border-slate-900 p-3 text-center text-slate-500 font-sans">
+                  <td colSpan={showShift ? 8 : 7} className="border border-slate-900 p-3 text-center text-slate-500 font-sans">
                     No scheduled papers registered for {st.className} in this examination.
                   </td>
                 </tr>

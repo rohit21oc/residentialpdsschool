@@ -18,6 +18,8 @@ import {
   Tag,
 } from 'lucide-react';
 import { validateExamSchedule } from '../../utils/examSchedule';
+import { assignShift, ExamShift, retimeShift, shiftsFromSchedule } from '../../utils/examShift';
+import { ExamShiftPanel } from './ExamShiftPanel';
 import { AcademicClass, Exam, ExamScheduleItem, SchoolSettings, Subject } from '../../types';
 import { api } from '../../services/api';
 import { getApiUrl } from '../../services/apiConfig';
@@ -75,6 +77,8 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   const [admitCardStatus, setAdmitCardStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT');
   const [resultsStatus, setResultsStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT');
   const [schedule, setSchedule] = useState<ExamScheduleItem[]>([]);
+  // Shifts offered in the timetable; their saved form is the shift name and timing on each paper.
+  const [shifts, setShifts] = useState<ExamShift[]>(() => shiftsFromSchedule([]));
 
   // Custom Exam Types management
   const [customExamTypesList, setCustomExamTypesList] = useState<string[]>(() => {
@@ -233,6 +237,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setStatus((exam.status as any) || 'DRAFT');
       setAdmitCardStatus(exam.admitCardStatus || 'DRAFT');
       setResultsStatus(exam.resultsStatus || 'DRAFT');
+      setShifts(shiftsFromSchedule(exam.schedule));
 
       // Preload assigned subjects for each selected class and strictly filter schedule
       Promise.all(chosenClassIds.map((cid) => fetchAssignedSubjects(cid))).then((results) => {
@@ -271,6 +276,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setAdmitCardStatus('DRAFT');
       setResultsStatus('DRAFT');
       setSchedule([]);
+      setShifts(shiftsFromSchedule([]));
 
       // Auto-initialize timetable for default class with its assigned active subjects
       if (defaultClassId) {
@@ -590,6 +596,18 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
 
         return { ...row, [field]: value };
       })
+    );
+  };
+
+  const handleRetimeShift = (name: string, field: 'startTime' | 'endTime', value: string) => {
+    setShifts((prev) => prev.map((s) => (s.name === name ? { ...s, [field]: value } : s)));
+    setSchedule((prev) => retimeShift(prev, name, field, value));
+  };
+
+  // Applies to the classes on screen: one class tab, or every selected class.
+  const handleApplyShiftToShown = (name: string) => {
+    setSchedule((prev) =>
+      prev.map((row) => (activeTimetableTab === 'ALL' || row.classId === activeTimetableTab ? assignShift(row, name, shifts) : row))
     );
   };
 
@@ -1049,6 +1067,14 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               </div>
             )}
 
+            <ExamShiftPanel
+              shifts={shifts}
+              schedule={schedule}
+              onAdd={(name) => setShifts((prev) => [...prev, { name, startTime: '', endTime: '' }])}
+              onRetime={handleRetimeShift}
+              onApply={handleApplyShiftToShown}
+            />
+
             {/* Class-Wise Timetables */}
             {selectedClasses.length === 0 ? (
               <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500">
@@ -1128,6 +1154,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                   <th className="p-2.5">Subject</th>
                                   <th className="p-2.5 w-20">Section</th>
                                   <th className="p-2.5">Exam Date</th>
+                                  <th className="p-2.5">Shift</th>
                                   <th className="p-2.5 w-24">Start</th>
                                   <th className="p-2.5 w-24">End</th>
                                   <th className="p-2.5 w-16 text-center">Max</th>
@@ -1186,6 +1213,25 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                         }
                                         className="w-32 px-2 py-1 bg-white border border-slate-300 rounded font-semibold text-slate-900"
                                       />
+                                    </td>
+
+                                    {/* Shift */}
+                                    <td className="p-2">
+                                      <select
+                                        aria-label={`Shift for ${row.subjectName}`}
+                                        value={row.shift || ''}
+                                        onChange={(e) =>
+                                          setSchedule((prev) =>
+                                            prev.map((p) => (p.id === row.id ? assignShift(p, e.target.value, shifts) : p))
+                                          )
+                                        }
+                                        className="w-28 px-2 py-1 bg-white border border-slate-300 rounded font-medium text-slate-900"
+                                      >
+                                        <option value="">No shift</option>
+                                        {shifts.map((s) => (
+                                          <option key={s.name} value={s.name}>{s.name}</option>
+                                        ))}
+                                      </select>
                                     </td>
 
                                     {/* Start */}

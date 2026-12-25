@@ -11,7 +11,7 @@ const TODAY = '2026-11-16';
 const exams: any[] = [
   { id: 'e1', name: 'Half Yearly', examType: 'Half Yearly', status: 'PUBLISHED', classIds: ['c5'], startDate: '2026-11-15', endDate: '2026-11-22',
     schedule: [
-      { subjectName: 'Science', date: '2026-11-18', startTime: '09:00', endTime: '11:00', roomNumber: '5A', classId: 'c5', section: 'ALL' },
+      { subjectName: 'Science', date: '2026-11-18', shift: 'Morning', startTime: '09:00', endTime: '11:00', roomNumber: '5A', classId: 'c5', section: 'ALL' },
       { subjectName: 'Mathematics', date: '2026-11-15', startTime: '9:00 AM', endTime: '11:00 AM', classId: 'c5', section: 'ALL' },
       { subjectName: 'English', date: '2026-11-16', startTime: '09:00 AM', endTime: '10:30 AM', classId: 'c5', section: 'ALL', instructions: 'Bring ruler' },
       { subjectName: 'Hindi', date: '2026-11-22', startTime: '09:00 AM', classId: 'c5', section: 'B' },
@@ -32,6 +32,7 @@ check('a duplicate saved exam counts once', !a.papers.some((p) => p.subject === 
 check('phases: completed / today / upcoming', a.papers[0].phase === 'completed' && a.papers[1].phase === 'today' && a.papers[2].phase === 'upcoming');
 check('exam without a timetable is listed with its dates', a.noTimetable.length === 1 && a.noTimetable[0].examName === 'Periodic Test' && a.noTimetable[0].startDate === '2026-12-02');
 check('times are shown as 09:00 AM, duration is calculated', a.papers[2].startTime === '09:00 AM' && a.papers[2].durationLabel === '2 Hours' && a.papers[1].durationLabel === '1 Hour 30 Min');
+check('saved shift is shown; papers without one stay blank', a.papers[2].shift === 'Morning' && a.papers[0].shift === '');
 check('room and instructions come only from the data', a.papers[2].room === '5A' && a.papers[1].instructions === 'Bring ruler' && a.papers[0].room === '');
 
 check('filter by exam type', buildSchedule(exams, { classId: 'c5', examType: 'Periodic Test' }, TODAY).papers.length === 0 && buildSchedule(exams, { classId: 'c5', examType: 'Periodic Test' }, TODAY).noTimetable.length === 1);
