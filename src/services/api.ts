@@ -1,3 +1,4 @@
+import type { AnnouncementPlan } from '../../server/services/examAnnouncement';
 // Authoritative School Management System API - Dynamic MongoDB Architecture
 // All production data is synchronized with MongoDB Atlas endpoints.
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
@@ -7277,6 +7278,8 @@ class SchoolApiService {
       updatedAt: new Date().toISOString(),
     };
 
+    const previous = this.cache.exams[idx];
+    let refused = '';
     this.cache.exams[idx] = updated;
     this.addAudit('EXAM_UPDATED', 'Exam', id, `Updated exam details: ${updated.title}`);
     this.persist();
@@ -7292,15 +7295,67 @@ class SchoolApiService {
         this.cache.exams[idx] = saved;
         return saved;
       }
+      // The server refused the change: undo the optimistic update and say why.
+      if (res.status === 400 || res.status === 409) {
+        refused = (await res.json().catch(() => null))?.error || 'The server refused this change.';
+      }
     } catch (err) {
       console.error('[API] Error updating exam on server:', err);
     }
+    if (refused) {
+      this.cache.exams[idx] = previous;
+      this.persist();
+      throw new Error(refused);
+    }
     return updated;
+  }
+
+  // ---- Two-stage examinations (server-authoritative: no optimistic copy) ----
+  private async examRequest<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+    const res = await fetch(getApiUrl(path), {
+      method,
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw Object.assign(new Error(data?.error || 'The server could not complete this. Please try again.'), { preview: data?.preview });
+    return data as T;
+  }
+
+  private cacheExam(exam: Exam): Exam {
+    this.cache.exams = [exam, ...(this.cache.exams || []).filter((e) => e.id !== exam.id)];
+    this.persist();
+    return exam;
+  }
+
+  async saveExamAnnouncement(data: Partial<Exam>, id?: string): Promise<Exam> {
+    return this.cacheExam(await this.examRequest<Exam>(id ? `/api/exams/${id}/announcement` : '/api/exams/announcements', id ? 'PUT' : 'POST', data));
+  }
+
+  previewExamAnnouncement(id: string): Promise<AnnouncementPlan> {
+    return this.examRequest<AnnouncementPlan>(`/api/exams/${id}/announcement-preview`, 'GET');
+  }
+
+  async announceExam(id: string, plan: AnnouncementPlan): Promise<{ exam: Exam; billed: number; total: number }> {
+    const result = await this.examRequest<{ exam: Exam; billed: number; total: number }>(`/api/exams/${id}/announce`, 'POST', {
+      expectedCount: plan.eligible.length,
+      expectedTotal: plan.totalAmount,
+    });
+    this.cacheExam(result.exam);
+    void this.syncWithServer().catch(() => {});
+    return result;
   }
 
   async deleteExam(id: string): Promise<boolean> {
     if (!this.cache.exams) return false;
     const exam = this.cache.exams.find((e) => e.id === id);
+    if (exam?.workflow === 'TWO_STAGE' && exam.announcedAt) {
+      // Ask the server first: it refuses when fees were already assigned.
+      await this.examRequest(`/api/exams/${id}`, 'DELETE');
+      this.cache.exams = this.cache.exams.filter((e) => e.id !== id);
+      this.persist();
+      return true;
+    }
     this.cache.exams = this.cache.exams.filter((e) => e.id !== id);
     this.cache.examMarks = (this.cache.examMarks || []).filter((m) => m.examId !== id);
     // Remove notices

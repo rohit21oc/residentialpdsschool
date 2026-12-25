@@ -1187,6 +1187,10 @@ export interface Exam {
   roomVenue?: string;
   schedule?: ExamScheduleItem[];
   description?: string;
+  /** 'TWO_STAGE' = announced with a fee first, timetable added later. Absent on older exams. */
+  workflow?: 'TWO_STAGE';
+  examFee?: number;
+  announcedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
