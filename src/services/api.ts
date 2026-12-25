@@ -1098,7 +1098,8 @@ class SchoolApiService {
       const marksLoaded = this.isStaffSession() && this.heavy.examMarks?.scope === 'all';
       const skipMarks = this.isStaffSession() && !marksLoaded;
       const [exRes, marksRes] = await Promise.allSettled([
-        fetch(getApiUrl('/api/exams')).then((r) => (r.ok ? r.json() : null)),
+        // Signed out, the server hides drafts, so staff must send their token or drafts vanish from the list.
+        fetch(getApiUrl('/api/exams'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
         skipMarks || marksLoaded ? Promise.resolve(null) : fetch(getApiUrl('/api/marks'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
@@ -7241,73 +7242,28 @@ class SchoolApiService {
       updatedAt: new Date().toISOString(),
     };
 
-    if (!this.cache.exams) this.cache.exams = [];
-    this.cache.exams.unshift(newExam);
-    this.addAudit('EXAM_CREATED', 'Exam', newExam.id, `Created exam schedule: ${newExam.title}`);
-    this.persist();
-
-    try {
-      const res = await fetch(getApiUrl('/api/exams'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify(newExam),
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        const idx = this.cache.exams.findIndex((e) => e.id === newExam.id);
-        if (idx !== -1) this.cache.exams[idx] = saved;
-        return saved;
-      }
-    } catch (err) {
-      console.error('[API] Error creating exam on server:', err);
-    }
-    return newExam;
+    // Server first: a draft counts as saved only when the database accepted it.
+    const saved = await this.examRequest<Exam>('/api/exams', 'POST', newExam);
+    this.addAudit('EXAM_CREATED', 'Exam', saved.id, `Created exam schedule: ${saved.title}`);
+    this.cacheExam(saved);
+    return saved;
   }
 
   async updateExam(id: string, examData: Partial<Exam>): Promise<Exam> {
-    if (!this.cache.exams) this.cache.exams = [];
-    const idx = this.cache.exams.findIndex((e) => e.id === id);
-    if (idx === -1) throw new Error('Exam not found');
+    const current = (this.cache.exams || []).find((e) => e.id === id);
+    if (!current) throw new Error('Exam not found');
 
-    const examName = examData.name || examData.title || this.cache.exams[idx].name || this.cache.exams[idx].title;
-    const updated: Exam = {
-      ...this.cache.exams[idx],
+    const examName = examData.name || examData.title || current.name || current.title;
+    const saved = await this.examRequest<Exam>(`/api/exams/${id}`, 'PUT', {
+      ...current,
       ...examData,
       name: examName,
       title: examName,
       updatedAt: new Date().toISOString(),
-    };
-
-    const previous = this.cache.exams[idx];
-    let refused = '';
-    this.cache.exams[idx] = updated;
-    this.addAudit('EXAM_UPDATED', 'Exam', id, `Updated exam details: ${updated.title}`);
-    this.persist();
-
-    try {
-      const res = await fetch(getApiUrl(`/api/exams/${id}`), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify(updated),
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        this.cache.exams[idx] = saved;
-        return saved;
-      }
-      // The server refused the change: undo the optimistic update and say why.
-      if (res.status === 400 || res.status === 409) {
-        refused = (await res.json().catch(() => null))?.error || 'The server refused this change.';
-      }
-    } catch (err) {
-      console.error('[API] Error updating exam on server:', err);
-    }
-    if (refused) {
-      this.cache.exams[idx] = previous;
-      this.persist();
-      throw new Error(refused);
-    }
-    return updated;
+    });
+    this.addAudit('EXAM_UPDATED', 'Exam', id, `Updated exam details: ${saved.title}`);
+    this.cacheExam(saved);
+    return saved;
   }
 
   // ---- Two-stage examinations (server-authoritative: no optimistic copy) ----
@@ -7318,12 +7274,14 @@ class SchoolApiService {
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw Object.assign(new Error(data?.error || 'The server could not complete this. Please try again.'), { preview: data?.preview });
+    if (!res.ok) throw Object.assign(new Error(data?.error || 'The server could not complete this. Please try again.'), { preview: data?.preview, status: res.status });
     return data as T;
   }
 
   private cacheExam(exam: Exam): Exam {
-    this.cache.exams = [exam, ...(this.cache.exams || []).filter((e) => e.id !== exam.id)];
+    const { examFeeBilling, ...record } = exam as Exam & { examFeeBilling?: unknown };
+    const list = this.cache.exams || [];
+    this.cache.exams = list.some((e) => e.id === record.id) ? list.map((e) => (e.id === record.id ? (record as Exam) : e)) : [record as Exam, ...list];
     this.persist();
     return exam;
   }
@@ -7346,47 +7304,40 @@ class SchoolApiService {
     return result;
   }
 
+  /** Only the Delete button calls this. Nothing is removed on screen unless the server deleted it. */
   async deleteExam(id: string): Promise<boolean> {
-    if (!this.cache.exams) return false;
-    const exam = this.cache.exams.find((e) => e.id === id);
-    if (exam?.workflow === 'TWO_STAGE' && exam.announcedAt) {
-      // Ask the server first: it refuses when fees were already assigned.
+    const exam = (this.cache.exams || []).find((e) => e.id === id);
+    try {
       await this.examRequest(`/api/exams/${id}`, 'DELETE');
-      this.cache.exams = this.cache.exams.filter((e) => e.id !== id);
-      this.persist();
-      return true;
+    } catch (err: any) {
+      if (err.status !== 404) throw err; // already gone on the server: just clear the local copy
     }
-    this.cache.exams = this.cache.exams.filter((e) => e.id !== id);
+    this.cache.exams = (this.cache.exams || []).filter((e) => e.id !== id);
     this.cache.examMarks = (this.cache.examMarks || []).filter((m) => m.examId !== id);
-    // Remove notices
     this.cache.notices = (this.cache.notices || []).filter(
-      (n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}`
+      (n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}` && n.id !== `notice-admitcard-${id}`
     );
     this.addAudit('EXAM_DELETED', 'Exam', id, `Deleted exam: ${exam?.title || id}`);
     this.persist();
-
-    try {
-      const res = await fetch(getApiUrl(`/api/exams/${id}`), {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-      });
-      return res.ok;
-    } catch (err) {
-      console.error('[API] Error deleting exam on server:', err);
-      return false;
-    }
+    return true;
   }
 
-  async publishExam(id: string, status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' = 'PUBLISHED'): Promise<Exam> {
-    return this.updateExam(id, { status });
+  private async setExamPublication(id: string, route: string, status: string): Promise<Exam> {
+    const result = await this.examRequest<{ exam: Exam; examFeeBilling?: unknown }>(`/api/exams/${id}/${route}`, 'POST', { status });
+    this.cacheExam(result.exam);
+    return { ...result.exam, ...(result.examFeeBilling ? { examFeeBilling: result.examFeeBilling } : {}) } as Exam;
   }
 
-  async publishAdmitCards(id: string, status: 'DRAFT' | 'PUBLISHED' = 'PUBLISHED'): Promise<Exam> {
-    return this.updateExam(id, { admitCardStatus: status });
+  publishExam(id: string, status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' = 'PUBLISHED'): Promise<Exam> {
+    return this.setExamPublication(id, 'publish', status);
   }
 
-  async publishResults(id: string, status: 'DRAFT' | 'PUBLISHED' = 'PUBLISHED'): Promise<Exam> {
-    return this.updateExam(id, { resultsStatus: status });
+  publishAdmitCards(id: string, status: 'DRAFT' | 'PUBLISHED' = 'PUBLISHED'): Promise<Exam> {
+    return this.setExamPublication(id, 'publish-admit-card', status);
+  }
+
+  publishResults(id: string, status: 'DRAFT' | 'PUBLISHED' = 'PUBLISHED'): Promise<Exam> {
+    return this.setExamPublication(id, 'publish-results', status);
   }
 
   async addCustomExamType(name: string): Promise<string[]> {

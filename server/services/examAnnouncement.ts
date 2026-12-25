@@ -63,14 +63,14 @@ export interface PlanContext {
 export function planAnnouncement(exam: any, ctx: PlanContext): AnnouncementPlan {
   const classIds: string[] = exam.classIds || [];
   const examClasses = ctx.classes.filter((c) => classIds.includes(c.id) || classIds.includes(c.name));
-  const section = exam.section && exam.section !== 'ALL' ? String(exam.section) : '';
+  const section = exam.section && exam.section !== 'ALL' ? String(exam.section).trim().toUpperCase() : '';
   const own = new Map<string, any>();
   for (const l of ctx.ledgers) if (l.examId === exam.id) own.set(l.studentId, l);
 
   const plan: AnnouncementPlan = { examFee: Number(exam.examFee || 0), eligible: [], exempt: [], existing: [], totalAmount: 0 };
   for (const s of ctx.students) {
     const inClass = classIds.includes(s.classId) || examClasses.some((c) => c.id === s.classId || c.name === s.className);
-    if (!inClass || (section && s.section !== section) || !ctx.canBill(s)) continue;
+    if (!inClass || (section && String(s.section || '').trim().toUpperCase() !== section) || !ctx.canBill(s)) continue;
     const row = { studentId: s.id, name: s.name, admissionNumber: s.admissionNumber || '', className: s.className || '', section: s.section || '' };
     const bill = own.get(s.id) || (ctx.isAnnual ? ctx.sessionExamBill(s) : undefined);
     if (bill) {

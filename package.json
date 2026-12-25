@@ -63,6 +63,7 @@
     "verify:exam-schedule": "tsx scripts/verify-exam-schedule.ts",
     "verify:exam-two-stage": "tsx scripts/verify-exam-two-stage.ts",
     "verify:exam-two-stage-api": "node scripts/verify-exam-two-stage-api.mjs",
+    "verify:exam-publication": "tsx scripts/verify-exam-publication.ts",
     "verify:academic-timetable-api": "node scripts/verify-academic-timetable-api.mjs",
     "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
     "verify:erp-core": "tsx scripts/verify-erp-core-audit.ts",

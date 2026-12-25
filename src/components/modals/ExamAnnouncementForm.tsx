@@ -4,6 +4,7 @@ import type { AnnouncementPlan, PlanRow } from '../../../server/services/examAnn
 import { AcademicClass, Exam } from '../../types';
 import { api } from '../../services/api';
 import { classSectionOptions } from '../../utils/classSections';
+import { SectionAvailability } from './SectionAvailability';
 
 interface Props {
   exam?: Exam | null;
@@ -126,6 +127,8 @@ export const ExamAnnouncementForm: React.FC<Props> = ({ exam, classes, examTypes
                   <select className={field} value={section} onChange={(e) => setSection(e.target.value)}>
                     <option value="ALL">All sections</option>
                     {sections.map((s) => <option key={s} value={s}>Section {s}</option>)}
+                    {/* Keep a choice that no longer fits visible: silently showing "All sections" would mislead. */}
+                    {section !== 'ALL' && !sections.includes(section) && <option value={section}>Section {section} (not available)</option>}
                   </select>
                 </label>
                 <label>Exam fee per student (₹)<input className={field} type="number" min="0" inputMode="decimal" value={examFee} onChange={(e) => setFee(e.target.value)} /></label>
@@ -141,6 +144,7 @@ export const ExamAnnouncementForm: React.FC<Props> = ({ exam, classes, examTypes
                   ))}
                 </div>
               </fieldset>
+              <SectionAvailability classes={classes} classIds={classIds} section={section} />
               <label className="block text-sm font-semibold text-slate-700">Instructions (optional)
                 <textarea className={field} rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
               </label>
