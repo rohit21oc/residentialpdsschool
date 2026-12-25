@@ -158,7 +158,7 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
                         <div>
                           <strong className="text-slate-900 text-xs">{ex.name || ex.title}</strong>
                           <span className="text-slate-500 text-[11px] ml-2">
-                            ({ex.startDate} to {ex.endDate})
+                            ({ex.startDate ? `${ex.startDate} to ${ex.endDate}` : 'Dates to be announced'})
                           </span>
                         </div>
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">

@@ -13,6 +13,8 @@ import {
   resolveStudentPhotoBase64,
 } from '../../utils/documentImageHelper';
 import { letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
+import { isTwoStage, scheduleGaps } from '../../utils/examStage';
+import { api } from '../../services/api';
 
 interface PrintableAdmitCardModalProps {
   student?: Student | null;
@@ -81,6 +83,19 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
   }, [student, studentList]);
 
   if (!isOpen || studentList.length === 0) return null;
+
+  // A two-stage exam has no admit cards until its schedule is complete (the server enforces the same on publish).
+  if (isTwoStage(exam) && exam.admitCardStatus !== 'PUBLISHED' && (!exam.announcedAt || scheduleGaps(exam, api.getClasses()).length > 0)) {
+    return createPortal(
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-4">
+        <div role="alertdialog" aria-label="Admit cards not ready" className="bg-white rounded-2xl p-5 max-w-sm space-y-3">
+          <p className="text-sm text-slate-800">Admit cards are not ready. Add dates, shifts and rooms for every class first.</p>
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg bg-blue-700 text-white text-sm font-semibold cursor-pointer">Close</button>
+        </div>
+      </div>,
+      document.body
+    );
+  }
 
   const currentStudent = studentList[currentIndex] || studentList[0];
 

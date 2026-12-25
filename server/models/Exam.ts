@@ -27,8 +27,12 @@ const ExamSchema = new Schema(
     term: { type: String },
     examType: { type: String, default: 'MID_TERM' },
     academicSession: { type: String, required: true, index: true },
-    startDate: { type: String, required: true },
-    endDate: { type: String, required: true },
+    // Empty until the timetable is added (two-stage examinations are announced without dates).
+    startDate: { type: String, default: '' },
+    endDate: { type: String, default: '' },
+    workflow: { type: String },
+    examFee: { type: Number },
+    announcedAt: { type: String },
     classIds: [{ type: String, ref: 'Class' }],
     section: { type: String, default: 'ALL' },
     status: {

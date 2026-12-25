@@ -39,6 +39,10 @@ import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
 import { pageSeo, siteBaseUrl, renderSeoHead, renderNoscript, injectSeo, buildSitemapXml, buildRobotsTxt, buildLlmsTxt } from './src/utils/seo.ts';
 import { validateExamSchedule } from './src/utils/examSchedule.ts';
+import { TWO_STAGE, examStage, isTwoStage, scheduleWindow } from './src/utils/examStage.ts';
+import {
+  buildExamBill, checkTwoStageChange, parseAnnouncement, planAnnouncement, stripServerExamFields,
+} from './server/services/examAnnouncement.ts';
 import { withSectionRooms } from './src/utils/sectionRoom.ts';
 import { dedupeTimetableSlots, periodOrderMap, slotDay, withPeriodNames } from './src/utils/timetableRules.ts';
 import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
@@ -171,6 +175,7 @@ import {
   StaffPayrollModel,
   ExamModel,
   ExamMarkModel,
+  FeeLedgerModel,
 } from './server/models/index.ts';
 import {
   calculateStaffSalaryForMonth,
@@ -18487,14 +18492,16 @@ async function startServer() {
       (l) =>
         l.studentId === studentId &&
         (l.examFeeSession === session ||
-          (l.academicSession === session && isExamHeadServer(l.feeType) && !isMonthlyInvoiceServer(l)))
+          // A unit-test / half-yearly announcement fee is not the yearly exam fee.
+          (l.academicSession === session && !(l as any).examAnnouncement && isExamHeadServer(l.feeType) && !isMonthlyInvoiceServer(l)))
     );
   }
 
   // Adds the yearly exam fee to every active student of a published Annual Examination (once per session).
   // Returns null when the exam is not a published Annual Examination (nothing to bill).
   function billAnnualExamFeeServer(exam: any): { billed: number; skipped: number; exempt: number; noAmount: number; total: number } | null {
-    if (!exam || !isAnnualExamServer(exam) || String(exam.status || 'DRAFT').toUpperCase() === 'DRAFT') return null;
+    // Two-stage exams bill their own entered fee on announcement, never here.
+    if (!exam || isTwoStage(exam) || !isAnnualExamServer(exam) || String(exam.status || 'DRAFT').toUpperCase() === 'DRAFT') return null;
     const result = { billed: 0, skipped: 0, exempt: 0, noAmount: 0, total: 0 };
     const session = exam.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
     const classIds: string[] = Array.isArray(exam.classIds) ? exam.classIds : [];
@@ -21686,10 +21693,12 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       const noticeContent = `OFFICIAL EXAMINATION SCHEDULE\n====================================\nExamination: ${exam.name || exam.title}\nAcademic Session: ${exam.academicSession}\nExam Type: ${exam.examType ? exam.examType.replace('_', ' ') : 'Term Exam'}\nDuration: ${exam.startDate || 'TBA'} to ${exam.endDate || 'TBA'}\nVenue/Center: ${exam.roomVenue || 'School Examination Center'}\n\nEXAMINATION TIMETABLE:\n${scheduleLines}\n\nIMPORTANT INSTRUCTIONS:\n${exam.instructions || 'Students must report 15 minutes before time in proper school uniform with valid Admit Card. Mobile phones, smartwatches, and electronic gadgets are strictly prohibited in the examination hall.'}`;
 
       const existingIdx = notices.findIndex((n: any) => n.id === noticeId);
+      const announcedOnly = isTwoStage(exam) && !(exam.schedule || []).length;
+      const announcementContent = `Examination: ${exam.name || exam.title}\nAcademic Session: ${exam.academicSession}\nExam Fee: ${Number(exam.examFee) > 0 ? `₹${exam.examFee}` : 'No fee'}\n\nDates and timings will be announced later.${exam.instructions ? `\n\n${exam.instructions}` : ''}`;
       const noticeObj = {
         id: noticeId,
-        title: `Examination Notice: ${exam.name || exam.title}`,
-        content: noticeContent,
+        title: `${announcedOnly ? 'Examination Announced' : 'Examination Notice'}: ${exam.name || exam.title}`,
+        content: announcedOnly ? announcementContent : noticeContent,
         targetAudience: 'ALL' as const,
         noticeType: 'EXAM' as const,
         category: 'EXAM' as const,
@@ -21711,8 +21720,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
         notices.unshift(noticeObj);
         // First time the schedule goes out: tell parents and students on their phones / browsers.
         pushNoticePublished(noticeObj, undefined, {
-          title: `Exam schedule published: ${exam.name || exam.title}`,
-          body: `${exam.startDate ? `Starts ${exam.startDate}. ` : ''}Open the app to see the date sheet.`,
+          title: `${announcedOnly ? 'Exam announced' : 'Exam schedule published'}: ${exam.name || exam.title}`,
+          body: announcedOnly ? 'Open the app for details. Dates will follow.' : `${exam.startDate ? `Starts ${exam.startDate}. ` : ''}Open the app to see the date sheet.`,
         });
       }
       persistentStorage.saveNoticesToDisk(notices);
@@ -22022,7 +22031,126 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     res.json(uniqueResult);
   });
 
+  // ---- Two-stage examinations, stage 1: announce with a fee, timetable later (same record, same id) ----
+  const EXAM_ADMINS = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'];
+  const announcingExams = new Set<string>();
+
+  async function saveExamDraftServer(req: Request, res: Response, existing?: any) {
+    const { value, error } = parseAnnouncement(req.body);
+    if (!value) return res.status(400).json({ error });
+    const exam: any = {
+      ...(existing || {
+        id: `ex-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        workflow: TWO_STAGE, status: 'DRAFT', admitCardStatus: 'DRAFT', resultsStatus: 'DRAFT',
+        isApprovedByPrincipal: false, schedule: [], startDate: '', endDate: '',
+        roomVenue: 'School Examination Center',
+      }),
+      ...value,
+      title: value.name,
+    };
+    if (existing) exams[exams.indexOf(existing)] = exam;
+    else exams.push(exam);
+    await persistentStorage.saveExams(exams);
+    audit(req, existing ? 'EXAM_UPDATED' : 'EXAM_CREATED', 'Exam', exam.id, `Saved draft examination ${exam.title}`, { after: examSnapshot(exam) });
+    broadcastRealtimeEvent('EXAM', existing ? 'UPDATE' : 'CREATE', exam, { academicSession: exam.academicSession, description: `Saved draft exam ${exam.title}` });
+    return res.status(existing ? 200 : 201).json(exam);
+  }
+
+  app.post('/api/exams/announcements', requireRole(EXAM_ADMINS), (req: Request, res: Response) => saveExamDraftServer(req, res));
+
+  app.put('/api/exams/:id/announcement', requireRole(EXAM_ADMINS), (req: Request, res: Response) => {
+    const exam: any = exams.find((e) => e.id === req.params.id);
+    if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    if (!isTwoStage(exam) || exam.announcedAt || announcingExams.has(exam.id)) {
+      return res.status(409).json({ error: 'Only a draft announcement can be edited here.' });
+    }
+    return saveExamDraftServer(req, res, exam);
+  });
+
+  // Bills another server instance (or a restart) wrote must count too, so read them from MongoDB before planning.
+  async function examPlanServer(exam: any) {
+    if (mongoService.isConnected()) {
+      const stored: any[] = await FeeLedgerModel.find({ $or: [{ examId: exam.id }, { academicSession: exam.academicSession, feeType: /exam/i }] }).lean();
+      const known = new Set(feeLedgers.map((l) => l.id));
+      for (const { _id, __v, ...bill } of stored) if (!known.has(bill.id)) feeLedgers.unshift(bill as FeeLedgerEntry);
+    }
+    const isAnnual = isAnnualExamServer(exam);
+    const session = exam.academicSession;
+    return planAnnouncement(exam, {
+      students,
+      classes,
+      ledgers: feeLedgers,
+      isAnnual,
+      canBill: (s: Student) => s.status === 'ACTIVE' && canStudentDo(s, 'feeGeneration'),
+      isExempt: (s: Student) => examFeeForStudentServer(s, session).exempt,
+      sessionExamBill: (s: Student) => feeLedgers.find((l: any) =>
+        l.studentId === s.id &&
+        (l.examFeeSession === session ||
+          (l.academicSession === session && !l.examAnnouncement && isExamHeadServer(l.feeType) && !isMonthlyInvoiceServer(l)))),
+    });
+  }
+
+  app.get('/api/exams/:id/announcement-preview', requireRole(EXAM_ADMINS), async (req: Request, res: Response) => {
+    const exam: any = exams.find((e) => e.id === req.params.id);
+    if (!exam || !isTwoStage(exam)) return res.status(404).json({ error: 'Announcement not found' });
+    try {
+      res.json(await examPlanServer(exam));
+    } catch (err: any) {
+      console.error('[Exams] Announcement preview failed:', err?.message);
+      res.status(500).json({ error: 'Could not prepare the preview. Please try again.' });
+    }
+  });
+
+  // Confirm: publish the announcement and add the fee. Running it again only bills students who have no bill yet.
+  app.post('/api/exams/:id/announce', requireRole(EXAM_ADMINS), async (req: Request, res: Response) => {
+    const exam: any = exams.find((e) => e.id === req.params.id);
+    if (!exam || !isTwoStage(exam)) return res.status(404).json({ error: 'Announcement not found' });
+    if (announcingExams.has(exam.id)) return res.status(409).json({ error: 'This announcement is already being published.' });
+    announcingExams.add(exam.id);
+    try {
+      const plan = await examPlanServer(exam);
+      // A background refresh may have reloaded the exam list while we were reading.
+      const record: any = exams.find((e) => e.id === exam.id) || exam;
+      if (Number(req.body?.expectedCount) !== plan.eligible.length || Number(req.body?.expectedTotal) !== plan.totalAmount) {
+        return res.status(409).json({ error: 'The student list changed since the preview. Review it again.', preview: plan });
+      }
+      const now = new Date().toISOString();
+      const bills: any[] = plan.examFee > 0
+        ? plan.eligible.map((row) => buildExamBill(exam, row, { dueDate: addDaysIsoServer(7), isAnnual: isAnnualExamServer(exam), now }))
+        : [];
+      if (bills.length) {
+        if (mongoService.isConnected()) {
+          // Insert-only: an existing bill (perhaps already paid) is never overwritten.
+          await FeeLedgerModel.bulkWrite(
+            bills.map((b) => ({ updateOne: { filter: { id: b.id }, update: { $setOnInsert: b }, upsert: true, timestamps: false } })),
+          );
+        }
+        feeLedgers.unshift(...bills);
+        persistentStorage.saveJsonDataDeferred('feeLedgers.json', () => feeLedgers);
+        logAudit('System', 'SCHOOL_ADMIN', 'FEE_BILL_CREATED', 'Exam', exam.id,
+          `Added Exam Fee for ${exam.title} to ${bills.length} students, total ₹${plan.totalAmount}`);
+        broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', { count: bills.length, examId: exam.id }, { description: `Exam fee added for ${bills.length} students` });
+      }
+      record.announcedAt = record.announcedAt || now;
+      record.status = record.status === 'COMPLETED' ? 'COMPLETED' : 'PUBLISHED';
+      await persistentStorage.saveExams(exams);
+      await syncExamNotice(record);
+      audit(req, 'EXAM_STATUS_CHANGED', 'Exam', exam.id, `Announced ${exam.title}; exam fee added to ${bills.length} students`);
+      broadcastRealtimeEvent('EXAM', 'UPDATE', record, { description: `Announced exam ${record.title}` });
+      res.json({ success: true, exam: record, billed: bills.length, total: bills.length ? plan.totalAmount : 0 });
+    } catch (err: any) {
+      console.error('[Exams] Announcement failed:', err?.message);
+      res.status(500).json({ error: 'The announcement was not published. It is safe to try again.' });
+    } finally {
+      announcingExams.delete(exam.id);
+    }
+  });
+
   app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    req.body = stripServerExamFields(req.body);
+    if (req.body.id && exams.some((e) => e.id === req.body.id)) {
+      return res.status(409).json({ error: 'An examination with this id already exists.' });
+    }
     const examName = req.body.name || req.body.title || 'Examination';
     if (Array.isArray(req.body.schedule)) {
       const scheduleErrors = validateExamSchedule(req.body.schedule, { startDate: req.body.startDate, endDate: req.body.endDate });
@@ -22063,6 +22191,13 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const { id } = req.params;
     const idx = exams.findIndex((e) => e.id === id);
     if (idx !== -1) {
+      const refusal = checkTwoStageChange(exams[idx], req.body, classes);
+      if (refusal) return res.status(409).json({ error: refusal });
+      req.body = { ...stripServerExamFields(req.body), id };
+      const twoStage = isTwoStage(exams[idx]);
+      // The exam dates of a two-stage record always follow its papers.
+      if (twoStage) Object.assign(req.body, scheduleWindow(req.body.schedule ?? exams[idx].schedule));
+      const stageBefore = twoStage ? examStage(exams[idx], classes) : null;
       if (Array.isArray(req.body.schedule)) {
         const scheduleErrors = validateExamSchedule(req.body.schedule, {
           startDate: req.body.startDate ?? exams[idx].startDate,
@@ -22080,6 +22215,11 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
       };
       persistentStorage.saveExamsToDisk(exams);
       await syncExamNotice(exams[idx]);
+      // The announcement notice already exists, so tell families separately when the date sheet is complete.
+      if (stageBefore && stageBefore !== 'SCHEDULED' && examStage(exams[idx], classes) === 'SCHEDULED' && stageBefore !== 'ADMIT_CARDS_PUBLISHED') {
+        const notice = notices.find((n: any) => n.id === `notice-exam-${id}`);
+        if (notice) pushNoticePublished(notice, undefined, { title: `Exam schedule published: ${examName}`, body: 'Open the app to see the date sheet.' });
+      }
       let examFeeBilling: ReturnType<typeof billAnnualExamFeeServer> = null;
       try {
         // Publishing an Annual Examination (or adding classes to it) adds the yearly exam fee; idempotent.
@@ -22103,6 +22243,9 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const targetExam = exams.find((e) => e.id === id);
     if (!targetExam) {
       return res.status(404).json({ error: 'Exam not found' });
+    }
+    if (isTwoStage(targetExam) && feeLedgers.some((l: any) => l.examId === id)) {
+      return res.status(409).json({ error: 'Exam fees are already assigned for this examination, so it cannot be deleted.' });
     }
 
     exams = exams.filter((e) => e.id !== id);
@@ -22138,6 +22281,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    const refusal = checkTwoStageChange(exam, { status: targetStatus }, classes);
+    if (refusal) return res.status(409).json({ error: refusal });
     const prevValue = exam.status;
     exam.status = targetStatus;
     audit(req, 'EXAM_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} status changed to ${targetStatus}`, { changes: { status: { from: prevValue, to: targetStatus } } });
@@ -22152,6 +22297,8 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    const refusal = checkTwoStageChange(exam, { admitCardStatus: targetStatus }, classes);
+    if (refusal) return res.status(409).json({ error: refusal });
     const prevValue = exam.admitCardStatus;
     exam.admitCardStatus = targetStatus;
     audit(req, 'EXAM_ADMIT_CARD_STATUS_CHANGED', 'Exam', id, `Exam ${exam.title} admit card status changed to ${targetStatus}`, { changes: { admitCardStatus: { from: prevValue, to: targetStatus } } });

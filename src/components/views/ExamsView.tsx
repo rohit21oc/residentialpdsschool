@@ -49,6 +49,8 @@ import { dedupeMarks, marksForSubmission } from '../../utils/marksSubmission';
 import { PrintableAdmitCardModal } from '../modals/PrintableAdmitCardModal';
 import { papersForStudent, sortExamSchedule, formatExamDate } from '../../utils/examSchedule';
 import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
+import { ExamAnnouncementForm } from '../modals/ExamAnnouncementForm';
+import { EXAM_STAGE_LABELS, examStage, isTwoStage } from '../../utils/examStage';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { calculateEvaluation } from '../../utils/grading';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -590,9 +592,17 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     return ` Annual exam fee added to ${b.billed} student${b.billed === 1 ? '' : 's'} (₹${Number(b.total || 0).toLocaleString('en-IN')}).`;
   };
 
+  const [feeExam, setFeeExam] = useState<Exam | null>(null);
+
   // Exam publishing toggle
   const handleToggleExamPublish = async (exam: Exam) => {
     if (!canManageExams) return;
+    // A draft announcement is published only through the fee preview.
+    if (isTwoStage(exam) && !exam.announcedAt) {
+      setEditingExam(exam);
+      setIsCreateEditModalOpen(true);
+      return;
+    }
     const nextStatus = exam.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
     try {
       const saved = await api.publishExam(exam.id, nextStatus);
@@ -1363,6 +1373,24 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                           <p className="text-xs text-slate-500 mt-0.5">
                             {(ex.examType || 'Term').replace(/_/g, ' ')} · {ex.academicSession || selectedSession}
                           </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="px-2 py-0.5 rounded-md border border-slate-300 bg-slate-50 font-semibold text-slate-700">
+                              {EXAM_STAGE_LABELS[examStage(ex, allClasses)]}
+                            </span>
+                            {isTwoStage(ex) && <span className="text-slate-600">Fee ₹{Number(ex.examFee || 0).toLocaleString('en-IN')}</span>}
+                            {canManageExams && isTwoStage(ex) && ex.announcedAt && (
+                              <>
+                                <button type="button" className="font-semibold text-blue-700 hover:underline cursor-pointer" onClick={() => { setEditingExam(ex); setIsCreateEditModalOpen(true); }}>
+                                  {scheduleCount ? 'Edit schedule' : 'Add schedule'}
+                                </button>
+                                {Number(ex.examFee) > 0 && (
+                                  <button type="button" className="font-semibold text-blue-700 hover:underline cursor-pointer" onClick={() => setFeeExam(ex)}>
+                                    Bill new students
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -1405,7 +1433,9 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                       {/* Facts */}
                       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
                         <span>
-                          <strong className="text-slate-800">{formatExamDate(ex.startDate)}</strong> – <strong className="text-slate-800">{formatExamDate(ex.endDate)}</strong>
+                          {ex.startDate
+                            ? <><strong className="text-slate-800">{formatExamDate(ex.startDate)}</strong> – <strong className="text-slate-800">{formatExamDate(ex.endDate)}</strong></>
+                            : 'Dates not announced'}
                         </span>
                         <span>
                           {(() => {
@@ -1426,7 +1456,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                           { key: 'schedule', label: 'Schedule', on: ex.status === 'PUBLISHED', icon: Unlock, onLabel: 'Unpublish', offLabel: 'Publish', run: () => handleToggleExamPublish(ex) },
                           { key: 'admit', label: 'Admit cards', on: ex.admitCardStatus === 'PUBLISHED', icon: Printer, onLabel: 'Revoke', offLabel: 'Publish', run: () => handleToggleAdmitCardPublish(ex) },
                           { key: 'results', label: 'Results', on: ex.resultsStatus === 'PUBLISHED', icon: Award, onLabel: 'Hide', offLabel: 'Publish', run: () => handleToggleResultsPublish(ex) },
-                        ] as const).map((c) => (
+                        ] as const).filter((c) => !(c.key === 'schedule' && isTwoStage(ex) && ex.announcedAt)).map((c) => (
                           <div key={c.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className={`w-2 h-2 rounded-full shrink-0 ${c.on ? 'bg-emerald-500' : 'bg-slate-300'}`} />
@@ -2572,6 +2602,18 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           setTimeout(() => setFeedbackMessage(null), 4000);
         }}
       />
+
+      {feeExam && (
+        <ExamAnnouncementForm
+          exam={feeExam}
+          classes={allClasses}
+          examTypes={[]}
+          sessions={[]}
+          defaultSession={feeExam.academicSession}
+          onClose={() => setFeeExam(null)}
+          onSaved={() => setRealtimeRevision((prev) => prev + 1)}
+        />
+      )}
 
       {isAdmitCardModalOpen && activeExam && (
         <PrintableAdmitCardModal

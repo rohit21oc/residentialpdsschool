@@ -22,6 +22,8 @@ import { AcademicClass, Exam, ExamScheduleItem, SchoolSettings, Subject } from '
 import { api } from '../../services/api';
 import { getApiUrl } from '../../services/apiConfig';
 import { classSectionOptions } from '../../utils/classSections';
+import { isTwoStage, scheduleWindow } from '../../utils/examStage';
+import { ExamAnnouncementForm } from './ExamAnnouncementForm';
 
 interface ExamCreateEditModalProps {
   isOpen: boolean;
@@ -88,6 +90,12 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [useFullSchedule, setUseFullSchedule] = useState(false);
+  // Stage 2 of a two-stage exam: same record, announcement details locked.
+  const stageTwo = isTwoStage(exam) && !!exam?.announcedAt;
+  useEffect(() => {
+    if (!isOpen) setUseFullSchedule(false);
+  }, [isOpen]);
 
   // Helper: Fetch ONLY active subjects mapped to a specific class from backend / database
   const fetchAssignedSubjects = async (classId: string): Promise<Subject[]> => {
@@ -300,6 +308,22 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   }, [exam, isOpen]);
 
   if (!isOpen) return null;
+
+  if (exam ? isTwoStage(exam) && !exam.announcedAt : !useFullSchedule) {
+    return (
+      <ExamAnnouncementForm
+        key={exam?.id || 'new'}
+        exam={exam}
+        classes={activeClassesList}
+        examTypes={customExamTypesList}
+        sessions={sessions.length ? sessions.map((s) => s.name) : [academicSession]}
+        defaultSession={academicSession}
+        onClose={onClose}
+        onSaved={onSaved}
+        onUseFullSchedule={exam ? undefined : () => setUseFullSchedule(true)}
+      />
+    );
+  }
 
   // Selected classes objects (active only)
   const selectedClasses = activeClassesList.filter((c) => selectedClassIds.includes(c.id));
@@ -582,24 +606,24 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       return;
     }
 
-    if (selectedClassIds.length === 0) {
+    if (!stageTwo && selectedClassIds.length === 0) {
       setErrorMessage('Please select at least one Target Class for this examination.');
       return;
     }
 
-    if (!startDate || !endDate) {
+    if (!stageTwo && (!startDate || !endDate)) {
       setErrorMessage('Please select exam start and end dates.');
       return;
     }
 
-    if (new Date(endDate) < new Date(startDate)) {
+    if (!stageTwo && new Date(endDate) < new Date(startDate)) {
       setErrorMessage('Exam End Date cannot be earlier than Start Date.');
       return;
     }
 
     // Verify all scheduled rows belong to currently selected classes and have valid assigned subjects
-    const sanitizedSchedule = schedule.filter((s) => selectedClassIds.includes(s.classId));
-    const scheduleProblems = validateExamSchedule(sanitizedSchedule, { startDate, endDate });
+    const sanitizedSchedule = schedule.filter((s) => (stageTwo ? exam!.classIds : selectedClassIds).includes(s.classId));
+    const scheduleProblems = validateExamSchedule(sanitizedSchedule, stageTwo ? undefined : { startDate, endDate });
     if (scheduleProblems.length > 0) {
       setErrorMessage(scheduleProblems.slice(0, 4).join(' '));
       return;
@@ -625,6 +649,17 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       schedule: sanitizedSchedule,
     };
 
+    if (stageTwo) {
+      // Locked announcement fields and publication states are left as they are on the server.
+      delete examPayload.classIds;
+      delete examPayload.section;
+      delete examPayload.examType;
+      delete examPayload.academicSession;
+      delete examPayload.status;
+      delete examPayload.admitCardStatus;
+      Object.assign(examPayload, scheduleWindow(sanitizedSchedule));
+    }
+
     try {
       let saved: Exam;
       if (exam?.id) {
@@ -648,7 +683,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
           <h3 className="text-base font-bold flex items-center gap-2">
             <Calendar className="w-4 h-4 text-amber-400" />
-            <span>{exam ? 'Edit Examination & Schedule' : 'Create Examination Schedule'}</span>
+            <span>{stageTwo ? 'Add Schedule to Announced Exam' : exam ? 'Edit Examination & Schedule' : 'Create Examination Schedule'}</span>
           </h3>
           <button
             type="button"
@@ -675,6 +710,12 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{successMessage}</span>
             </div>
+          )}
+
+          {stageTwo && (
+            <p className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 font-medium">
+              Classes, section, type, session and fee are locked. Saving the schedule never adds another fee. You can save part of it and finish later.
+            </p>
           )}
 
           {/* Section 1: General Exam Details */}
@@ -704,6 +745,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Academic Session</label>
                 <select
+                  disabled={stageTwo}
                   value={academicSession}
                   onChange={(e) => setAcademicSession(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
@@ -736,6 +778,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                   </button>
                 </div>
                 <select
+                  disabled={stageTwo}
                   value={examType}
                   onChange={(e) => {
                     if (e.target.value === '__ADD_NEW__') {
@@ -766,6 +809,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Section</label>
                 <select
+                  disabled={stageTwo}
                   value={section}
                   onChange={(e) => setSection(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
@@ -789,13 +833,13 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               </div>
 
               {/* Start Date */}
-              <div>
+              <div hidden={stageTwo}>
                 <label className="block font-bold text-slate-700 mb-1">
                   Start Date <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="date"
-                  required
+                  required={!stageTwo}
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
@@ -803,13 +847,13 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               </div>
 
               {/* End Date */}
-              <div>
+              <div hidden={stageTwo}>
                 <label className="block font-bold text-slate-700 mb-1">
                   End Date <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="date"
-                  required
+                  required={!stageTwo}
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
@@ -843,7 +887,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
           </div>
 
           {/* Section 2: Target Class Selection (Dynamic Active Classes) */}
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+          <fieldset disabled={stageTwo} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 disabled:opacity-60">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
               <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5 text-blue-700" />
@@ -903,10 +947,10 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                 Please select at least one active class above to configure subject schedules.
               </p>
             )}
-          </div>
+          </fieldset>
 
           {/* Section 3: Publishing Controls */}
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <div hidden={stageTwo} className="bg-slate-50 p-4 rounded-xl border border-slate-200">
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-3 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-blue-700" />
               <span>3. Publishing Status</span>
