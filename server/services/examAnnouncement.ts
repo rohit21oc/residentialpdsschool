@@ -25,7 +25,7 @@ export function parseAnnouncement(body: any): { value?: AnnouncementInput; error
   if (!examType) return { error: 'Choose the examination type.' };
   if (!academicSession) return { error: 'Choose the academic session.' };
   if (!classIds.length) return { error: 'Select at least one class.' };
-  if (rawFee === '' || rawFee === null || rawFee === undefined || !Number.isFinite(examFee) || examFee < 0 || examFee > 100000 || Math.round(examFee * 100) !== examFee * 100) {
+  if (rawFee === '' || rawFee === null || rawFee === undefined || !Number.isFinite(examFee) || examFee < 0 || examFee > 100000 || Math.abs(Math.round(examFee * 100) - examFee * 100) > 1e-6) {
     return { error: 'Enter the exam fee as an amount from 0 to 1,00,000 (0 = no fee).' };
   }
   return { value: { name, examType, academicSession, classIds, section: String(body?.section || 'ALL'), examFee, instructions: String(body?.instructions || '') } };
