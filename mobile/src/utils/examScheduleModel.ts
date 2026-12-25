@@ -11,6 +11,7 @@ export interface ExamPaperLike {
   className?: string;
   section?: string;
   date?: string;
+  shift?: string;
   startTime?: string;
   endTime?: string;
   roomNumber?: string;
@@ -42,6 +43,8 @@ export interface SchedulePaper {
   subject: string;
   date: string; // YYYY-MM-DD
   month: string; // YYYY-MM
+  /** Saved shift name; empty for exams saved without one. */
+  shift: string;
   startTime: string;
   endTime: string;
   durationLabel: string;
@@ -187,6 +190,7 @@ export function buildSchedule(exams: ExamLike[] | null | undefined, filter: Sche
         subject: String(p.subjectName || 'Subject not recorded').trim(),
         date,
         month: date.slice(0, 7),
+        shift: String(p.shift || '').trim(),
         startTime: p.startTime ? timeLabel(p.startTime) : '',
         endTime: p.endTime ? timeLabel(p.endTime) : '',
         durationLabel: durationLabel(p.startTime, p.endTime),

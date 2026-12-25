@@ -274,6 +274,7 @@ export interface ExamPaper {
   section?: string;
   subjectName: string;
   date: string;
+  shift?: string;
   startTime?: string;
   endTime?: string;
   maxMarks?: number;

@@ -9,6 +9,7 @@ const ExamScheduleItemSchema = new Schema(
     subjectId: { type: String, ref: 'Subject', required: true },
     subjectName: { type: String, required: true },
     date: { type: String, required: true },
+    shift: { type: String, trim: true },
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
     maxMarks: { type: Number, required: true, default: 100 },

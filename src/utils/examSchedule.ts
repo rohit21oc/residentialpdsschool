@@ -1,4 +1,5 @@
 import type { ExamScheduleItem } from '../types';
+import { MAX_SHIFT_NAME } from './examShift';
 
 /** Parses "10:00 AM", "1:30pm" or "13:00" into minutes after midnight (null if unreadable). */
 export function parseExamTime(value?: string): number | null {
@@ -70,6 +71,9 @@ export function validateExamSchedule(
     const end = parseExamTime(p.endTime);
     if (start === null || end === null) errors.push(`${label}: enter start and end time like 10:00 AM.`);
     else if (end <= start) errors.push(`${label}: end time must be after the start time.`);
+    if (p.shift != null && (typeof p.shift !== 'string' || p.shift.trim().length > MAX_SHIFT_NAME)) {
+      errors.push(`${label}: shift name must be text of up to ${MAX_SHIFT_NAME} characters.`);
+    }
     const max = Number(p.maxMarks);
     const pass = Number(p.passMarks);
     if (!(max > 0)) errors.push(`${label}: maximum marks must be greater than 0.`);

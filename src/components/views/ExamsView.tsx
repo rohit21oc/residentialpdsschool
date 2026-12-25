@@ -982,7 +982,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                         <th className="p-3 w-10 text-center">#</th>
                         <th className="p-3">Exam Date</th>
                         <th className="p-3">Subject Name</th>
-                        <th className="p-3 text-center">Timing</th>
+                        <th className="p-3 text-center">Shift &amp; Timing</th>
                         <th className="p-3 text-center">Max Marks</th>
                         <th className="p-3 text-center">Room / Hall</th>
                       </tr>
@@ -995,6 +995,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                               <td className="p-3 font-semibold text-slate-900">{formatExamDate(paper.date)}</td>
                               <td className="p-3 font-bold text-blue-900">{paper.subjectName}</td>
                               <td className="p-3 text-center font-medium text-slate-700">
+                                {paper.shift && <span className="block font-bold text-slate-900">{paper.shift}</span>}
                                 {paper.startTime} - {paper.endTime}
                               </td>
                               <td className="p-3 text-center font-bold text-slate-800">{paper.maxMarks || 100}</td>
@@ -1524,6 +1525,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                                           <th className="p-2.5">Subject</th>
                                           <th className="p-2.5 w-20">Section</th>
                                           <th className="p-2.5">Exam Date</th>
+                                          <th className="p-2.5">Shift</th>
                                           <th className="p-2.5 w-24">Start</th>
                                           <th className="p-2.5 w-24">End</th>
                                           <th className="p-2.5 w-16 text-center">Max</th>
@@ -1537,6 +1539,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                                             <td className="p-2.5 font-bold text-blue-900">{paper.subjectName}</td>
                                             <td className="p-2.5">{paper.section || 'ALL'}</td>
                                             <td className="p-2.5 font-medium text-slate-700">{formatExamDate(paper.date)}</td>
+                                            <td className="p-2.5 text-slate-600">{paper.shift || '—'}</td>
                                             <td className="p-2.5 text-slate-600">{paper.startTime}</td>
                                             <td className="p-2.5 text-slate-600">{paper.endTime}</td>
                                             <td className="p-2.5 text-center font-bold text-slate-800">{paper.maxMarks || 100}</td>

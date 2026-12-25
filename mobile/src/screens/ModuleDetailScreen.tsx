@@ -440,6 +440,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
                             {paper.className ? ` (${paper.className}${paper.section && paper.section !== 'ALL' ? `-${paper.section}` : ''})` : ''}
                           </Text>
                           <Text style={styles.detailText}>
+                            {paper.shift ? `${paper.shift} ` : ''}
                             {paper.startTime ? `${paper.startTime}${paper.endTime ? `–${paper.endTime}` : ''}` : ''}
                             {paper.maxMarks ? ` • ${paper.maxMarks} marks` : ''}
                             {paper.roomNumber ? ` • Room ${paper.roomNumber}` : ''}

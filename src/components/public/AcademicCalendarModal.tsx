@@ -186,7 +186,7 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
                                   </td>
                                   <td className="p-2 font-bold text-blue-900">{paper.subjectName}</td>
                                   <td className="p-2 text-slate-700">{paper.date}</td>
-                                  <td className="p-2 text-slate-600">{paper.startTime} - {paper.endTime}</td>
+                                  <td className="p-2 text-slate-600">{paper.shift ? `${paper.shift}: ` : ''}{paper.startTime} - {paper.endTime}</td>
                                   <td className="p-2 text-slate-500">{paper.roomNumber || 'Exam Center'}</td>
                                 </tr>
                               ))}

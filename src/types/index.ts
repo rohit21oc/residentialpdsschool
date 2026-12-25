@@ -1159,6 +1159,7 @@ export interface ExamScheduleItem {
   subjectId: string;
   subjectName: string;
   date: string; // YYYY-MM-DD
+  shift?: string; // "Morning", "Afternoon" or a custom name; absent on older exams
   startTime: string; // e.g. "10:00 AM"
   endTime: string; // e.g. "01:00 PM"
   maxMarks: number;

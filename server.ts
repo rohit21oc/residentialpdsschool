@@ -1450,7 +1450,7 @@ function examSnapshot(e: any) {
     status: e.status,
     admitCardStatus: e.admitCardStatus,
     resultsStatus: e.resultsStatus,
-    schedule: Array.isArray(e.schedule) ? e.schedule.map((r: any) => ({ subject: r.subjectName || r.subject || r.subjectId, date: r.date, startTime: r.startTime, endTime: r.endTime, room: r.room || r.venue })) : e.schedule,
+    schedule: Array.isArray(e.schedule) ? e.schedule.map((r: any) => ({ subject: r.subjectName || r.subject || r.subjectId, date: r.date, shift: r.shift, startTime: r.startTime, endTime: r.endTime, room: r.room || r.venue })) : e.schedule,
   };
 }
 
@@ -21698,7 +21698,7 @@ h1{font-size:20px;color:#1e293b;margin-bottom:10px}.r{margin-top:14px;padding:14
     // 1. Examination Timetable Notice
     if (exam.status === 'PUBLISHED') {
       const scheduleLines = Array.isArray(exam.schedule) && exam.schedule.length > 0
-        ? exam.schedule.map((s: any) => `• ${s.className || 'Class'}${s.section && s.section !== 'ALL' ? ` (Sec ${s.section})` : ''} - ${s.subjectName || 'Subject'}: ${s.date} [${s.startTime || ''} to ${s.endTime || ''}]${s.roomNumber ? ` (Room: ${s.roomNumber})` : ''}`).join('\n')
+        ? exam.schedule.map((s: any) => `• ${s.className || 'Class'}${s.section && s.section !== 'ALL' ? ` (Sec ${s.section})` : ''} - ${s.subjectName || 'Subject'}: ${s.date} [${s.shift ? `${s.shift}: ` : ''}${s.startTime || ''} to ${s.endTime || ''}]${s.roomNumber ? ` (Room: ${s.roomNumber})` : ''}`).join('\n')
         : 'Class-wise schedule will be updated shortly.';
 
       const noticeContent = `OFFICIAL EXAMINATION SCHEDULE\n====================================\nExamination: ${exam.name || exam.title}\nAcademic Session: ${exam.academicSession}\nExam Type: ${exam.examType ? exam.examType.replace('_', ' ') : 'Term Exam'}\nDuration: ${exam.startDate || 'TBA'} to ${exam.endDate || 'TBA'}\nVenue/Center: ${exam.roomVenue || 'School Examination Center'}\n\nEXAMINATION TIMETABLE:\n${scheduleLines}\n\nIMPORTANT INSTRUCTIONS:\n${exam.instructions || 'Students must report 15 minutes before time in proper school uniform with valid Admit Card. Mobile phones, smartwatches, and electronic gadgets are strictly prohibited in the examination hall.'}`;
