@@ -29,7 +29,7 @@ export const ParentAttendanceScreen: React.FC<{ onOpenChildren: () => void }> = 
   const records = useChildData(async (c, o) => {
     const r = await apiService.getChildAttendance(c.id, o);
     return { ok: r.ok, status: r.status, error: r.error, data: r.data };
-  });
+  }, '', 'attendance');
 
   // Monthly calendar: attendance, approved leave, holidays and weekly offs (School Settings -> School Working Days).
   const childId = activeChild?.id;

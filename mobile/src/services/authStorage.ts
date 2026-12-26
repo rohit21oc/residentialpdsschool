@@ -1,5 +1,6 @@
 import { User } from '../types';
 import { rosterCache, attendanceUserKey } from './attendanceStore';
+import { childDataCache } from '../utils/childDataCache';
 
 /**
  * Parses JWT token expiration safely without external libraries
@@ -86,7 +87,10 @@ class AuthStorageService {
   private activeStudentId: string | null = null;
   private rememberMe = true;
   /** Children sent with a parent sign-in (memory only, never saved to the phone). */
-  private seedChildren: { userId: string; children: any[] } | null = null;
+  private seedChildren: { userId: string; children: any[]; at: number } | null = null;
+  /** School session name sent with the sign-in (memory only). */
+  private seedSchool: { userId: string; session: string } | null = null;
+  private sessionClearedListeners = new Set<() => void>();
   private store: KeyValueStore | null = null;
   private initPromise: Promise<void> | null = null;
 
@@ -161,6 +165,8 @@ class AuthStorageService {
   }
 
   public async setSession(token: string, user: User, rememberMe = true): Promise<void> {
+    // A new sign-in (or another account) never inherits anything cached before it.
+    this.forgetCachedData();
     this.token = token;
     this.user = user;
     this.rememberMe = rememberMe;
@@ -238,7 +244,7 @@ class AuthStorageService {
 
   /** Remember the children that came with the parent sign-in so the portal can open straight away. */
   public setSeedChildren(userId: string, children: any[]): void {
-    this.seedChildren = Array.isArray(children) && children.length ? { userId, children } : null;
+    this.seedChildren = Array.isArray(children) && children.length ? { userId, children, at: Date.now() } : null;
   }
 
   /** The sign-in's children, only for the same signed-in user. */
@@ -246,11 +252,38 @@ class AuthStorageService {
     return this.seedChildren && this.seedChildren.userId === userId ? this.seedChildren.children : [];
   }
 
+  /** True when the children arrived with a sign-in moments ago, so asking again would be a duplicate. */
+  public isSeedFresh(userId: string, maxAgeMs = 60_000): boolean {
+    return !!this.seedChildren && this.seedChildren.userId === userId && Date.now() - this.seedChildren.at < maxAgeMs;
+  }
+
+  public setSeedSchool(userId: string, session?: string): void {
+    this.seedSchool = session?.trim() ? { userId, session: session.trim() } : null;
+  }
+
+  public getSeedSchoolSession(userId: string): string | undefined {
+    return this.seedSchool?.userId === userId ? this.seedSchool.session : undefined;
+  }
+
+  public onSessionCleared(listener: () => void): () => void {
+    this.sessionClearedListeners.add(listener);
+    return () => {
+      this.sessionClearedListeners.delete(listener);
+    };
+  }
+
+  private forgetCachedData() {
+    this.seedChildren = null;
+    this.seedSchool = null;
+    childDataCache.clear();
+    this.sessionClearedListeners.forEach((l) => l());
+  }
+
   public async clearSession(): Promise<void> {
     // Saved class rosters contain student names: they go with the session.
     const leaving = this.user;
     if (leaving) void rosterCache.clear(attendanceUserKey(leaving));
-    this.seedChildren = null;
+    this.forgetCachedData();
     this.token = null;
     this.user = null;
     this.activeStudentId = null;

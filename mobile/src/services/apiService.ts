@@ -18,11 +18,12 @@ import { SingleFlightCache } from '../utils/requestCache';
 import { fetchAllPages } from '../utils/pagedFetch';
 import { dedupeTimetableSlots } from '../utils/timetableRules';
 import { authStorage } from './authStorage';
+import { childDataCache } from '../utils/childDataCache';
 import { setFileBaseUrl } from '../utils/branding';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 
-/** Sign-in may be the very first request after the server slept: allow a long first wait and a few retries. */
-const LOGIN_REQUEST_OPTIONS = { timeoutMs: 30000, retries: 3 } as const;
+/** One attempt, long enough for a sleeping server to wake (often 20-40 s). A sign-in POST is never re-sent automatically. */
+const LOGIN_REQUEST_OPTIONS = { timeoutMs: 30000, retries: 0 } as const;
 
 export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.in';
 
@@ -30,6 +31,8 @@ export interface ApiRequestOptions {
   timeoutMs?: number;
   retries?: number;
   isRetry?: boolean;
+  /** Only for a POST/PATCH the server treats as safe to repeat. Without it they are sent exactly once. */
+  idempotent?: boolean;
   cacheTtlMs?: number;
   skipCache?: boolean;
 }
@@ -55,6 +58,11 @@ class ApiService {
   }>(60_000, (r) => r.ok);
   constructor() {
     setFileBaseUrl(this.baseUrl);
+    // Sign-out, expiry or another account: drop every cached response.
+    authStorage.onSessionCleared(() => {
+      this.assignmentsCache.clear();
+      this.clearCache();
+    });
   }
   private coldStartListeners: Set<(isWaking: boolean) => void> = new Set();
   private cache: Map<string, CacheItem<any>> = new Map();
@@ -69,14 +77,15 @@ class ApiService {
     setFileBaseUrl(this.baseUrl);
   }
 
+  /** Changes on every invalidation: a response to an older request is not put back into the cache. */
+  private cacheGeneration = 0;
+
   public clearCache(prefix?: string): void {
-    if (!prefix) {
-      this.cache.clear();
-      return;
-    }
-    for (const key of this.cache.keys()) {
-      if (key.includes(prefix)) {
-        this.cache.delete(key);
+    this.cacheGeneration++;
+    childDataCache.markStale();
+    for (const map of [this.cache, this.inFlight]) {
+      for (const key of Array.from(map.keys())) {
+        if (!prefix || key.includes(prefix)) map.delete(key);
       }
     }
   }
@@ -146,12 +155,6 @@ class ApiService {
     return Date.now() - this.lastAwakeAt < maxAgeMs;
   }
 
-  /** Wake the server only when it may be asleep (shared hosting sleeps after ~15 min idle). Cheap when already awake. */
-  public async ensureAwake(): Promise<boolean> {
-    if (this.isLikelyAwake()) return true;
-    return this.warmUp();
-  }
-
   /**
    * Universal fetch with cold-start detection, retry, timeout handling,
    * safe in-memory caching and in-flight request deduplication.
@@ -188,7 +191,11 @@ class ApiService {
       return this.inFlight.get(cacheKey)!;
     }
 
-    const execPromise = (async () => {
+    const generation = this.cacheGeneration;
+    // POST and PATCH are not idempotent: a lost answer does not mean the server did nothing.
+    const attemptsLeft = (method === 'POST' || method === 'PATCH') && !options.idempotent ? 0 : retries;
+
+    const execPromise: Promise<{ ok: boolean; status: number; data: T; error?: string }> = (async () => {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -234,6 +241,11 @@ class ApiService {
 
       // Handle 401 Unauthorized (session expired)
       if (response.status === 401) {
+        // A late answer for a previous account must not sign the current one out.
+        const current = authStorage.getToken();
+        if (token && current && current !== token) {
+          return { ok: false, status: 401, data, error: 'This request belonged to an earlier sign-in.' };
+        }
         const hadSession = !!token;
         await authStorage.clearSession();
         this.clearCache();
@@ -248,9 +260,15 @@ class ApiService {
 
       // The server is awake but still loading its data (cold start) or reconnecting to the database:
       // wait a moment and ask again instead of showing an error.
-      if (response.status === 503 && retries > 0 && (data?.code === 'SERVER_STARTING' || data?.code === 'DB_UNAVAILABLE')) {
+      // Refused access: nothing cached may outlive it.
+      if (response.status === 403) {
+        childDataCache.clear();
+        this.clearCache();
+      }
+
+      if (response.status === 503 && attemptsLeft > 0 && (data?.code === 'SERVER_STARTING' || data?.code === 'DB_UNAVAILABLE')) {
         await new Promise((r) => setTimeout(r, 3000));
-        return await this.request<T>(endpoint, method, body, { ...options, retries: retries - 1, isRetry: true });
+        return await this.request<T>(endpoint, method, body, { ...options, retries: attemptsLeft - 1, isRetry: true });
       }
 
       if (!response.ok) {
@@ -262,7 +280,7 @@ class ApiService {
         };
       }
 
-      if (response.ok && method === 'GET' && cacheTtlMs > 0) {
+      if (response.ok && method === 'GET' && cacheTtlMs > 0 && generation === this.cacheGeneration) {
         this.cache.set(cacheKey, {
           data,
           status: response.status,
@@ -282,12 +300,12 @@ class ApiService {
 
       const isAbort = err.name === 'AbortError';
 
-      if (retries > 0) {
-        console.warn(`[ApiService] Request to ${endpoint} failed, retrying... (${retries} attempts left)`);
+      if (attemptsLeft > 0) {
+        console.warn(`[ApiService] Request to ${endpoint} failed, retrying... (${attemptsLeft} attempts left)`);
         // await: the in-flight entry of this request must stay until the retry has finished.
         return await this.request<T>(endpoint, method, body, {
           ...options,
-          retries: retries - 1,
+          retries: attemptsLeft - 1,
           timeoutMs: timeoutMs + 10000,
           isRetry: true,
         });
@@ -304,7 +322,7 @@ class ApiService {
         error: errorMessage,
       };
     } finally {
-      if (method === 'GET' && !options.isRetry) {
+      if (method === 'GET' && !options.isRetry && this.inFlight.get(cacheKey) === execPromise) {
         this.inFlight.delete(cacheKey);
       }
     }
@@ -339,8 +357,6 @@ class ApiService {
       return { success: false, error: 'Please enter your password.' };
     }
 
-    // Wake the host first (no-op when it answered in the last few minutes) so the password is sent once, to a server that is up.
-    await this.ensureAwake();
     const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
       identifier: cleanId,
       password,
@@ -381,8 +397,6 @@ class ApiService {
       return { success: false, error: 'Please enter your Date of Birth in DD-MM-YYYY format (e.g. 14-05-2015).' };
     }
 
-    // Wake the host first (no-op when it answered in the last few minutes) so the password is sent once, to a server that is up.
-    await this.ensureAwake();
     const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
       identifier: cleanAdmission,
       dob: cleanDob,
@@ -424,8 +438,6 @@ class ApiService {
       return { success: false, error: "Please enter your password or child's Date of Birth (DD-MM-YYYY)." };
     }
 
-    // Wake the host first (no-op when it answered in the last few minutes) so the password is sent once, to a server that is up.
-    await this.ensureAwake();
     const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
       identifier: cleanMobile,
       dob: cleanDob,
@@ -446,8 +458,9 @@ class ApiService {
       if (res.data.user.activeStudentId || res.data.user.studentId) {
         authStorage.setActiveStudentId(res.data.user.activeStudentId || res.data.user.studentId!);
       }
-      // The children arrive with the sign-in: Home is drawn from them at once.
+      // The children and school session arrive with the sign-in: Home is drawn from them at once.
       if (Array.isArray(res.data.children)) authStorage.setSeedChildren(res.data.user.id, res.data.children);
+      authStorage.setSeedSchool(res.data.user.id, (res.data as any).school?.session);
     }
 
     return res.data;
@@ -1005,7 +1018,7 @@ class ApiService {
     academicSession?: string;
     status?: string;
     classId?: string;
-  }): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
+  }, o: { fresh?: boolean } = {}): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
     const query = new URLSearchParams();
     if (params?.academicSession) query.set('academicSession', params.academicSession);
     if (params?.status) query.set('status', params.status);
@@ -1013,7 +1026,7 @@ class ApiService {
 
     const queryString = query.toString();
     const endpoint = queryString ? `/api/exams?${queryString}` : '/api/exams';
-    const res = await this.request<any>(endpoint, 'GET', undefined, { cacheTtlMs: 30000 });
+    const res = await this.request<any>(endpoint, 'GET', undefined, { cacheTtlMs: 30000, skipCache: o.fresh });
     let list: Exam[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) {
@@ -1309,7 +1322,7 @@ class ApiService {
     status?: 'PRESENT' | 'LATE';
     override?: boolean;
   }): Promise<AttendanceScanResult> {
-    const res = await this.request<any>('/api/attendance/scan', 'POST', input);
+    const res = await this.request<any>('/api/attendance/scan', 'POST', input, { idempotent: true });
     const d = res.data || {};
     if (res.ok && d.success) {
       // Attendance lists cached before this scan are now out of date.

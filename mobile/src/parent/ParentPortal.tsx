@@ -7,6 +7,7 @@ import { T } from '../components/teacher-home/T';
 import { Icon, IconName } from '../components/teacher-home/Icon';
 import { User } from '../types';
 import { apiService } from '../services/apiService';
+import { authStorage } from '../services/authStorage';
 import { ParentChildProvider, useParentChildren } from './ParentChildContext';
 import { ParentRoute, ParentStackRoute, ParentTab, isParentTab, parentBackAction } from './routes';
 import { ParentHomeScreen } from './screens/ParentHomeScreen';
@@ -55,11 +56,13 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
   const { selectChild } = useParentChildren();
   const [tab, setTab] = useState<ParentTab>('home');
   const [stack, setStack] = useState<ParentStackRoute[]>([]);
-  const [schoolSession, setSchoolSession] = useState<string | undefined>(undefined);
+  const [schoolSession, setSchoolSession] = useState<string | undefined>(() => authStorage.getSeedSchoolSession(user.id));
   const fade = useRef(new Animated.Value(1)).current;
 
   // The school's saved current session, used as the verified default for results.
   useEffect(() => {
+    // Already sent with the sign-in.
+    if (authStorage.getSeedSchoolSession(user.id)) return;
     let alive = true;
     apiService
       .getSchoolSettings()

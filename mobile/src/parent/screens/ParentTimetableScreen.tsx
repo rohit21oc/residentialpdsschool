@@ -17,8 +17,8 @@ export const ParentTimetableScreen: React.FC<{ onBack: () => void; onOpenChildre
       apiService.getTimetables({ classId: c.classId, section: c.section, academicSession: session }),
       apiService.getTimetablePeriods({ skipCache: fresh }),
     ]);
-    return { ok: r.ok, status: r.status, error: r.error, data: { slots: r.data, periods: p.ok ? p.data : [] } };
-  }, session || '');
+    return { ok: r.ok, status: r.status, error: r.error, data: { slots: r.data, periods: p.ok ? p.data : [] }, cacheable: p.ok };
+  }, session || '', 'timetable');
 
   const week = useMemo(() => (activeChild && slots.data ? timetableForChild(slots.data.slots as any[], activeChild, session) : null), [slots.data, activeChild?.id, session]);
   // Day tabs follow School Settings -> School Working Days; weekly offs get no tab.

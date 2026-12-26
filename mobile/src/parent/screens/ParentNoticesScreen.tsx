@@ -28,7 +28,7 @@ export const ParentNoticesScreen: React.FC<{ onBack: () => void }> = ({ onBack }
       .filter((n: any) => !n.status || n.status === 'PUBLISHED')
       .sort((a: any, b: any) => Number(!!b.isPinned) - Number(!!a.isPinned) || noticeDate(b).localeCompare(noticeDate(a)));
     return { ok: r.ok, status: r.status, error: r.error, data: list };
-  });
+  }, '', 'notices');
 
   const calendar = useChildData(async () => {
     const [h, e] = await Promise.all([apiService.getHolidays(), apiService.getEvents()]);
