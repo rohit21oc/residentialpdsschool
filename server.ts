@@ -11387,8 +11387,8 @@ async function startServer() {
       }
     }
 
-    // Enrollment date changed: bill the new enrollment month (paid at admission) and drop unpaid bills
-    // that now fall before it; the run below adds the months after it up to today.
+    // Enrollment date changed: bill the new enrollment month (paid at admission). Existing bills are kept;
+    // the fee engine adds any missing months after it up to today.
     const newEnrollmentDate = students[index].feeStartDate || students[index].enrollmentDate || students[index].admissionDate || '';
     if (newEnrollmentDate && newEnrollmentDate !== oldEnrollmentDate) {
       try {
@@ -18596,21 +18596,15 @@ async function startServer() {
     for (const student of eligibleStudents) {
       // Core Rule: Monthly fee billing must start from the student's actual Enrollment Date.
       // No monthly fee should be charged for any period before enrollment.
-      // The enrollment month's fee is billed once at admission and paid on admission day
-      // (createEnrollmentMonthInvoiceServer). This engine adds the bills from the next month onward,
-      // on the 1st of each month (e.g. Enrolled 01 Nov 2026 -> November paid at admission, December bill on 1 Dec 2026).
+      // The "Fees From" month is normally billed at admission (createEnrollmentMonthInvoiceServer). When that bill
+      // was never made (imported record, "Fees From" edited later), this engine adds it; later months follow on the 1st.
       const enrollmentDateStr =
         student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
       const enroll = parseDateComponentsServer(enrollmentDateStr);
       if (!enroll) continue;
 
-      // First monthly installment month is strictly the month following the enrollment month
       let startYear = enroll.year;
-      let startMonth = enroll.month + 1;
-      if (startMonth > 12) {
-        startMonth = 1;
-        startYear++;
-      }
+      let startMonth = enroll.month;
 
       if (startYear < 2026) {
         startYear = 2026;
@@ -18636,7 +18630,13 @@ async function startServer() {
           isLedgerForMonthServer(l, y, m, targetMonthStr)
         );
 
-        if (!alreadyExists && !monthSkipped) {
+        // Some admission invoices already include the first month's tuition: do not charge it a second time.
+        const isFirstMonth = y === enroll.year && m === enroll.month;
+        const paidAtAdmission = isFirstMonth && (ledgersByStudent.get(student.id) || []).some((l) =>
+          /admission/i.test(l.feeType || '') && (l.breakdown || []).some((b) => /monthly|tuition/i.test(b.head))
+        );
+
+        if (!alreadyExists && !monthSkipped && !paidAtAdmission) {
           // The monthly fee is payable from the 1st through the 10th of each applicable month.
           // Due date is strictly the 10th of that month. A month with no monthly fee (all heads off) gets no bill.
           const usualDue = `${y}-${String(m).padStart(2, '0')}-10`;
@@ -18646,6 +18646,7 @@ async function startServer() {
               createdAt: `${y}-${String(m).padStart(2, '0')}-01T00:00:00.000Z`,
               // Made after the 10th: the parent gets 10 days from today before the late fee
               ...(graceUntil ? { graceUntil } : {}),
+              ...(isFirstMonth ? { collectAtAdmission: true } : {}),
             },
           });
           if (newLedger) {
@@ -18842,63 +18843,11 @@ async function startServer() {
     let correctedCount = 0;
     let addedAdmissionCount = 0;
 
-    // 1. Audit invalid monthly invoices:
-    // Core Rule: Monthly fee billing begins strictly from the student's actual Enrollment Date.
-    // No monthly fee is charged for any period before enrollment.
-    // The enrollment month is billed at admission and is valid; any monthly invoice for a month
-    // BEFORE the student's enrollment month is invalid.
-    // If unpaid (paidAmount === 0), safely remove it without deleting valid payment history.
-    // If partially or fully paid, retain it to keep payment history intact.
-    const validLedgers: FeeLedgerEntry[] = [];
-    const seenStudentMonth = new Set<string>();
-    const auditStudentsById = indexById(students); // PERF: was students.find() for every ledger
-
-    for (const ledger of feeLedgers) {
-      const student = auditStudentsById.get(ledger.studentId);
-      const isAdmissionBill =
-        ledger.feeType?.toLowerCase().includes('admission') ||
-        ledger.feeMonth?.toLowerCase().includes('admission') ||
-        ledger.invoiceNumber?.startsWith('INV-ADM-');
-
-      if (!isAdmissionBill && isMonthlyInvoiceServer(ledger)) {
-        if (student) {
-          const studentEnrollment =
-            student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
-          const enrollComp = parseDateComponentsServer(studentEnrollment);
-          const ledgerYM =
-            parseYearMonthServer(ledger.feeMonth) ||
-            parseYearMonthServer(ledger.monthYear) ||
-            parseYearMonthServer(ledger.billingPeriod) ||
-            parseYearMonthServer(ledger.feeType);
-
-          if (enrollComp && ledgerYM) {
-            // Check if this month is before the enrollment month:
-            if (ledgerYM.year * 12 + ledgerYM.month < enrollComp.year * 12 + enrollComp.month) {
-              const paid = Number(ledger.paidAmount || 0);
-              if (paid <= 0) {
-                // Invalid monthly bill before enrollment month with 0 payments: safely remove!
-                removedCount++;
-                continue;
-              }
-            }
-          }
-        }
-
-        // Deduplicate duplicate monthly invoices for same student and same month
-        const key = `${ledger.studentId}_${ledger.feeMonth || ledger.monthYear || ledger.billingPeriod}`;
-        if (seenStudentMonth.has(key)) {
-          const paid = Number(ledger.paidAmount || 0);
-          if (paid <= 0) {
-            // Duplicate unpaid monthly invoice: safely remove
-            removedCount++;
-            continue;
-          }
-        }
-        seenStudentMonth.add(key);
-      }
-
-      validLedgers.push(ledger);
-    }
+    // 1. Existing invoices are never removed here. This used to drop unpaid bills that were before "Fees From" or
+    // shared a student + month with another bill, which hid manual "Add bill" charges and real monthly bills.
+    // Duplicates are prevented when a bill is created (hasMonthlyFeeBillServer); a wrong monthly bill is deleted
+    // by the Super Admin with a reason (DELETE /api/fee-ledgers/:id).
+    const validLedgers: FeeLedgerEntry[] = [...feeLedgers];
 
     // 2. Ensure every active student with configured one-time admission dues has their official admission invoice
     const validLedgersByStudent = groupByStudentId(validLedgers); // PERF: was validLedgers.some() per student
@@ -20412,9 +20361,10 @@ async function startServer() {
     }
 
     const targetSession = academicSession || schoolSettings.currentAcademicSession;
-    const targetMonth = monthYear || bodyTargetMonth || feeMonth || 'October 2026';
+    const [istYear, istMonth] = todayIstServer().split('-').map(Number);
+    const targetMonth = monthYear || bodyTargetMonth || feeMonth || `${MONTH_NAMES_SERVER[istMonth - 1]} ${istYear}`;
     const targetYM = parseYearMonthServer(targetMonth);
-    const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate || '2026-04-01';
+    const studentEnrollment = student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
     const enrollComp = parseDateComponentsServer(studentEnrollment);
 
     let targetDueDate = dueDate;
