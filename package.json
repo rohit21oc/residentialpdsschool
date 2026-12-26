@@ -67,7 +67,6 @@
     "verify:exam-two-stage-api": "node scripts/verify-exam-two-stage-api.mjs",
     "exam-fee:enable": "tsx scripts/enable-exam-fee.ts",
     "verify:exam-fee-enable": "node scripts/verify-exam-fee-enable.mjs",
-    "verify:admit-card-signature": "tsx scripts/verify-admit-card-signature.ts",
     "verify:exam-publication": "tsx scripts/verify-exam-publication.ts",
     "verify:academic-timetable-api": "node scripts/verify-academic-timetable-api.mjs",
     "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
