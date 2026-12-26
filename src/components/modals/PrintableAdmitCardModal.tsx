@@ -4,8 +4,7 @@ import { Download, Printer, X, GraduationCap, ChevronLeft, ChevronRight, Layers,
 import { Exam, ExamScheduleItem, SchoolSettings, Student } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
-import { exportAdmitCardToPdf, exportBulkAdmitCardsToPdf, loadAdmitCardSignature } from '../../utils/admitCardPdfExporter';
-import { ADMIT_CARD_DESIGNATION, admitCardSignatoryName, admitCardSignatureSource } from '../../utils/admitCardSignature';
+import { exportAdmitCardToPdf, exportBulkAdmitCardsToPdf } from '../../utils/admitCardPdfExporter';
 import {
   captureDomImageAsBase64,
   ensureRasterJpegOrPng,
@@ -64,6 +63,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
         .then((assets) => {
           if (!isMounted) return;
           setLogoBase64(assets.logoBase64);
+          setSigBase64(assets.sigBase64);
           setPhotosMap(assets.photosMap);
         })
         .catch((err) => {
@@ -74,19 +74,6 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
       isMounted = false;
     };
   }, [isOpen, studentList, settings]);
-
-  useEffect(() => {
-    let isMounted = true;
-    setSigBase64(null);
-    if (isOpen) {
-      loadAdmitCardSignature(settings)
-        .then((signature) => isMounted && setSigBase64(signature))
-        .catch((err) => console.warn('[PrintableAdmitCardModal] Signature preload warning:', err));
-    }
-    return () => {
-      isMounted = false;
-    };
-  }, [isOpen, settings]);
 
   useEffect(() => {
     if (student && studentList.length > 0) {
@@ -205,9 +192,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
       (st.photo ? fileUploadService.getFileUrl(st.photo) : '');
 
     const logoSrc = logoBase64 || getSchoolLogoSrc(settings.schoolLogo);
-    const signatureKey = admitCardSignatureSource(settings);
-    const sigSrc = sigBase64 || (signatureKey ? fileUploadService.getFileUrl(signatureKey) : '');
-    const signatoryName = admitCardSignatoryName(settings);
+    const sigSrc = sigBase64 || (settings.principalSignature ? fileUploadService.getFileUrl(settings.principalSignature) : '');
 
     return (
       <div
@@ -440,13 +425,13 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
               {sigSrc ? (
                 <img
                   src={sigSrc}
-                  alt="Controller of Examinations signature"
+                  alt="Principal Signature"
                   className="max-h-7 max-w-[110px] object-contain"
                 />
               ) : null}
             </div>
-            <span className="font-bold block mt-1 text-slate-900 text-[11px]">{signatoryName || ADMIT_CARD_DESIGNATION}</span>
-            {signatoryName && <span className="text-[9.5px] text-slate-500 block">{ADMIT_CARD_DESIGNATION}</span>}
+            <span className="font-bold block mt-1 text-slate-900 text-[11px]">{settings.principalName || 'Principal'}</span>
+            <span className="text-[9.5px] text-slate-500 block">Controller of Examinations</span>
           </div>
         </div>
       </div>

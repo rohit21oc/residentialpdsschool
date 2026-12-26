@@ -511,7 +511,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
             <div>
               <label className="block font-bold text-slate-800 text-xs">Controller of Examinations Signature</label>
-              <p className="text-[11px] text-slate-500">Printed on admit cards and on marksheets issued by the school. It is not shown on the public result page.</p>
+              <p className="text-[11px] text-slate-500">Printed on marksheets issued by the school. It is not shown on the public result page.</p>
             </div>
             <FileUploadComponent
               uploadType="exam-controller-signature"
