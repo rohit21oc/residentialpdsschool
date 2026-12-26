@@ -82,6 +82,8 @@
     "verify:chat-extras": "node scripts/verify-chat-extras-api.mjs",
     "verify:fee-engine-perf": "tsx scripts/verify-fee-engine-perf.ts",
     "verify:browser-perf": "tsx scripts/verify-browser-perf.ts",
+    "verify:missing-fees": "node scripts/verify-missing-fees-api.mjs",
+    "report:fees": "node scripts/report-fee-visibility.mjs",
     "verify:fee-delete": "node scripts/verify-fee-delete-api.mjs",
     "verify:student-status": "tsx scripts/verify-student-status.ts",
     "verify:payments-dashboard": "tsx scripts/verify-payments-dashboard.ts",
