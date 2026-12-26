@@ -27,8 +27,8 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
   const fees = useChildData(async (c, o) => {
     const [l, p] = await Promise.all([apiService.getChildFeeLedgers(c.id, o), apiService.getChildPayments(c.id, o)]);
     if (!l.ok) return { ok: false, status: l.status, error: l.error };
-    return { ok: true, data: { ledgers: l.data, payments: p.ok ? p.data : [], paymentsFailed: !p.ok } };
-  });
+    return { ok: true, data: { ledgers: l.data, payments: p.ok ? p.data : [], paymentsFailed: !p.ok }, cacheable: p.ok };
+  }, '', 'fees');
 
   const ledgers = useMemo(
     () => [...(fees.data?.ledgers || [])].sort((a: any, b: any) => String(b.dueDate || '').localeCompare(String(a.dueDate || ''))),
@@ -81,6 +81,8 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: (
       if (last?.paymentStatus === 'SUCCESS' && last.receiptNumber) {
         setPayResult({ success: true, message: 'Payment successful!' });
         setPaidOrderId(orderId);
+        // Balances cached before the payment (Home, Fees) are out of date now.
+        apiService.clearCache();
         // Reload until the receipt shows up (a few seconds at most)
         for (let i = 0; i < 4; i++) {
           refreshRef.current();

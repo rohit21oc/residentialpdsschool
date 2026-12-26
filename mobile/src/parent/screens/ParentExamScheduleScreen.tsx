@@ -8,10 +8,10 @@ import { classSectionLabel, kolkataDate } from '../../utils/parentRules';
 /** Exam schedule for the active child (parent portal) or the signed-in student (student portal). */
 export const ParentExamScheduleScreen: React.FC<{ onBack?: () => void; onOpenChildren?: () => void; session?: string; title?: string }> = ({ onBack, onOpenChildren, session, title = 'Exam Schedule' }) => {
   const { activeChild } = useParentChildren();
-  const exams = useChildData(async (c) => {
-    const r = await apiService.getExams({ classId: c.classId });
+  const exams = useChildData(async (c, o) => {
+    const r = await apiService.getExams({ classId: c.classId }, o);
     return { ok: r.ok, status: r.status, error: r.error, data: r.data as any[] };
-  });
+  }, '', 'exam-schedule');
 
   return (
     <Screen header={<ParentHeader title={title} onBack={onBack} child={activeChild} onPressChild={onOpenChildren} />} refreshing={exams.refreshing} onRefresh={exams.refresh}>

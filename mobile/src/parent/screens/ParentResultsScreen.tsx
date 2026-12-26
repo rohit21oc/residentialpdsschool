@@ -45,7 +45,7 @@ export const ParentResultsScreen: React.FC<Props> = ({ onOpenChildren, schoolSes
     if (!c.classId) return { ok: true, data: [] as any[] };
     const r = await apiService.getPublishedExams(c.classId, session || undefined);
     return { ok: r.ok, status: r.status, error: r.error, data: publishedExamsForChild(r.data as any[], c, session || undefined) };
-  }, session);
+  }, session, 'results.exams');
 
   useEffect(() => {
     // Changing session or child clears an exam that no longer applies.
@@ -64,7 +64,7 @@ export const ParentResultsScreen: React.FC<Props> = ({ onOpenChildren, schoolSes
     if (!examId) return { ok: true, data: [] as any[] };
     const r = await apiService.getChildMarks(c.id, examId);
     return { ok: r.ok, status: r.status, error: r.error, data: r.data };
-  }, examId);
+  }, examId, 'results.marks');
 
   const result = useMemo(
     () => (activeChild && examId ? evaluateMarks(marks.data as any[], activeChild.id, examId, subjects.data || {}) : null),

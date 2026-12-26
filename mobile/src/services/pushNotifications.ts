@@ -110,7 +110,7 @@ export async function registerDeviceForPush(options: { askPermission?: boolean }
   const { token, error } = await currentToken();
   if (!token) return error as PushSetupResult;
 
-  const r = await apiService.request('/api/push/register', 'POST', { ...tokenBody(token), platform: Platform.OS }, { retries: 1 });
+  const r = await apiService.request('/api/push/register', 'POST', { ...tokenBody(token), platform: Platform.OS }, { retries: 1, idempotent: true });
   if (!r.ok) return { ok: false, reason: 'SERVER_REFUSED', message: r.error || 'The school server did not accept this phone.' };
   return { ok: true };
 }

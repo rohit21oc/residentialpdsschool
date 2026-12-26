@@ -41,17 +41,19 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
   const attendance = useChildData(async (c, o) => {
     const r = await apiService.getChildAttendance(c.id, o);
     return { ok: r.ok, status: r.status, error: r.error, data: summarizeAttendance(r.data, c.id, month) };
-  }, month);
+  }, month, 'home.attendance');
 
   const fees = useChildData(async (c, o) => {
     const [l, p] = await Promise.all([apiService.getChildFeeLedgers(c.id, o), apiService.getChildPayments(c.id, o)]);
-    return { ok: l.ok, status: l.status, error: l.error, data: summarizeFees(l.data, p.ok ? p.data : []) };
-  });
+    const denied = [l, p].find((r) => r.status === 401 || r.status === 403);
+    if (denied) return { ok: false, status: denied.status, error: denied.error };
+    return { ok: l.ok, status: l.status, error: l.error, data: summarizeFees(l.data, p.ok ? p.data : []), cacheable: p.ok };
+  }, '', 'home.fees');
 
-  const exams = useChildData(async (c) => {
-    const r = await apiService.getExams({ classId: c.classId });
+  const exams = useChildData(async (c, o) => {
+    const r = await apiService.getExams({ classId: c.classId }, o);
     return { ok: r.ok, status: r.status, error: r.error, data: upcomingExamsForChild(r.data as any[], c).slice(0, 3) };
-  });
+  }, '', 'home.exams');
 
   const notices = useChildData(async (_c, o) => {
     const r = await apiService.getParentNotices(o);
@@ -59,7 +61,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
       .filter((n: any) => !n.status || n.status === 'PUBLISHED')
       .sort((a: any, b: any) => String(b.publishedDate || b.publishDate || b.createdAt || '').localeCompare(String(a.publishedDate || a.publishDate || a.createdAt || '')));
     return { ok: r.ok, status: r.status, error: r.error, data: list.slice(0, 3) };
-  });
+  }, '', 'home.notices');
 
   const refreshing = attendance.refreshing || fees.refreshing || exams.refreshing || notices.refreshing;
   const refreshAll = () => {
@@ -137,7 +139,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
           <T style={styles.glanceLabel}>Attendance this month</T>
           {attendance.state === 'loading' && !att ? (
             <Skeleton height={24} width={72} radius={6} />
-          ) : attendance.state === 'error' ? (
+          ) : attendance.state === 'error' && !att ? (
             <T style={styles.glanceMuted}>Could not load</T>
           ) : att && att.percentage !== null ? (
             <>
@@ -155,7 +157,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
           <T style={styles.glanceLabel}>Fee balance</T>
           {fees.state === 'loading' && !fee ? (
             <Skeleton height={24} width={88} radius={6} />
-          ) : fees.state === 'error' ? (
+          ) : fees.state === 'error' && !fee ? (
             <T style={styles.glanceMuted}>Could not load</T>
           ) : fee && fee.ledgerCount === 0 ? (
             <T style={styles.glanceMuted}>No fee records</T>
@@ -206,7 +208,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
         <Card>
           {exams.state === 'loading' && !exams.data ? (
             <Skeleton height={48} />
-          ) : exams.state === 'error' ? (
+          ) : exams.state === 'error' && !exams.data ? (
             <CardMessage text="Exams could not be loaded. Pull down to try again." />
           ) : (exams.data || []).length === 0 ? (
             <CardMessage text="No upcoming exams scheduled." />
@@ -230,7 +232,7 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
         <Card>
           {notices.state === 'loading' && !notices.data ? (
             <Skeleton height={56} />
-          ) : notices.state === 'error' ? (
+          ) : notices.state === 'error' && !notices.data ? (
             <CardMessage text="Notices could not be loaded. Pull down to try again." />
           ) : (notices.data || []).length === 0 ? (
             <CardMessage text="No notices right now." />
